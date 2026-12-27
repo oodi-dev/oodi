@@ -271,6 +271,7 @@ function Preview({ scheme, phone, target }: { scheme: string; phone: boolean; ta
     let width = innerWidth;
     let restoredY: number | undefined;
     const align = () => {
+      document.documentElement.dataset.aligning = '';
       restore(here);
       restoredY = scrollY;
     };
@@ -285,6 +286,7 @@ function Preview({ scheme, phone, target }: { scheme: string; phone: boolean; ta
     // A device resize can change both row wrapping and the touch type scale.
     const remember = () => {
       if (width !== innerWidth || scrollY === restoredY) return;
+      delete document.documentElement.dataset.aligning;
       restoredY = undefined;
       here = place(sections) ?? here;
     };
@@ -303,6 +305,7 @@ function Preview({ scheme, phone, target }: { scheme: string; phone: boolean; ta
     window.addEventListener('resize', resize);
     return () => {
       cancelAnimationFrame(focus);
+      delete document.documentElement.dataset.aligning;
       observer.disconnect();
       window.removeEventListener('scroll', remember);
       window.removeEventListener('resize', resize);

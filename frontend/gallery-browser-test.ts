@@ -1815,10 +1815,15 @@ try {
   await step('code: copies without HTTPS in WebKit, which needs a selection for it', async () => {
     const other = await launchBrowser(webkit);
     try {
-      const page = await other.newPage();
+      const page = await other.newPage({ viewport: { width: 768, height: 800 } });
       page.setDefaultTimeout(10_000);
       await page.goto(`${url}/gallery.html?entry=CodeBlock`);
       const main = page.getByTitle('Preview').contentFrame().locator('#CodeBlock');
+      await poll(() => main.evaluate(async el => {
+        await document.fonts.ready;
+        await new Promise(requestAnimationFrame);
+        return Math.abs(el.getBoundingClientRect().top) < 2;
+      }), { message: 'WebKit keeps the anchor through font loading' });
       const copy = main.getByRole('button', { name: 'Copy frontend/src/lib/drafts.ts' });
       await copy.waitFor();
       const copied = main.evaluate((el) => {
