@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent,
 import { PHONE_QUERY } from '../lib/touch';
 import { IconButton } from './Button';
 import { cn } from './cn';
-import { addLayer, hasEscape, POPUP } from './layers';
+import { addLayer, hasEscape, POPOVER_RESET, POPUP } from './layers';
 import { surface } from './surface';
 
 /** Where a popup goes, relative to its trigger. It moves if there is no room. */
@@ -243,11 +243,7 @@ export function usePopup<T extends HTMLElement = HTMLButtonElement>({
       collisionPadding: edges,
       sideOffset: 4,
       style: sheet ? IN_SHEET : undefined,
-      // Undoes the browser's own style of a popover.
-      className: cn(
-        'outline-none',
-        !sheet && 'inset-auto m-0 max-w-(--available-width) overflow-visible border-0 bg-transparent p-0',
-      ),
+      className: cn('outline-none', !sheet && [POPOVER_RESET, 'max-w-(--available-width)']),
     },
     /** The panel's classes: a card at the trigger, or the sheet's content. */
     panel: cn(

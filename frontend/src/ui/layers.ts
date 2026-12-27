@@ -19,6 +19,9 @@ declare global {
   }
 }
 
+/** Undoes the browser's own style of a popover. */
+export const POPOVER_RESET = 'inset-auto m-0 overflow-visible border-0 bg-transparent p-0';
+
 /** Marks a popup's outer element, and the sheet around it. */
 export const POPUP = 'data-ui-popup';
 
