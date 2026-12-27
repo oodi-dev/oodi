@@ -1046,6 +1046,32 @@ test('questions and failures share a group but keep their own task and step mark
   expect(stepShape(ready, { type: 'merge' }, 'active')).toBe('ready');
 });
 
+test('a confirmed merge stays done through cleanup, even when the task needs help', () => {
+  const error = { ...attention, reason: 'error' as const };
+  const merged = task(1, { phase: 'merged', pr: mergedPr('merged') });
+  const blocked = { ...merged, attention: error };
+  const done = { ...merged, phase: 'done' as const };
+  for (const item of [merged, blocked, done, { ...merged, phase: 'ready' as const, readiness: 'merged' as const }]) {
+    const { row, progress } = taskRows(item).at(-1)!;
+    expect(row.type).toBe('merge');
+    expect(progress).toBe('done');
+    expect(stepShape(item, row, progress)).toBe('done');
+  }
+  expect(mergeSummary(merged)).toBe('Merged · cleaning up');
+  expect(mergeSummary(blocked)).toBe('Merged · cleanup blocked');
+  expect(taskState(blocked).shape).toBe('error');
+  expect(mergeSummary(done)).toBe('Merged');
+
+  const refused = task(2, {
+    phase: 'ready', readiness: 'merge_failed', attention: error, pr: openPr,
+    steps: [step('implement')], check_rounds: [round(1, 'passed')],
+  });
+  const { row, progress } = taskRows(refused).at(-1)!;
+  expect(row.type).toBe('merge');
+  expect(stepShape(refused, row, progress)).toBe('error');
+  expect(mergeSummary(refused)).toBe('Waiting for you');
+});
+
 test('recent rows name their state, also where two share a shape', () => {
   const epic = (id: number, state: 'open' | 'closed') => ({ id, title: `Epic ${id}`, state }) as EpicView;
   const tasks = [task(1, { phase: 'draft' }), task(2, { phase: 'blocked' }), task(3, { epic: 1 })];

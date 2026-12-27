@@ -39,6 +39,10 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- The Merge step stays complete when worktree cleanup needs help. Phones
+  clear “Retrying.” as soon as the retried operation ends and keep Next available
+  ([#715](https://github.com/oodi-dev/oodi/pull/715)).
+
 - On phones, Task and Changes clear “Asked to merge.” as soon as the forge
   confirms the merge, even while cleanup is running
   ([#713](https://github.com/oodi-dev/oodi/pull/713)).

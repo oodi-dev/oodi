@@ -441,6 +441,11 @@ function Details({ task, view, described }: { task: Task; view: ReturnType<typeo
         </li>
       )}
       {window && <Fact name="Window" mono>{`${window.session.name} › ${window.win.name}`}</Fact>}
+      {task.phase === 'merged' && workspace?.worktree && (
+        <Fact name="Worktree" mono>
+          {workspace.worktree}
+        </Fact>
+      )}
       {workspace?.branch ? (
         <Fact name="Branch" mono>
           {workspace.branch + (base ? ` from ${base}` : '')}

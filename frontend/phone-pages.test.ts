@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { stepReport, taskBar, taskFixes, taskSince } from './src/components/phone/taskPage';
+import { retryPending, stepReport, taskBar, taskFixes, taskSince } from './src/components/phone/taskPage';
 import { confirmAcceptReport, confirmAutoAccept, confirmAutoMerge, confirmMergeNow, confirmRetry, stepAbilities, taskAbilities } from './src/components/tasks/taskActions';
 import type { AttentionReason, EpicView, SessionSnapshot, Step, TaskView as Task } from './src/generated/protocol';
 import { lastWords } from './src/lib/chat/lastWords';
@@ -53,6 +53,35 @@ test('task agents and planners distinguish waiting on work from waiting on the u
   expect(agentState('waiting')).toEqual({ shape: 'pending', label: 'Waiting' });
   for (const state of ['done', 'idle', 'unknown'] as const)
     expect(agentState(state)).toEqual({ shape: 'done', label: 'Idle' });
+});
+
+describe('a retry receipt follows the work that failed', () => {
+  test('setup and launch end before the agent works', () => {
+    const setup = retryPending(stopped('error', { phase: 'setup', steps: [] }));
+    const starting = task(1, { steps: [step({ launched: false })] });
+    expect(setup(task(1, { phase: 'setup' }))).toBe(true);
+    expect(setup(starting)).toBe(false);
+    const launch = retryPending(stopped('error', { steps: starting.steps }));
+    expect(launch(starting)).toBe(true);
+    expect(launch(task(1, { steps: [step()] }))).toBe(false);
+    expect(launch(task(1, { steps: [done('Done'), step({ launched: false })] }))).toBe(false);
+  });
+
+  test('a merge retry ends at a decision or delivery, cleanup has its own retry', () => {
+    const ready = (readiness: string) => task(1, { phase: 'ready', readiness, steps: [done('Done')] });
+    const merging = retryPending(ready('merge_failed'));
+    expect(merging(ready('checks_running'))).toBe(true);
+    expect(merging(ready('merging'))).toBe(true);
+    expect(merging(ready('mergeable'))).toBe(false);
+    expect(merging(ready('merged'))).toBe(false);
+    const merged = task(1, { phase: 'merged', steps: [done('Done')] });
+    expect(merging(merged)).toBe(false);
+    const blocked = stopped('error', { phase: 'merged', steps: merged.steps });
+    const cleanup = retryPending(blocked);
+    expect(cleanup(blocked)).toBe(false);
+    expect(cleanup(merged)).toBe(true);
+    expect(cleanup({ ...merged, phase: 'done' })).toBe(false);
+  });
 });
 
 describe('the bar', () => {

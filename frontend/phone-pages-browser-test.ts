@@ -86,6 +86,7 @@ type Task = {
   phase: string;
   readiness: string | null;
   accepted: boolean;
+  workspace: number;
   implementer_pane: string | null;
   merge_requested_at: number | null;
 };
@@ -256,23 +257,23 @@ try {
     page.setDefaultTimeout(10_000);
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    // Let live updates overtake just the merge reply.
-    let holdMerge: Promise<void> | null = null;
+    // Let live updates overtake the merge or retry reply.
+    let holdReply: Promise<void> | null = null;
     await page.routeWebSocket(/\/ws\/control/, (socket) => {
       const server = socket.connectToServer();
-      let mergeId: string | undefined;
+      let heldId: string | undefined;
       socket.onMessage((message) => {
-        if (!holdMerge) return server.send(message);
+        if (!holdReply) return server.send(message);
         const { type, action, request_id } = JSON.parse(String(message));
-        if (type === 'task_action' && action.type === 'merge') mergeId = request_id;
+        if (type === 'task_action' && ['merge', 'retry'].includes(action.type)) heldId = request_id;
         server.send(message);
       });
       server.onMessage(async (message) => {
-        if (!mergeId) return socket.send(message);
+        if (!heldId) return socket.send(message);
         const { type, request_id } = JSON.parse(String(message));
-        if (type === 'command_result' && request_id === mergeId) {
-          mergeId = undefined;
-          await holdMerge;
+        if (type === 'command_result' && request_id === heldId) {
+          heldId = undefined;
+          await holdReply;
         }
         socket.send(message);
       });
@@ -377,6 +378,23 @@ try {
     });
 
     const queue = path.join(gh, 'pr', 'queue');
+    const mergeStep = page.locator('[data-phone-step="merge"]');
+    const checkMergeStep = async (text: string, shape: 'done' | 'error') => {
+      await mergeStep.getByText(text, { exact: true }).waitFor({ timeout: 30_000 });
+      const mark = mergeStep.getByRole('img', { name: shape === 'done' ? 'Done' : 'Failed', exact: true });
+      await mark.waitFor();
+      assert.equal(await mark.getAttribute('data-state-shape'), shape);
+    };
+    const retry = async () => {
+      await card(page).getByRole('button', { name: 'Retry' }).tap();
+      await confirm.getByRole('button', { name: 'Retry' }).tap();
+    };
+    const blockCleanup = async (id: number) => {
+      const { worktree } = await get<{ worktree: string }>(`/workspaces/${(await taskOf(id)).workspace}`);
+      const notes = path.join(worktree, 'notes.txt');
+      writeFileSync(notes, 'mine');
+      return { notes, worktree };
+    };
     const completeQueuedMerge = async (id: number) => {
       writeFileSync(path.join(gh, 'pr', 'state'), 'MERGED\n');
       await poll(async () => (await taskOf(id)).phase === 'done', { timeout: 30_000, message: `T${id} didn't finish` });
@@ -411,9 +429,57 @@ try {
       await page.locator('[data-phone-step="merge"]').getByText(/^Requested ·/).waitFor();
       await checkOutcome(page, 'Asked to merge.', 'info');
       await look(page, 'task-queued', name);
-      await completeQueuedMerge(merging);
+      rmSync(path.join(gh, 'pr', 'queued'));
+      await card(page).getByText(/GitHub dropped the merge/).waitFor({ timeout: 30_000 });
+      const retryReply = Promise.withResolvers<void>();
+      holdReply = retryReply.promise;
+      await retry();
+      await readiness(merging, 'mergeable');
+      const checkManualMerge = async () => {
+        await action(page, 'Merge').waitFor();
+        await mergeStep.getByText('Waiting for you to merge').waitFor();
+        await at(page, `/tasks/${merging}`);
+        assert.equal(await page.getByText(/Retrying/).count(), 0);
+      };
+      await checkManualMerge();
+      assert.equal(await page.locator('[data-phone-outcome]').count(), 0, 'the dropped request stays gone');
+      retryReply.resolve();
+      holdReply = null;
+      await checkManualMerge();
+      await page.locator('[data-phone-step="implement"]').getByRole('button').tap();
+      await action(page, `Back to T${merging}`).tap();
+      await checkManualMerge();
+      const mergeReply = Promise.withResolvers<void>();
+      holdReply = mergeReply.promise;
+      await confirmMerge();
+      await mergeStep.getByText(/^Requested ·/).waitFor();
+      await at(page, `/tasks/${merging}`);
+      assert.equal(await page.locator('[data-phone-outcome]').count(), 0, 'a new merge cannot revive Retry');
+      mergeReply.resolve();
+      holdReply = null;
+      await checkOutcome(page, 'Asked to merge.', 'info');
+      const { notes, worktree } = await blockCleanup(merging);
+      writeFileSync(path.join(gh, 'pr', 'state'), 'MERGED\n');
+      await checkMergeStep('Merged · cleanup blocked', 'done');
+      await card(page).getByText(/uncommitted changes/).waitFor();
+      await page.getByText(worktree, { exact: true }).waitFor();
+      assert.equal(await page.getByText('Asked to merge.').count(), 0);
+      await look(page, 'cleanup-blocked', name);
+      rmSync(path.join(gh, 'pr', 'queued'));
+      rmSync(queue);
+      rmSync(notes);
+      const release = Promise.withResolvers<void>();
+      holdReply = release.promise;
+      await retry();
+      await checkMergeStep('Merged', 'done');
+      await card(page).waitFor({ state: 'hidden' });
+      release.resolve();
+      await action(page, `Next: T${reported}`).waitFor();
+      holdReply = null;
       await checkMerged(merging);
-      await page.locator('[data-phone-step="merge"]').getByText('Merged', { exact: true }).waitFor();
+      await page.locator('[data-phone-step="implement"]').getByRole('button').tap();
+      await action(page, `Back to T${merging}`).tap();
+      await checkMerged(merging);
       await look(page, 'task-merged', name);
       await action(page, `Next: T${reported}`).tap();
       await at(page, `/tasks/${reported}`);
@@ -590,17 +656,36 @@ try {
         await readiness(id, 'mergeable');
         await go(page, `/tasks/${id}${changes ? '?changes' : ''}`);
         const release = Promise.withResolvers<void>();
-        holdMerge = release.promise;
+        holdReply = release.promise;
         await confirmMerge();
         await checkMerged(id, changes);
         assert.equal(await action(page, `Next: T${next}`).count(), 0);
         release.resolve();
         await action(page, `Next: T${next}`).waitFor();
-        holdMerge = null;
+        holdReply = null;
         await checkMerged(id, changes);
       });
     }
     await post(`/tasks/${next}/action`, { type: 'accept', force: true });
+    await step(`${name}: a refused merge fails, then cleanup retry finishes without a receipt`, async () => {
+      const refusal = path.join(gh, 'pr', 'refuse');
+      writeFileSync(refusal, '');
+      const { id } = await task('Finish the settings', { epic, outcome: { type: 'pull_request', merge: 'auto_unchecked' } });
+      await readiness(id, 'merge_failed');
+      await go(page, `/tasks/${id}`);
+      await checkMergeStep('Waiting for you', 'error');
+      await card(page).getByText(/base branch policy prohibits/).waitFor();
+      const { notes } = await blockCleanup(id);
+      rmSync(refusal);
+      await retry();
+      await checkMergeStep('Merged · cleanup blocked', 'done');
+      assert.equal(await page.getByText(/Retrying/).count(), 0);
+      rmSync(notes);
+      await retry();
+      await checkMergeStep('Merged', 'done');
+      await checkMerged(id);
+      assert.equal(await page.getByText(/Retrying/).count(), 0);
+    });
     await page.close();
     assert.deepEqual(errors, []);
   }

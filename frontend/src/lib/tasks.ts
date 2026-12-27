@@ -616,16 +616,16 @@ export function taskRows(task: Task): { row: TaskRow; progress: RowProgress }[] 
   if (!task.pr) return rows;
   const merged = task.pr.status === 'merged';
   const finished = task.phase === 'done' || task.phase === 'canceled';
-  if (finished || task.pr.status === 'closed') {
+  if (merged || finished || task.pr.status === 'closed') {
     if (merged) rows.push({ row: { type: 'merge' }, progress: 'done' });
     return rows;
   }
   // Planned, or about to be recorded for a task just ready.
-  if (!current && !merged) {
+  if (!current) {
     const ready = waits ? 'active' : 'done';
     rows.push({ row: { type: 'checks', round: null }, progress: task.phase === 'ready' ? ready : 'planned' });
   }
-  const merging = merged || (task.phase === 'ready' && !task.pr.conflicts && (!waits || checksPassed(task)));
+  const merging = task.phase === 'ready' && !task.pr.conflicts && (!waits || checksPassed(task));
   rows.push({ row: { type: 'merge' }, progress: merging ? 'active' : 'planned' });
   return rows;
 }
@@ -742,8 +742,10 @@ export function checksSummary(round: ChecksRound | null, waits = true): string {
 
 /** Where the pull request's merge stands, in a few words. */
 export function mergeSummary(task: Task): string {
-  if (task.pr?.status === 'merged')
-    return task.phase === 'done' || task.phase === 'canceled' ? 'Merged' : 'Merged · cleaning up';
+  if (task.pr?.status === 'merged') {
+    if (task.phase === 'done' || task.phase === 'canceled') return 'Merged';
+    return task.attention ? 'Merged · cleanup blocked' : 'Merged · cleaning up';
+  }
   if (task.pr?.conflicts) return 'After conflicts are resolved';
   if (mergeRequested(task)) return `Requested · ${FORGES[task.pr?.forge ?? 'github'].name} merges it once it can`;
   const mode = task.outcome.type === 'pull_request' ? task.outcome.merge : 'manual';
