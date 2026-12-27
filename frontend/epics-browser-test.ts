@@ -231,6 +231,11 @@ try {
     assert.equal(await page1.locator('[data-epic-actions]').count(), 0);
     // The tab's one editor of the pane is the page's.
     assert.equal(await page.locator('[data-native-editor][data-pane-id]').count(), 1);
+    const before = await history();
+    assert.deepEqual(
+      before.map((c) => c.summary),
+      ['Add design.md', 'Create the epic'],
+    );
     // The editor has the keyboard once it opens.
     await waitForAsync(page, () => !!document.activeElement?.closest('[data-page-editor]'));
     await pressOn(page, 'ControlOrMeta+End');
@@ -244,19 +249,24 @@ try {
     await pressOn(page, 'Backspace');
     await pressOn(page, 'ControlOrMeta+s');
     const file = path.join(await dir(), 'design.md');
-    await poll(() => readFileSync(file, 'utf8').includes(DECISION), { message: 'design.md was never saved' });
-    assert.deepEqual(
-      (await history()).map((c) => c.summary),
-      ['Add design.md', 'Create the epic'],
+    const saved = `# design\n\n${DECISION}\n`;
+    await poll(() => readFileSync(file, 'utf8') === saved, { message: 'design.md was never saved' });
+    // The watcher may already have committed by the time Save settles. watch.rs tests the quiet period.
+    const updated = await poll(
+      async () => {
+        const view = await epic(page);
+        return view?.head && view.head !== before[0].id ? view : null;
+      },
+      { timeout: 30_000, message: 'the edit was never committed and broadcast' },
     );
-    // Committed once the folder is quiet, and recounted.
-    await poll(async () => (await history())[0].summary === 'Edit design.md', {
-      timeout: 30_000,
-      message: 'the edit was never committed',
-    });
-    await poll(async () => (await epic(page))!.docs.find((d) => d.path === 'design.md')!.tokens > 3, {
-      message: 'design.md was never recounted',
-    });
+    assert(updated);
+    const after = await history();
+    assert.deepEqual(
+      after.map((c) => c.summary),
+      ['Edit design.md', 'Add design.md', 'Create the epic'],
+    );
+    assert.equal(after[0].id, updated.head);
+    assert.equal(updated.docs.find((d) => d.path === 'design.md')?.tokens, Math.ceil(Buffer.byteLength(saved) / 4));
     assert.match(new URL(page.url()).pathname, /^\/epics\/1$/);
   });
 
