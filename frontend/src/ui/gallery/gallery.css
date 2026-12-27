@@ -21,6 +21,11 @@
 @custom-variant field-focus (&:is(:has(:is(input, textarea):focus-visible), :where([data-preview="focus"] *)));
 
 @layer base {
+  /* Native scroll anchoring can move the target while fonts load. */
+  html[data-aligning] {
+    overflow-anchor: none;
+  }
+
   body {
     @apply bg-body text-primary font-sans type-body;
   }
