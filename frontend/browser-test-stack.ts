@@ -71,7 +71,7 @@ import {
 import { exited, removeOnExit, startGroup, stopGroup } from './browser-stack-process';
 import { installEpicTrash } from './browser-epic-trash';
 import { acquireBackend, Interrupted, type Backend } from './browser-test-backend';
-import { baseEnv, claimed, claimPort, makeXdg, probePort } from './browser-stack-env';
+import { baseEnv, claimed, claimPort, fakeEnv, makeXdg, probePort } from './browser-stack-env';
 import { availableParallelism, tmpdir } from 'node:os';
 import path from 'node:path';
 import { failedStep } from './browser-test-output';
@@ -451,15 +451,7 @@ async function withPorts(
           ...xdg,
           ...(team || missingHome ? { HOME: accountHome } : {}),
           PATH: serverPath,
-          OODI_FAKE_MULTIPASS: path.join(dir, 'multipass'),
-          OODI_FAKE_OPENER: path.join(dir, 'opener'),
-          OODI_FAKE_GH: path.join(dir, 'gh'),
-          OODI_FAKE_GLAB: path.join(dir, 'glab'),
-          OODI_FAKE_GT: path.join(dir, 'gt'),
-          OODI_FAKE_AGY: path.join(dir, 'agy'),
-          OODI_FAKE_GROK: path.join(dir, 'grok'),
-          OODI_FAKE_AGENTS: path.join(dir, 'agents'),
-          OODI_FAKE_LSP: path.join(dir, 'lsp'),
+          ...fakeEnv(dir),
           OODI_AUTH_TOKEN: token,
           // Never ask GitHub for releases; tests fake update status.
           OODI_NO_UPDATE_CHECK: '1',

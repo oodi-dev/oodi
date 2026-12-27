@@ -575,15 +575,21 @@ bun frontend/window-switch-bench.ts 5
 
 The check exercises a thrown error, interrupts children with Chromium open
 (SIGINT, SIGTERM, SIGHUP and SIGKILL), and verifies server, port and directory cleanup.
-It also checks diagnostics for a missing binary, early exit and readiness
-timeout. Startup errors include the server log tail with the token redacted.
+It checks that the pane finds the fake agents and that `/api/agent-limits`
+returns the fake `agy` quota. It also checks diagnostics for a missing
+binary, early exit and readiness timeout. Startup errors include the server
+log tail with the token redacted.
+
 For another benchmark, import `withReleaseStack` from
 `frontend/release-stack.ts`. Its async callback receives `url`, `token`, `dir`,
 server `pid` and `readyMs`. Use the token only for authentication.
 Close your browser in a `finally` block. Each call starts
 the local release binary on IPv4 loopback with a temporary home, XDG and Git
 isolation, update checks disabled and `/bin/sh`. It serves embedded assets
-without Vite or test hooks.
+without Vite or test hooks. By default, `frontend/test-bin` comes first on
+the server and pane `PATH` so usage polls run fake agents. The stack checks
+for an executable fake for every agent before startup. The fakes keep their
+state in the stack directory. Explicit environment overrides win.
 
 The startup script emits one JSON line per pair (default five). Times are
 milliseconds. `readyMs` runs from spawn through the first successful authenticated
@@ -617,10 +623,11 @@ The chat script measures one fixed stream after three histories, in rotated
 order, each with its own server and browser. `short` has 2 turns (12 rows),
 `long` 60 (360, which the stream brings to 390, under `MAX_ROWS`), and `capped`
 300 (1,800, of which the page keeps 400). `test-fixtures/chat-bench-agent.ts`
-plays Claude Code and holds the workload. It is the only agent CLI on the
-stack's `PATH`, and the script checks that the pane finds it before starting a
-chat. The stream writes 480 text deltas of about 13 characters, 40 ms apart,
-in 10 messages with a command and an edit between each two.
+plays Claude Code and holds the workload. The script puts this fixture
+ahead of `test-bin` on the server's `PATH` and checks that the pane finds it
+before starting a chat. The stream writes 480 text deltas of about 13
+characters, 40 ms apart, in 10 messages with a command and an edit between
+each two.
 
 `history` times start at navigation in a warm browser context. `renderMs` runs
 from the snapshot's arrival to the first frame with the last line in view at

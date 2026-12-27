@@ -6,6 +6,7 @@ import { chromium, request } from 'playwright';
 import { processGone } from '../browser-stack-process';
 import { probePort } from '../browser-stack-env';
 import { withReleaseStack } from '../release-stack';
+import { AGENT_CLIS, type AgentLimits } from '../src/generated/protocol';
 import { poll } from '../browser-test-utils';
 
 if (process.argv[2] === 'child') {
@@ -46,7 +47,33 @@ await assert.rejects(
     const api = await request.newContext({ baseURL: url });
     try {
       const headers = { Authorization: `Bearer ${token}` };
-      assert((await api.get('/api/sessions', { headers })).ok());
+      const [session] = await (await api.get('/api/sessions', { headers })).json();
+      const { windows } = await (await api.get('/api/sessions/' + session.id)).json();
+      const pane = windows[0].panes[0].id;
+      // Check the interactive shell before asking the server to run any CLI.
+      const agents = AGENT_CLIS.map(({ value }) => value);
+      const input = await api.post(`/api/panes/${pane}/input`, {
+        data: { text: `for cli in ${agents.join(' ')}; do command -v "$cli"; done`, keys: ['Enter'] },
+      });
+      assert(input.ok());
+      await poll(
+        async () => {
+          const capture = await (await api.get(`/api/panes/${pane}/capture`)).text();
+          const output = capture.replaceAll('\n', '');
+          return agents.every((cli) => output.includes(path.resolve(import.meta.dir, '../test-bin', cli)));
+        },
+        { message: 'pane resolves fake agents' },
+      );
+
+      mkdirSync(path.join(dir, 'agy'));
+      const groups = [{ name: 'Release fixture', buckets: [{ window: '5h', remaining_fraction: 0.75 }] }];
+      writeFileSync(path.join(dir, 'agy/usage.json'), JSON.stringify({ command: { data: { groups } } }));
+      const response = await api.get('/api/agent-limits', { headers });
+      assert(response.ok());
+      const limits: AgentLimits[] = await response.json();
+      const bucket = limits.find((entry) => entry.cli === 'agy')?.limits[0];
+      assert(bucket?.label.includes('Release fixture'));
+      assert.equal(bucket.percent, 25);
       process.kill(pid, 'SIGTERM');
       await poll(() => processGone(pid));
       assert(existsSync(path.join(dir, 'server.log')), 'removed the log while the benchmark was still running');
