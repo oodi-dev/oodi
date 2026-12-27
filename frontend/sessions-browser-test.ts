@@ -64,7 +64,9 @@ const groups = async (p: Page, nav: Locator, rail: boolean) => {
   const gaps = await rows.evaluateAll((items) => items.slice(1, 10).map((item, i) =>
     item.getBoundingClientRect().top - items[i].getBoundingClientRect().bottom,
   ));
-  for (const gap of [gaps[1], gaps[7]]) assert(gap > gaps[0] && gap <= 8, String(gaps));
+  // Only the expanded sidebar has dividers between groups.
+  const limit = await nav.locator('.btm-nav-divider').count() ? 13 : 8;
+  for (const gap of [gaps[1], gaps[7]]) assert(gap > gaps[0] && gap <= limit, String(gaps));
   if (rail) assert.equal(gaps[8], gaps[0], 'Sessions and Recent share the rail group');
   else assert(gaps[8] > gaps[0], 'Recent has a heading and gap');
   await rows.first().focus();
