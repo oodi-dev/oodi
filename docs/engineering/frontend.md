@@ -1137,8 +1137,9 @@ The task header passes the same `taskRows` as Steps to `taskProgress`.
 Count planned reviews but wait for an actual fix or plan revision. The
 header includes the planned outcome from the draft so the total stays
 stable when the pull request opens. Show checks and merge unless the task
-finishes without a pull request. Keep recorded rounds with the steps that
-triggered them. For unchecked merges omit planned and still running checks.
+finishes without a pull request. Keep check rounds with the steps that
+triggered them. Stopped rounds stay in Steps only. For unchecked merges
+omit planned and still running checks.
 Report workflows end in acceptance. If a decision has no active step, mark
 the next step, including Merge for a closed pull request. Drop interrupted
 steps after cancellation. Keep the count and current status visible when

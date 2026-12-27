@@ -702,6 +702,10 @@ test('a decision without an active step marks the first remaining step', () => {
     { label: 'Merge', kind: 'needs' },
   ];
   expect(progressOf(ready)).toEqual(waiting);
+  expect(progressOf({ ...ready, check_rounds: [round(1, 'stopped')] })).toEqual([
+    { label: 'Implement', kind: 'finished' },
+    { label: 'Merge', kind: 'needs' },
+  ]);
   expect(progressOf({ ...ready, readiness: 'closed', pr: { ...openPr, status: 'closed' }, attention: null }))
     .toEqual(waiting);
   expect(progressOf({ ...ready, readiness: 'merged', pr: { ...openPr, status: 'merged' } }).map(s => s.kind))
@@ -719,6 +723,17 @@ test('a report ends in acceptance, including automatic acceptance', () => {
   expect(progressOf(t, true).at(-1)?.kind).toBe('needs');
   expect(stepCount(progressOf({ ...t, phase: 'done', accepted: true }))).toBe('2 of 2 steps done');
   expect(stepCount(progressOf({ ...t, phase: 'done' }))).toBe('1 of 1 step done');
+});
+
+test('an unchecked merge does not complete the checks it interrupted', () => {
+  const t = task(1, {
+    phase: 'done', stages: [], steps: [step('implement')], pr: { ...openPr, status: 'merged' },
+    outcome: { type: 'pull_request', merge: 'auto_unchecked' }, check_rounds: [round(1, 'stopped')],
+  });
+  expect(progressOf(t)).toEqual([
+    { label: 'Implement', kind: 'finished' },
+    { label: 'Merge', kind: 'finished' },
+  ]);
 });
 
 test('task progress retains previous check rounds across retries and marks a merge once', () => {

@@ -647,6 +647,8 @@ export function taskProgress(task: Task, rows: ReturnType<typeof taskRows>, requ
       if (!('agent' in step) && (step.kind === 'fix' || step.kind === 'revise')) continue;
       label = stepLabel(step, report);
     } else if (row.type === 'checks') {
+      // Steps keeps interrupted rounds for history. They have no result to count.
+      if (row.round?.state === 'stopped') continue;
       if (!waits && (!row.round || row.round.state === 'waiting' || row.round.state === 'running')) continue;
       label = 'Checks';
     } else {

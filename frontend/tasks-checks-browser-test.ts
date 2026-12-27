@@ -612,6 +612,9 @@ try {
   rmSync(path.join(gh, 'pr', 'refuse'));
   await sixth.getByRole('button', { name: 'Retry' }).click();
   const unchecked = await waitForTask(6, (task) => task.phase === 'done');
+  assert.equal(unchecked.check_rounds[0]?.state, 'stopped');
+  await sixth.getByText('2 of 2 steps done').waitFor();
+  await sixth.getByRole('img', { name: 'Task progress · Implement finished, Merge finished', exact: true }).waitFor();
   assert.deepEqual(unchecked.steps.map((s) => s.kind), ['implement'], 'nothing to fix');
   assert.equal(mergeCalls().length, 2);
   for (const call of mergeCalls()) assert(call.endsWith(`--squash --match-head-commit ${unchecked.steps[0].head}`), call);
