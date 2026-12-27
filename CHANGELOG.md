@@ -23,6 +23,11 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- In an epic's Tasks tab, you can move the pointer onto a full workspace
+  or pane name without losing it. Moving keyboard focus shows just the
+  focused button's tooltip
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A383-epic-tooltips)).
+
 - In narrow desktop windows, the active pane of a split keeps its gray line
   until you zoom it
   ([#727](https://github.com/oodi-dev/oodi/pull/727)).

@@ -724,7 +724,7 @@ leaves or another key is pressed. Escape and a press still close it.
 Use an `InfoTip`, or text in the page, for what users need on touchscreens.
 `Text` with `lines`, button labels, and a `ListRow`'s
 strings show in full on hover when they are cut off (`CutOff.tsx`). Among small
-targets that wrap, such as a task's chips, `passThrough` lets the pointer go through
+targets that wrap, `passThrough` lets the pointer go through
 a tooltip to the target it covers (`tooltipProps` on a button).
 
 **Navigation.** In a `SideNav`, `useRail` says whether items show only their

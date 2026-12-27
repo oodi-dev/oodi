@@ -52,6 +52,7 @@ import type { EpicActions } from './epicActions';
 import type { ConfirmSpec } from '../../lib/pageKeys';
 import type { EpicsCtx } from './EpicsView';
 import { TaskAgent } from './TaskAgent';
+import { ChipTips } from './TaskChips';
 import { TaskGroups, useFoldedGroups } from './TaskGroups';
 import { agentLabel, groupTasks, type TaskGroup } from '../../lib/tasks';
 
@@ -389,7 +390,7 @@ function EpicPageContent({
             <div data-epic-tasks className="flex flex-col gap-2">
               {mine.length ? (
                 // Spaced as on the Tasks page.
-                <div className="flex flex-col gap-3">
+                <ChipTips>
                   <TaskGroups
                     groups={groups}
                     row={taskRow}
@@ -397,7 +398,7 @@ function EpicPageContent({
                     onFold={page.toggleFold}
                     focusGroup={page.task ? null : groups[0][0]}
                   />
-                </div>
+                </ChipTips>
               ) : (
                 <EmptyState
                   icon={<ListTodo />}

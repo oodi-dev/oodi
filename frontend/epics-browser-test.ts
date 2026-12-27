@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
 import { pageHints, expectActionKeys, expectPageHints, expectEpicScrollClear, expectSectionRing, focusMatches, focusName, hasFocus, launchBrowser, poll, pressKey, setColorScheme, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
-import { checkFoldAndReorder, checkTaps, expectNoTip, expectTip, numberContrast, rowLayout } from './epic-chip-checks';
+import { checkChipTravel, checkFoldAndReorder, checkTaps, expectNoTip, expectTip, numberContrast, rowLayout } from './epic-chip-checks';
 import { checkPendingDelete, checkTrashRefusal, deletionFixture, expectMoved } from './epic-delete-checks';
 import type { EpicView, SessionSnapshot, TaskView } from './src/generated/protocol';
 
@@ -707,7 +707,7 @@ try {
     await expectTip(page, chip, windowTip);
     await shellChip.hover();
     await expectTip(page, shellChip, 'Switch to pane 0 — Shell');
-    // Its tooltip opens below, clear of the workspace's button.
+    // The workspace stays reachable.
     await chip.hover();
     await expectTip(page, chip, windowTip);
     const setAgent = async (state: string) => {
@@ -885,18 +885,19 @@ try {
       const contrast = await numberContrast(row);
       assert(contrast.length === 3 && contrast.every((c) => c >= 4.5), `${scheme}: pane number contrast ${contrast}`);
     }
-    // Wrapped, a pane's tooltip covers the button below it but doesn't block the pointer's way there.
-    const wrappedChips = row.locator('[data-epic-panes] [data-epic-chip]');
-    await wrappedChips.first().hover();
-    await expectTip(page, wrappedChips.first(), 'Switch to pane 0 — Shell');
-    const [tipBox, below] = [await page.locator('[role="tooltip"]:popover-open').boundingBox(), await wrappedChips.nth(1).boundingBox()];
-    assert(tipBox && below, 'missing the tooltip or the next button');
-    const at = { x: below.x + 20, y: below.y + below.height / 2 };
-    assert(at.x > tipBox.x && at.x < tipBox.x + tipBox.width && at.y > tipBox.y && at.y < tipBox.y + tipBox.height, 'not covered');
-    await page.mouse.move(at.x, at.y);
-    await expectTip(page, wrappedChips.nth(1), (await wrappedChips.nth(1).getAttribute('aria-label'))!);
-    await page.mouse.move(0, 0);
-    await expectNoTip(page);
+    const shell = await windowOf(running.id, 'shell_pane');
+    for (const zoom of [1, 2]) {
+      await checkChipTravel(page, row, chip, longPane, zoom === 1 ? shellChip : paneChip, zoom);
+      await page.waitForURL(windowUrl(longWindow));
+      const expected = zoom === 1 ? shell.pane : where.pane;
+      await poll(async () => (await activePane(where.window)) === expected, { message: `wrong pane at ${zoom}x` });
+      await page.mouse.move(0, 0);
+      await go(page, '/epics/1');
+      await longPane.waitFor();
+    }
+    await page.evaluate(() => document.documentElement.style.removeProperty('zoom'));
+    await page.setViewportSize({ width: 320, height: 800 });
+    await settled(page);
     // Cut short, its focus shows one tooltip with its full name.
     const longTip = `Switch to pane ${await longPane.locator('[data-epic-chip-number]').textContent()} — ${longTitle}`;
     assert(await longPane.getByText(longTitle).evaluate((name) => name.scrollWidth > name.clientWidth), 'the long name fits');

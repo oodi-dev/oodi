@@ -176,3 +176,88 @@ export async function checkTaps(
     await tablet.close();
   }
 }
+
+/** CSS zoom exercises magnified layout and hit testing. It doesn't emulate an OS magnifier. */
+export async function checkChipTravel(
+  page: Page,
+  row: Locator,
+  workspace: Locator,
+  pane: Locator,
+  neighbor: Locator,
+  zoom: number,
+) {
+  await page.setViewportSize({ width: 320 * zoom, height: 800 * zoom });
+  await page.evaluate((scale) => { document.documentElement.style.zoom = String(scale); }, zoom);
+  await settled(page);
+  const name = async (chip: Locator) => (await chip.getAttribute('aria-label'))!;
+  const read = async (chip: Locator) => {
+    const label = await name(chip);
+    await chip.hover();
+    await expectTip(page, chip, label);
+    const tip = tips(page);
+    const last = await tip.evaluate((el) => {
+      const text = document.createRange();
+      text.selectNodeContents(el.firstElementChild!);
+      const line = [...text.getClientRects()].at(-1)!;
+      const box = el.getBoundingClientRect();
+      return {
+        x: line.left + line.width / 2, y: line.top + line.height / 2,
+        fits: box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight,
+      };
+    });
+    assert(last.fits, label);
+    await page.mouse.move(last.x, last.y, { steps: 12 });
+    await settled(page);
+    assert(await tip.evaluateAll((els) => els.length === 1 && els[0].matches(':hover')), label);
+    await expectTip(page, chip, label);
+  };
+  assert(await workspace.locator('.btm-mono').evaluate((el) => el.scrollWidth > el.clientWidth));
+  await read(workspace);
+  await read(pane);
+  // absence: crossing another button must not replace the text after the hover delay.
+  await page.waitForTimeout(500);
+  await expectTip(page, pane, await name(pane));
+
+  // Leave the pointer on the last pane while the keyboard visits two other buttons.
+  await page.locator('[data-pages-view]').focus();
+  await pressKey(page, '1');
+  const own = row.locator('button:not([data-epic-chip])').first();
+  for (let i = 0; i < 5 && !(await hasFocus(own)); i++) await pressKey(page, 'j');
+  assert(await hasFocus(own));
+  await pane.hover();
+  await expectTip(page, pane, await name(pane));
+  await pressKey(page, 'ArrowRight');
+  await expectTip(page, workspace, await name(workspace));
+  await pressKey(page, 'ArrowRight');
+  const shell = row.locator('[data-epic-panes] [data-epic-chip]').first();
+  await expectTip(page, shell, 'Switch to pane 0 — Shell');
+  assert(await pane.evaluate((el) => el.matches(':hover')));
+  // absence: the resting pointer must not reclaim the keyboard tooltip.
+  await page.waitForTimeout(500);
+  await expectTip(page, shell, 'Switch to pane 0 — Shell');
+  const at = await pane.boundingBox();
+  assert(at);
+  await page.mouse.move(at.x + 10, at.y + at.height / 2);
+  await expectTip(page, pane, await name(pane));
+  assert(await hasFocus(shell));
+  await pressKey(page, 'Escape');
+  await expectNoTip(page);
+  assert(await hasFocus(shell));
+
+  // Move from the text to the wrapped button. Click those coordinates without Playwright retrying.
+  await page.mouse.move(0, 0);
+  await read(zoom === 1 ? workspace : pane);
+  if (zoom === 2) {
+    // The shell's old tooltip covered the next pane.
+    await shell.hover();
+    await expectTip(page, shell, 'Switch to pane 0 — Shell');
+    assert((await shell.boundingBox())!.y < (await neighbor.boundingBox())!.y);
+  }
+  const target = await neighbor.boundingBox();
+  assert(target && target.y < at.y && target.y > (await workspace.boundingBox())!.y);
+  const x = target.x + 20 * zoom;
+  const y = target.y + target.height / 2;
+  await page.mouse.move(x, y, { steps: 12 });
+  await expectTip(page, neighbor, await name(neighbor));
+  await page.mouse.click(x, y);
+}
