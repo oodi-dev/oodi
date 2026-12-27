@@ -262,3 +262,25 @@ export async function checkChipTravel(
   await expectTip(page, neighbor, await name(neighbor));
   await page.mouse.click(x, y);
 }
+
+/** When neither side fits the whole name, the tooltip scrolls clear of the buttons. */
+export async function checkTallTip(page: Page, row: Locator, title: string) {
+  await page.setViewportSize({ width: 320, height: 800 });
+  const group = row.locator('[data-epic-chips]');
+  const chip = group.locator('[data-epic-chip]').filter({ hasText: title });
+  await chip.hover();
+  await expectTip(page, chip, (await chip.getAttribute('aria-label'))!);
+  const tip = tips(page);
+  const box = await tip.boundingBox();
+  const buttons = await group.boundingBox();
+  assert(box && buttons);
+  assert(box.y >= buttons.y + buttons.height - 1 || box.y + box.height <= buttons.y + 1,
+    `tooltip spans ${box.y}–${box.y + box.height}, buttons span ${buttons.y}–${buttons.y + buttons.height}`);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 12 });
+  assert(await tip.evaluateAll((els) => els.length === 1 && els[0].matches(':hover')), 'lost the tall tooltip');
+  await page.mouse.wheel(0, 2000);
+  await poll(() => tip.evaluate(el => el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1),
+    { message: 'last line of the pane name never scrolled into view' });
+  await page.mouse.move(0, box.y === 0 ? 799 : 0);
+  await expectNoTip(page);
+}

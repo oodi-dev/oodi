@@ -1190,8 +1190,9 @@ chip its accessible name and tooltip, such as “Switch to pane 1 — Implemente
 (working)”. `ChipTips` shares one tooltip across the Tasks panel. Keyboard
 focus cancels pending hover. Moving the pointer over a chip starts the hover
 delay again, so the pointer can cross other chips on its way to the text.
-The tooltip touches the outside of the row's entire chip group, above for a
-workspace and below for a pane, flipping at the viewport edge. It uses
+The tooltip touches the edge of the row's entire chip group, on whichever
+side has more height. Its maximum height is the available space on that
+side, so even a long pane title scrolls clear of the buttons. It uses
 `usePopup` for Escape. A first tap goes straight to the window or pane.
 
 A task without a live workspace has no

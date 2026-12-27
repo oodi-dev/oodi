@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
 import { pageHints, expectActionKeys, expectPageHints, expectEpicScrollClear, expectSectionRing, focusMatches, focusName, hasFocus, launchBrowser, poll, pressKey, setColorScheme, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
-import { checkChipTravel, checkFoldAndReorder, checkTaps, expectNoTip, expectTip, numberContrast, rowLayout } from './epic-chip-checks';
+import { checkChipTravel, checkTallTip, checkFoldAndReorder, checkTaps, expectNoTip, expectTip, numberContrast, rowLayout } from './epic-chip-checks';
 import { checkPendingDelete, checkTrashRefusal, deletionFixture, expectMoved } from './epic-delete-checks';
 import type { EpicView, SessionSnapshot, TaskView } from './src/generated/protocol';
 
@@ -837,6 +837,9 @@ try {
     await go(page, '/epics/1');
     await chip.getByText(`${longSession}:${longWindow}`).waitFor();
     assert.equal(await chip.getAttribute('aria-label'), `Open workspace W${where.ws} — ${longSession}:${longWindow}`);
+    const tallTitle = 'long-pane-'.repeat(180) + 'end';
+    await post(`/api/panes/${splitPane}/input`, { text: `printf '\\033]2;${tallTitle}\\007'`, keys: ['Enter'] });
+    await checkTallTip(page, row, tallTitle);
     const longTitle = 'a-folder-with-a-rather-long-name-for-its-pane';
     await post(`/api/panes/${splitPane}/input`, { text: `printf '\\033]2;${longTitle}\\007'`, keys: ['Enter'] });
     const longPane = row.locator('[data-epic-chip]').filter({ hasText: longTitle });

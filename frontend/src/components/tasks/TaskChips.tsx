@@ -89,7 +89,9 @@ function TaskChips({ chips, onGoToPane }: { chips: TaskChipsData; onGoToPane: (p
         hover(group, null);
         if (active && !active.keyboard) close();
       }}
-      onPointerDown={close}
+      onPointerDown={(e) => {
+        if ((e.target as Element).closest(CHIP)) close();
+      }}
     >
       {chips.workspaces.map(({ step, panes }) => (
         <div
@@ -121,9 +123,7 @@ function TaskChips({ chips, onGoToPane }: { chips: TaskChipsData; onGoToPane: (p
           )}
         </div>
       ))}
-      {active && label && (
-        <ChipTip key={active.id} chip={active.chip} close={close} label={label} above={!!workspace} />
-      )}
+      {active && label && <ChipTip key={active.id} chip={active.chip} close={close} label={label} />}
     </div>
   );
 }
@@ -196,17 +196,7 @@ export function ChipTips({ children }: { children: ReactNode }) {
 }
 
 /** Meet the edge of the entire group, clear of the other buttons. */
-function ChipTip({
-  chip,
-  close,
-  label,
-  above,
-}: {
-  chip: HTMLElement;
-  close: () => void;
-  label: string;
-  above: boolean;
-}) {
+function ChipTip({ chip, close, label }: { chip: HTMLElement; close: () => void; label: string }) {
   const popup = usePopup({ open: true, anchor: chip, onOpenChange: close });
   return (
     <div
@@ -214,15 +204,17 @@ function ChipTip({
       aria-hidden
       popover="manual"
       ref={popup.positioner.ref}
-      className={POPOVER_RESET}
+      tabIndex={-1}
+      className={cn(POPOVER_RESET, tip, 'max-h-full')}
       style={{
         positionAnchor: '--epic-chips',
-        positionArea: above ? 'top span-all' : 'bottom span-all',
+        positionArea: 'bottom span-all',
+        positionTryOrder: 'most-height',
         positionTryFallbacks: 'flip-block',
         justifySelf: 'anchor-center',
       }}
     >
-      <div className={tip}>{label}</div>
+      <span>{label}</span>
     </div>
   );
 }
