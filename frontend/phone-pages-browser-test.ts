@@ -429,6 +429,22 @@ try {
       await page.locator('[data-phone-step="merge"]').getByText(/^Requested ·/).waitFor();
       await checkOutcome(page, 'Asked to merge.', 'info');
       await look(page, 'task-queued', name);
+      rmSync(path.join(gh, 'pr', 'queued'));
+      await card(page).getByText(/GitHub dropped the merge/).waitFor({ timeout: 30_000 });
+      await retry();
+      await readiness(merging, 'mergeable');
+      const checkManualMerge = async () => {
+        await action(page, 'Merge').waitFor();
+        await mergeStep.getByText('Waiting for you to merge').waitFor();
+        await at(page, `/tasks/${merging}`);
+        assert.equal(await page.getByText(/Retrying/).count(), 0);
+      };
+      await checkManualMerge();
+      await page.locator('[data-phone-step="implement"]').getByRole('button').tap();
+      await action(page, `Back to T${merging}`).tap();
+      await checkManualMerge();
+      await confirmMerge();
+      await checkOutcome(page, 'Asked to merge.', 'info');
       const { notes, worktree } = await blockCleanup(merging);
       writeFileSync(path.join(gh, 'pr', 'state'), 'MERGED\n');
       await checkMergeStep('Merged · cleanup blocked', 'done');
@@ -650,6 +666,7 @@ try {
       rmSync(refusal);
       await retry();
       await checkMergeStep('Merged · cleanup blocked', 'done');
+      assert.equal(await page.getByText(/Retrying/).count(), 0);
       rmSync(notes);
       await retry();
       await checkMergeStep('Merged', 'done');

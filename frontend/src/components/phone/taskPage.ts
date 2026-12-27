@@ -1,6 +1,19 @@
 import type { AttentionReason, Report, TaskView as Task } from '../../generated/protocol';
 import type { StepAbilities, TaskAbilities } from '../tasks/taskActions';
+import { phoneDelivered } from '../../lib/phoneOverview';
 import { reportStep, taskGroup, taskIsActive, taskState, taskStatus, unfinished } from '../../lib/tasks';
+
+/** Capture the work being retried before the runner can advance past it. */
+export function retryPending(task: Task) {
+  const phase = task.phase;
+  const step = task.steps.length;
+  return (current: Task) => {
+    if (current.phase !== phase || current.steps.length !== step || current.attention) return false;
+    if (phase === 'running') return current.steps[step - 1]?.launched === false;
+    if (phase === 'ready' && phoneDelivered(current)) return false;
+    return taskIsActive(current);
+  };
+}
 
 /** An action on what a task waits for. `pull_request` opens it. */
 export type Fix =

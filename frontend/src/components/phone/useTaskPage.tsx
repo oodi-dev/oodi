@@ -25,7 +25,6 @@ import {
   confirmMergeNow,
   confirmRestart,
   confirmRetry,
-  isFinished,
   showsAttention,
   stepAbilities,
   taskAbilities,
@@ -34,7 +33,7 @@ import { useTaskActs } from '../tasks/useTaskActs';
 import { NextButton } from './NextButton';
 import { usePhoneBar } from './PhoneBar';
 import type { PageOutcome } from './PhonePage';
-import { taskBar } from './taskPage';
+import { retryPending, taskBar } from './taskPage';
 import { useLeave, usePageActions, useShown, type PageAction } from './usePageActions';
 import { usePrompt } from './usePrompt';
 
@@ -64,9 +63,9 @@ type Name =
 const BAR_LABELS = { merge: 'Merge', accept: 'Accept', start: 'Start', message: 'Message agent' };
 const success = (title: string): PageOutcome => ({ status: 'success', title });
 const info = (title: string): PageOutcome => ({ status: 'info', title });
-const RETRYING = info('Retrying.');
+type Receipt = PageOutcome & { pending?: (task: Task) => boolean };
 const ACCEPTED = success('Accepted.');
-const MERGE_REQUESTED = info('Asked to merge.');
+const MERGE_REQUESTED: Receipt = { ...info('Asked to merge.'), pending: (task) => !phoneDelivered(task) };
 
 /** A task's state and actions, for its page and what that opens. */
 export function useTaskPage(task: Task, request: ControlRequest) {
@@ -74,7 +73,7 @@ export function useTaskPage(task: Task, request: ControlRequest) {
   const { tasks, workspaces, epics } = state;
   const workspace = taskWorkspace(task, workspaces);
   // What this visit settled, so the bar goes on with what needs the user next.
-  const [settled, settle] = useKept<PageOutcome | null>('settled', null);
+  const [settled, settle] = useKept<Receipt | null>('settled', null);
   const acts = useTaskActs({
     current: task,
     tasks,
@@ -118,14 +117,14 @@ export function useTaskPage(task: Task, request: ControlRequest) {
     if (form === 'review' && !reviewing) setForm(null);
   }, [form, reviewing]);
 
-  const act = async (action: TaskAction, done?: PageOutcome | (() => void)) => {
+  const act = async (action: TaskAction, done?: Receipt | (() => void)) => {
     if (!(await acts.act(task.id, action))) return;
     if (typeof done === 'function') done();
     else if (done) settle(done);
   };
   const plain = (
     type: 'nudge' | 'fix_checks' | 'resolve_conflicts' | 'restart_step' | 'retry' | 'dismiss' | 'back_to_draft',
-    done?: PageOutcome,
+    done?: Receipt,
   ): Pick<PageAction, 'run' | 'busy'> => ({ run: () => void act({ type }, done), busy: acts.isBusy(task.id, type) });
   const page = usePageActions<Name>({
     merge: {
@@ -170,7 +169,7 @@ export function useTaskPage(task: Task, request: ControlRequest) {
       label: 'Retry',
       applies: can.retry,
       confirm: () => confirmRetry(task),
-      ...plain('retry', RETRYING),
+      ...plain('retry', { ...info('Retrying.'), pending: retryPending(task) }),
     },
     mark_done: {
       label: 'Mark step done',
@@ -306,10 +305,10 @@ export function useTaskPage(task: Task, request: ControlRequest) {
     </>
   );
   // State can beat the reply. Keep Next even after the receipt expires.
-  const expired = (settled === MERGE_REQUESTED && phoneDelivered(task)) || (settled === RETRYING && isFinished(task));
+  const expired = settled?.pending && !settled.pending(task);
   const outcome =
     settledHere && !expired
-      ? { ...settled, title: `${settled.title}${next || decides ? '' : ' Nothing else needs you.'}` }
+      ? { status: settled.status, title: `${settled.title}${next || decides ? '' : ' Nothing else needs you.'}` }
       : null;
   return {
     state,
