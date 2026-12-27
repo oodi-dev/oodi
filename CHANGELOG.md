@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Changed
+
+- Task timelines use dot patterns to distinguish steps without color. Waits
+  appear above the steps they overlap
+  ([#719](https://github.com/oodi-dev/oodi/pull/719)).
+
 ## [0.0.266] - 2026-12-27
 
 ### Changed

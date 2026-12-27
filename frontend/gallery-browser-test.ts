@@ -389,6 +389,9 @@ try {
         const heading = main.getByRole('heading', { name, exact: true }).first();
         const link = await heading.getByRole('link').getAttribute('href');
         assert.equal(new URL(link!, url).searchParams.get('entry'), name);
+        if (name === 'Timeline' && process.env.OODI_TEST_SHOTS) {
+          await main.screenshot({ path: `${process.env.OODI_TEST_SHOTS}/timeline-${mode}.png` });
+        }
         if (name === 'Dialog') {
           if (process.env.OODI_TEST_SHOTS) {
             const device = mode === 'dark' ? 'desktop' : 'phone';
@@ -1130,6 +1133,44 @@ try {
     }
     await steps.getByRole('button', { name: 'Remove review' }).press('Enter');
     assert.equal(await items.count(), 2);
+  });
+  await step('timeline patterns, adjacent buttons and forced colors', async () => {
+    await show('Timeline');
+    const legend = main.locator('[data-timeline-legend] svg[aria-hidden="true"]');
+    const patterns = await legend.evaluateAll(plots => plots.map(plot => plot.querySelector('path')!.getAttribute('d')));
+    assert.equal(patterns.length, 12);
+    assert.equal(new Set(patterns).size, 9, 'only research, revise and the restart sample repeat a pattern');
+    const arrows = main.getByRole('group', { name: 'Delivery' }).locator('[data-timeline-continues]');
+    assert.equal(await arrows.count(), 2);
+    for (const arrow of await arrows.all()) {
+      const centered = await arrow.evaluate(el => {
+        const mark = el.getBoundingClientRect();
+        const bar = el.closest('button')!.getBoundingClientRect();
+        return Math.abs(mark.y + mark.height / 2 - bar.y - bar.height / 2) < 1;
+      });
+      assert(centered, 'each continuation mark sits on the bar it belongs to');
+    }
+    const short = main.getByRole('group', { name: 'Short steps' }).getByRole('button');
+    assert.equal(await short.count(), 6);
+    const boxes = await short.evaluateAll(buttons => buttons.map(button => {
+      const { left, right } = button.getBoundingClientRect();
+      return { left, right, dots: button.querySelector('svg[aria-hidden="true"] path')?.getAttribute('d') };
+    }));
+    boxes.forEach(({ left, right, dots }, i) => {
+      assert(dots && right > left);
+      if (i) assert(left > boxes[i - 1].right);
+    });
+    const wait = main.getByRole('button', { name: 'Waiting on you' });
+    await wait.hover();
+    await body.getByRole('tooltip').filter({ hasText: '9:51 – 10:03' }).waitFor();
+    await page.mouse.move(0, 0);
+    await page.emulateMedia({ forcedColors: 'active' });
+    const review = short.nth(3);
+    const visible = await review.screenshot();
+    await review.locator('svg').evaluate(el => { el.style.visibility = 'hidden'; });
+    assert(!visible.equals(await review.screenshot()), 'forced colors show the review pattern');
+    await review.locator('svg').evaluate(el => { el.style.visibility = ''; });
+    await page.emulateMedia({ forcedColors: 'none' });
   });
   await step('progress names and values also when the label is hidden', async () => {
     await show('ProgressBar');

@@ -932,7 +932,7 @@ try {
         const track = b.closest('[data-timeline-track]')!.getBoundingClientRect();
         if (box.top < track.top || box.bottom > track.bottom) out.push('a break leaks out of its track');
       }
-      for (const seg of document.querySelectorAll('[data-task-timeline-all] [data-timeline-segment]:not([data-timeline-segment="setup"])')) {
+      for (const seg of document.querySelectorAll('[data-task-timeline-all] [data-timeline-segment]')) {
         const r = seg.getBoundingClientRect();
         const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
         if (r.width < 2) out.push(`a bar ${r.width}px wide`);
@@ -940,7 +940,7 @@ try {
         // Below the sticky axis.
         const top = Math.max(view.top, document.querySelector('[data-task-timeline-all] [data-timeline-axis]')!.getBoundingClientRect().bottom);
         const shown = r.top + r.height / 2 > top && r.top + r.height / 2 < Math.min(view.bottom, innerHeight);
-        if (shown && !hit?.closest('[data-timeline-segment]')) out.push(`a bar's center is covered by ${hit?.outerHTML.slice(0, 80)}`);
+        if (shown && hit?.closest('[data-timeline-segment]') !== seg) out.push(`a bar's center is covered by ${hit?.outerHTML.slice(0, 80)}`);
       }
       for (const b of breaks) b.style.pointerEvents = '';
       return out;
@@ -955,13 +955,15 @@ try {
   assert.equal(await dayLabel.textContent(), 'Yesterday');
   assert.deepEqual(await rowIds(), [1, 2, 3, 4, 17]);
   assert(await timelineAll.getByRole('button', { name: 'Next day', exact: true }).isDisabled());
-  assert.equal(await narrow.locator('[data-timeline-track="17"] [data-timeline-continues]').getAttribute('data-timeline-continues'), 'before');
+  const marks = narrow.locator('[data-timeline-track="17"] [data-timeline-continues]');
+  assert.deepEqual(await marks.evaluateAll(all => all.map(mark => mark.getAttribute('data-timeline-continues'))), ['before', 'before']);
   await checkTimeline('the latest day');
   // A day the long task ran through: marked as going on at both edges.
   await timelineAll.getByRole('button', { name: 'Previous day', exact: true }).click();
   await narrow.locator('[data-timeline-row="5"]').waitFor();
   assert.deepEqual(await rowIds(), [5, 6, 7, 8, 17]);
-  assert.equal(await narrow.locator('[data-timeline-track="17"] [data-timeline-continues]').count(), 2);
+  assert.deepEqual(await marks.evaluateAll(all => all.map(mark => mark.getAttribute('data-timeline-continues'))),
+    ['before', 'after', 'before', 'after']);
   await checkTimeline('a day before');
   // Left and Right page too; at the first day, Previous is disabled.
   await narrow.keyboard.press('ArrowLeft');

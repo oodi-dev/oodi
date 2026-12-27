@@ -1,5 +1,6 @@
 // Run with `just test-frontend` (bun test).
 import { expect, test } from 'bun:test';
+import { timelineLayout } from './src/ui/timelineLayout';
 import type { Step, TaskView as Task, Workspace } from './src/generated/protocol';
 import { emptySpec, matchesTaskFilter } from './src/lib/tasks';
 import {
@@ -655,4 +656,109 @@ test('a span of more than 4,000 days keeps its newest days, finished or running'
     // Any time in the day gives the same days.
     expect(indexDays(index, last)).toEqual(days);
   });
+});
+
+test('grid collisions keep every button in order and near its tick, even at the edges', () => {
+  for (const cols of [1, 10, 100, 333]) {
+    const items = [0, 0, 0.001, 0.51, 0.51, 0.51, 0.51, 0.51, 0.99, 1, 1].map((start) => ({ start, end: start }));
+    const { bars } = timelineLayout(items, cols);
+    expect(bars.map((b) => b.item)).toEqual(items);
+    bars.forEach(({ left, right, lane, item }, i) => {
+      expect(left).toBeGreaterThanOrEqual(0);
+      expect(right).toBeLessThanOrEqual(cols);
+      expect(right - left).toBe(1);
+      expect(Math.abs(left - item.start * cols)).toBeLessThanOrEqual(3);
+      if (i) {
+        expect(left).toBeGreaterThanOrEqual(bars[i - 1].left);
+        if (lane === bars[i - 1].lane) expect(left).toBeGreaterThan(bars[i - 1].right);
+      }
+    });
+  }
+});
+
+test('adjacent spans leave a gap without accumulating drift', () => {
+  const items = Array.from({ length: 20 }, (_, i) => ({ start: i / 20, end: (i + 1) / 20 }));
+  const { bars, lanes } = timelineLayout(items.reverse(), 100);
+  expect(lanes).toBe(1);
+  bars.forEach(({ left, right }, i) => {
+    expect(left).toBe(i * 5);
+    expect(right).toBe(i === 19 ? 100 : i * 5 + 4);
+  });
+});
+
+function layoutColumns(spans: number[][], cols = 100) {
+  return timelineLayout(spans.map(([start, end]) => ({ start: start / cols, end: end / cols })), cols);
+}
+
+test('sub-column CI and merge overlap fits after the review', () => {
+  const { lanes, bars } = layoutColumns([[60.25, 64.94], [64.94, 64.98], [64.979, 64.98]], 300);
+  expect(lanes).toBe(1);
+  expect(bars[2].left).toBeGreaterThan(bars[1].right);
+});
+
+test('reuse the first free lane without clipping simultaneous work', () => {
+  const nested = layoutColumns([[0, 50], [10, 30], [20, 25], [40, 45]]);
+  expect(nested.lanes).toBe(3);
+  expect(nested.bars.map(bar => bar.lane)).toEqual([0, 1, 2, 1]);
+  expect(nested.bars.map(bar => bar.right)).toEqual([50, 30, 25, 45]);
+  const staggered = layoutColumns([[0, 20], [10, 30], [22, 25], [40, 45]]);
+  expect(staggered.lanes).toBe(2);
+  expect(staggered.bars.map(bar => bar.lane)).toEqual([0, 1, 0, 0]);
+});
+
+test('short followers take free space on the right before trimming a longer step', () => {
+  const { lanes, bars } = layoutColumns([[132.91, 137.35], [137.35, 137.38], [137.379, 137.38]], 300);
+  expect(lanes).toBe(1);
+  expect(bars.map(({ left, right }) => [left, right])).toEqual([[133, 136], [137, 138], [139, 140]]);
+});
+
+test('continuations only reserve space inside their own bars', () => {
+  for (const cols of [5, 100, 300]) {
+    const items = [
+      { start: 0, end: 1, before: true, after: true },
+      { start: 0, end: 0 },
+      { start: 1, end: 1 },
+    ];
+    const { bars } = timelineLayout(items, cols);
+    expect(bars[0].before).toBe(2);
+    expect(bars[0].after).toBe(2);
+    expect(bars[1].left).toBe(0);
+    expect(bars[2].left).toBe(cols - 1);
+    for (const bar of bars) {
+      expect(bar.right - bar.left - bar.before - bar.after).toBeGreaterThanOrEqual(1);
+      expect(Math.abs(bar.left - bar.item.start * cols)).toBeLessThanOrEqual(3);
+    }
+  }
+});
+
+test('a short continuation at midnight keeps the earlier steps in order', () => {
+  const items = [0.98, 0.99, 0.991, 0.992, 0.999].map((start, i) => ({
+    start, end: i === 4 ? 1 : start, after: i === 4,
+  }));
+  const { bars } = timelineLayout(items, 100);
+  bars.forEach(({ item, left, right, after }, i) => {
+    if (i) expect(left).toBeGreaterThanOrEqual(bars[i - 1].left);
+    expect(Math.abs(left - item.start * 100)).toBeLessThanOrEqual(3);
+    expect(right - left - after).toBeGreaterThanOrEqual(1);
+    expect(right).toBeLessThanOrEqual(100);
+  });
+});
+
+test('a final short step shares the lane when its start rounds to the track edge', () => {
+  for (const boundary of [99.9, 100]) {
+    const { lanes, bars } = layoutColumns([[0, boundary], [boundary, 100]]);
+    expect(lanes).toBe(1);
+    expect(bars.map(bar => [bar.left, bar.right])).toEqual([[0, 98], [99, 100]]);
+  }
+});
+
+test('leave room for short neighbors without collapsing a longer step', () => {
+  const tail = layoutColumns([[0, 99.9], [99.9, 99.95], [99.95, 100]]);
+  expect(tail.lanes).toBe(1);
+  expect(tail.bars.map(bar => [bar.left, bar.right])).toEqual([[0, 96], [97, 98], [99, 100]]);
+  const middle = layoutColumns([[0, 40], [40, 40], [40, 40], [40, 100]]);
+  expect(middle.lanes).toBe(1);
+  expect(middle.bars.map(bar => bar.left)).toEqual([0, 38, 40, 42]);
+  const crowded = layoutColumns([[0, 96], [96, 99.9], [99.9, 99.95], [99.95, 100]]);
+  expect(crowded.bars[1].right - crowded.bars[1].left).toBeGreaterThanOrEqual(2);
 });

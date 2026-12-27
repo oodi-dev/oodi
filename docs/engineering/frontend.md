@@ -240,7 +240,10 @@ while the page is closed.
 
 Use `focus-ring` for keyboard focus. Use `focus-ring-inset` where a scroller
 or a list would clip the outline. `ListRow` handles this itself. Timeline
-rows use `.btm-focus-ring` in `index.css` to put the ring at the edge.
+row titles use `.btm-focus-ring` in `index.css` to put the ring at the edge.
+The [Timeline](design-system.md#components) buttons get their focus ring
+from `ui/Timeline.tsx`. Both task views share this component and supply the
+time scale, day boundaries and segment details.
 
 The mark's SVG masters are in `extras/brand` (`favicon.svg`,
 `app-icon-light.svg`, `app-icon-dark.svg`, `mark.svg` in `currentColor`);

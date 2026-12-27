@@ -1042,6 +1042,10 @@ try {
   );
   const waitBar = ownRow.locator('[data-timeline-track] [data-timeline-segment="waiting"]');
   assert.equal(await waitBar.getAttribute('aria-label'), 'Waiting on you, Waiting for a decision');
+  const reviewBar = ownRow.locator('[data-timeline-segment="review"][data-timeline-step="1"]').last();
+  assert(await waitBar.locator('svg[aria-hidden="true"] path').getAttribute('d'));
+  const waitBox = (await waitBar.boundingBox())!;
+  assert(waitBox.y + waitBox.height <= (await reviewBar.boundingBox())!.y, 'the wait leaves its step clickable');
   // Its tooltip describes it: when, and how long.
   assert.match((await waitBar.getAttribute('aria-description'))!, /^(\d+s|\d+m \d+s), from /);
   // The wait is the widest segment: the fake agents are quick.
@@ -2064,6 +2068,17 @@ try {
   // A task opened from the timeline leaves the list's limit alone.
   await openTasks('/tasks');
   await page.getByRole('radio', { name: 'Timeline', exact: true }).click();
+  // Move up to a row whose top is behind the sticky time axis.
+  const titles = page.locator('[data-timeline-row-button]');
+  await titles.nth(2).focus();
+  await titles.nth(1).evaluate(el => {
+    const scroller = el.closest('[data-timeline-scroller]')!;
+    scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  });
+  await page.keyboard.press('ArrowUp');
+  await waitForAsync(page, async () => document.activeElement === document.querySelectorAll('[data-timeline-row-button]')[1]);
+  const axisBottom = await page.locator('[data-timeline-axis]').evaluate(el => el.getBoundingClientRect().bottom);
+  assert((await titles.nth(1).boundingBox())!.y >= axisBottom, 'the sticky axis covers the focused row');
   await page.locator(`[data-timeline-row="${manyIds[0]}"]`).getByRole('button', { name: /^T/ }).click();
   await page.waitForURL(new RegExp(`/tasks/${manyIds[0]}$`));
   await page.getByRole('button', { name: 'Timeline', exact: true }).click();

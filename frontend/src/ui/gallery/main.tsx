@@ -76,6 +76,7 @@ const groups = new Map<string, string[]>([
       'Token',
       'MetadataList',
       'MeterRow',
+      'Timeline',
       'RunningTotalChart',
       'Table',
       'ListRow',

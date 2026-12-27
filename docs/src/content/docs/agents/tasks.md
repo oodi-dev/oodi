@@ -631,15 +631,23 @@ applies to both. Select a row to open its task. The page remembers your
 choice for each browser tab. A task's details show its own row above its
 steps; select a step's bar there to go to that step.
 
-| Bar | Meaning |
+Read the rows of dots from top to bottom. The legend shows the patterns
+used on the current timeline.
+
+| Dot pattern | Meaning |
 | --- | --- |
-| Solid, in color | An agent at work: planning, implementing, reviewing, or fixing |
-| Faded | An attempt stopped by restarting the step |
-| Hatched | Waiting for you, or for a [usage limit](#usage-limits) to reset |
-| Outlined | The pull request's checks |
-| Muted | The merge queue, from the merge request until the merge |
-| Dashed | Waiting on tasks: blocked until the tasks it runs after merged |
-| Thin gray | Setup, before the first step |
+| Two rows with one empty row between them | Waiting on tasks that must merge first |
+| One row | Setup before the first step |
+| Three rows together at the top | Planning |
+| All five rows | Implementing or research |
+| Three evenly spaced rows | Reviewing |
+| Two pairs of rows with a gap in the middle | Fixing or revising |
+| Top and bottom rows only | CI checks for the pull request |
+| Two rows together above the work | Waiting on you or for a [usage limit](#usage-limits) to reset |
+| Two rows at the top and one at the bottom | Merge queue, from the merge request until the merge |
+
+A dimmer pattern marks an attempt stopped by restarting the step. An arrow
+at either end of a bar means it continues into the previous or next day.
 
 Hover over or focus a bar to see its step, agent and model, start and end,
 duration, tokens, cost when known, tool calls, and the first line of its
