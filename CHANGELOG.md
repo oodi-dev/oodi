@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Go to and Commands highlight the active result with a rounded background
+  alone. Forced colors keep the outline
+  ([T507](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A507-palette-selection)).
+
 - Notifications, banners and chat requests now distinguish information,
   success, decisions and failures by shape, even without color
   ([#708](https://github.com/oodi-dev/oodi/pull/708)).

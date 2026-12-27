@@ -316,7 +316,18 @@ const Option = memo(function Option<T extends { id: string }>({
         // Results that move under a resting pointer don't take the highlight.
         if ((event.movementX || event.movementY) && !highlighted) onHover(item);
       }}
-      render={<ListRow {...row(item)} id={id} selected={highlighted} cursor={highlighted} />}
+      render={
+        <ListRow
+          {...row(item)}
+          id={id}
+          selected={highlighted}
+          className={
+            highlighted
+              ? 'forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-[Highlight]'
+              : undefined
+          }
+        />
+      }
     />
   );
 }) as <T extends { id: string }>(props: OptionProps<T>) => ReactNode;

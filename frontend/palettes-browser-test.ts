@@ -105,23 +105,54 @@ try {
         const options = dialog.getByRole('option');
         const closed = () => dialog.waitFor({ state: 'hidden' });
         /** The option the field points to, which is the one that looks and says so. */
-        const highlighted = async () => {
+        const highlighted = async (forced = false) => {
           const found = await field.evaluate((input) => {
             const rows = [...document.querySelectorAll('dialog[open] [role="option"]')];
             const active = input.getAttribute('aria-activedescendant');
+            const styles = rows.map((row) => getComputedStyle(row));
+            const surface = getComputedStyle(input.closest('dialog')!).backgroundColor;
+            const transparent = 'rgba(0, 0, 0, 0)';
             return {
+              index: rows.findIndex((row) => row.id === active),
+              selected: rows.flatMap((row, i) => row.matches('[aria-selected="true"]') ? [i] : []),
+              marked: rows.flatMap((row, i) => row.matches('[data-highlighted]') ? [i] : []),
+              filled: styles.flatMap((style, i) =>
+                style.backgroundColor !== transparent && style.backgroundColor !== surface ? [i] : []),
+              outlined: styles.flatMap((style, i) =>
+                style.outlineStyle === 'solid' && style.outlineWidth === '2px' && style.outlineOffset === '-2px' &&
+                style.outlineColor !== transparent && style.outlineColor !== style.backgroundColor ? [i] : []),
+              shadows: styles.filter((style) => style.boxShadow !== 'none').length,
               count: rows.length,
-              ways: [
-                rows.findIndex((row) => row.id === active),
-                rows.findIndex((row) => row.getAttribute('aria-selected') === 'true'),
-                rows.findIndex((row) => getComputedStyle(row).boxShadow.includes('3px 0px 0px 0px inset')),
-              ],
-              marked: rows.filter((row) => row.matches('[data-highlighted]')).length,
             };
           });
-          assert.equal(new Set(found.ways).size, 1, JSON.stringify(found));
-          assert.equal(found.marked, found.count ? 1 : 0, JSON.stringify(found));
-          return found.ways[0];
+          const expected = found.count ? [found.index] : [];
+          assert.deepEqual(found.selected, expected);
+          assert.deepEqual(found.marked, expected);
+          assert.deepEqual(found.outlined, forced ? expected : []);
+          if (!forced) {
+            assert.deepEqual(found.filled, expected);
+            assert.equal(found.shadows, 0);
+          }
+          return found.index;
+        };
+        const keyboardSelection = async (name: string) => {
+          if (phone) return;
+          await options.nth(2).hover();
+          await poll(async () => (await highlighted()) === 2);
+          await page.keyboard.press('ArrowUp');
+          await settled(page);
+          assert.equal(await highlighted(), 1);
+          assert(await options.nth(2).evaluate((row) => row.matches(':hover')));
+          if (shots) await dialog.screenshot({ path: `${shots}-${scheme}-${name}-keyboard.png`, animations: 'disabled' });
+          await page.emulateMedia({ forcedColors: 'active' });
+          await settled(page);
+          assert.equal(await highlighted(true), 1);
+          await page.keyboard.press('ArrowUp');
+          await settled(page);
+          assert.equal(await highlighted(true), 0);
+          await page.emulateMedia({ forcedColors: 'none' });
+          await settled(page);
+          assert.equal(await highlighted(), 0);
         };
         /** All in one task, before React can show the first: typing is an input event, and other names are keys. */
         const burst = (...events: (string | { type: string })[]) =>
@@ -142,6 +173,7 @@ try {
           await dialog.getByRole('listbox', { name: 'Commands', exact: true }).waitFor();
           assert.equal(await field.getAttribute('aria-autocomplete'), 'list');
           await capture('commands', dialog);
+          await keyboardSelection('commands');
           await field.fill('window');
           await capture('commands-query', dialog);
           await field.fill('zzz');
@@ -155,6 +187,7 @@ try {
           await capture('go-to', dialog);
           await field.fill('navigation');
           await capture('go-to-query', dialog);
+          await keyboardSelection('go-to');
           await dialog.getByRole('button', { name: 'ctrl+/: Filter by type' }).click();
           await capture('go-to-help', dialog);
           await field.fill('zzz');
