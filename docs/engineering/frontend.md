@@ -985,6 +985,13 @@ per arrival. Ignore `switchSentTo` on history traversal and reload. If the
 name is gone, keep the session's active window and replace the address.
 Later server selections and renames also replace the current address.
 
+Back can arrive before a previous switch reaches the tab. In that case
+request the return even if the last snapshot still shows its window.
+`SessionView` tracks earlier switches in order on the store subscription
+so an intermediate selection cannot replace the return address, even if
+React renders several broadcasts together. A new push without a switch
+target drops the old request. Address corrections keep it through renames.
+
 Pages keep their own key table
 (`page_binds`, `[page-keys]`) and windows theirs (`[keys]`); `prefix + a`
 (`toggle-page`) toggles between the last page and the last window

@@ -41,24 +41,53 @@ export function SessionView({ send }: Props) {
 
   // While reconnecting, such as on a phone just unlocked, nothing can be sent.
   const connected = useStore((s) => s.controlConnectionState === 'connected');
-  // The window the address asked for, and the one shown until the server has switched.
-  const wanted = useRef<{ id: string; from: string } | null>(null);
+  // Earlier switches on the same socket can still arrive before the one we want.
+  const wanted = useRef<{ id: string; from: string; via: string[] } | null>(null);
+  const sessionId = session?.id;
+  useEffect(() => {
+    // Observe each selection even if React batches several broadcasts into one render.
+    return useStore.subscribe((state, previous) => {
+      const wait = wanted.current;
+      if (!wait || state.allSessions === previous.allSessions || state.controlConnectionState !== 'connected') return;
+      const current = state.allSessions.find((s) => s.id === sessionId);
+      const active = current?.windows[current.active_window]?.id;
+      if (active && active === wait.via[0]) {
+        wait.from = active;
+        wait.via.shift();
+      } else if (active !== wait.from || wait.via.some((id) => !current?.windows.some((win) => win.id === id))) {
+        // The switch completed, another selection won, or a window we were waiting for disappeared.
+        wanted.current = null;
+      }
+    });
+  }, [sessionId]);
   const show = useCallback(
     (name: string, switchSentTo?: string) => {
-      wanted.current = null;
       const index = session?.windows.findIndex((win) => win.name === name) ?? -1;
-      if (!session || index < 0) return;
+      if (!session || index < 0) {
+        wanted.current = null;
+        return;
+      }
+      const id = session.windows[index].id;
+      const from = session.windows[session.active_window]?.id;
+      const pending = connected ? wanted.current : null;
+      if (pending?.id === id) return;
+      const via = pending && session.windows.some((win) => win.id === pending.id) ? [...pending.via, pending.id] : [];
       // Another client can have switched since the connection was lost, so the address still counts then.
-      if (connected && index === session.active_window) return;
-      wanted.current = { id: session.windows[index].id, from: session.windows[session.active_window]?.id };
-      if (connected && wanted.current.id !== switchSentTo)
-        send({ type: 'switch_window', session_id: session.id, index });
+      if (connected && !via.length && id === from) {
+        wanted.current = null;
+        return;
+      }
+      wanted.current = { id, from, via };
+      if (connected && id !== switchSentTo) send({ type: 'switch_window', session_id: session.id, index });
     },
     [session, send, connected],
   );
   useEffect(() => {
     const name = connected && session?.windows.find((win) => win.id === wanted.current?.id)?.name;
-    if (name) show(name);
+    if (name) {
+      wanted.current = null;
+      show(name);
+    }
     // Once it is connected, not on each change until the server has switched.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected]);
@@ -73,6 +102,7 @@ export function SessionView({ send }: Props) {
     const first = entry.current === null;
     entry.current = key;
     if (windowName && (first || type === 'POP' || switchSentTo)) show(windowName, switchSentTo);
+    else if (type !== 'REPLACE') wanted.current = null;
   }, [key, type, windowName, switchSentTo, show]);
 
   // Keep the URL in sync with the active window (rename, switch, etc.)
@@ -82,7 +112,7 @@ export function SessionView({ send }: Props) {
   useEffect(() => {
     if (!session || !active) return;
     const wait = wanted.current;
-    const waits = !!wait && wait.id !== active.id;
+    const waits = !!wait && (wait.id !== active.id || wait.via.length > 0);
     // Until the server has switched, the address changes only if a rename left it without a window.
     const next = waits && wait.from === active.id && session.windows.find((win) => win.id === wait.id);
     if (next && session.name === decodedSessionName && session.windows.some((win) => win.name === windowName)) return;

@@ -44,8 +44,12 @@ try {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const switches: number[] = [];
+  let broadcasts = 0;
   page.on('websocket', (socket) => {
     if (new URL(socket.url()).pathname !== '/ws/control') return;
+    socket.on('framereceived', ({ payload }) => {
+      if (typeof payload === 'string' && JSON.parse(payload).type === 'state') broadcasts++;
+    });
     socket.on('framesent', ({ payload }) => {
       if (typeof payload !== 'string') return;
       const msg = JSON.parse(payload);
@@ -228,13 +232,22 @@ try {
     const build = windows.find((w) => w.name === 'build')!;
     const historyEntry = () => page.evaluate(() => ({ index: history.state.idx as number, key: history.state.key as string }));
     const taskEntry = (await historyEntry()).index;
-    const expectWindow = async (target: typeof logs, entry: number, switchSent = true) => {
+    const activeWindow = async () => {
+      const current = await session('bravo');
+      return current.windows[current.active_window].id;
+    };
+    const expectWindow = async (target: typeof logs, entry: number, expected = [windows.indexOf(target)]) => {
+      const address = `${url}/s/bravo/w/${target.name}`;
+      await page.waitForURL(address);
       const pane = target.panes[target.active_pane].id;
       const focused = page.locator(`[data-pane-id="${pane}"] [aria-label="Terminal"]:focus`);
       await focused.waitFor({ state: 'attached' });
       // An unrelated state broadcast must leave the window and focus alone.
-      await post(`windows/${charlie.windows[0].id}/select`, {});
-      assert.equal(page.url(), `${url}/s/bravo/w/${target.name}`);
+      const before = broadcasts;
+      await api(`windows/${charlie.windows[0].id}/select`, {});
+      await poll(() => broadcasts > before, { message: 'no state broadcast after selecting charlie' });
+      await settled(page);
+      assert.equal(page.url(), address);
       const { index, key } = await historyEntry();
       assert.equal(index, entry);
       const response = await page.request.get(`${url}/api/sessions/${bravo.id}`, { headers });
@@ -244,7 +257,7 @@ try {
       assert.equal(active.id, target.id);
       assert.equal(active.panes[active.active_pane].id, pane);
       assert.equal(await focused.count(), 1, await focusName(page));
-      assert.deepEqual(switches.splice(0), switchSent ? [windows.indexOf(target)] : []);
+      assert.deepEqual(switches.splice(0), expected);
       return key;
     };
 
@@ -268,22 +281,73 @@ try {
     await page.goBack();
     assert.equal(await expectWindow(logs, taskEntry + 1), logsKey);
 
-    // The old name no longer exists. Correct that entry without switching.
-    await post(`windows/${build.id}/rename`, { name: 'compile' });
+    // Release one switch at a time so React sees the intermediate selection.
+    const holdSwitches = () => page.evaluateHandle(() => {
+      const { send } = WebSocket.prototype;
+      const held: (() => void)[] = [];
+      WebSocket.prototype.send = function (data) {
+        if (typeof data === 'string' && data.includes('"switch_window"')) held.push(() => send.call(this, data));
+        else send.call(this, data);
+      };
+      return {
+        next: () => held.shift()!(),
+        release: () => {
+          WebSocket.prototype.send = send;
+          for (const run of held) run();
+        },
+      };
+    });
+    const pending = await holdSwitches();
     await page.goForward();
-    await expectWindow(logs, taskEntry + 2, false);
-    await post(`windows/${build.id}/rename`, { name: 'build' });
+    await settled(page);
     await page.goBack();
-    await expectWindow(logs, taskEntry + 1, false);
+    await settled(page);
+    await pending.evaluate((held) => held.next());
+    await poll(async () => (await activeWindow()) === build.id);
+    await settled(page);
+    assert.equal((await historyEntry()).key, logsKey, 'the earlier switch replaced the Back entry');
+    await pending.evaluate((held) => held.release());
+    await pending.dispose();
+    assert.equal(await expectWindow(logs, taskEntry + 1, [windows.indexOf(build), windows.indexOf(logs)]), logsKey);
+
+    // The old name no longer exists. Correct that entry without switching.
+    const renameBuild = async (name: string) => {
+      await post(`windows/${build.id}/rename`, { name });
+      await poll(async () => (await session('bravo')).windows.some((w) => w.id === build.id && w.name === name));
+    };
+    await renameBuild('compile');
+    await page.goForward();
+    await expectWindow(logs, taskEntry + 2, []);
+    await renameBuild('build');
+    await page.goBack();
+    await expectWindow(logs, taskEntry + 1, []);
 
     // A server selection replaces the address. Return from the task after another switch.
     await post(`windows/${build.id}/select`, {});
-    await expectWindow(build, taskEntry + 1, false);
+    await expectWindow(build, taskEntry + 1, []);
     await page.goBack();
     await page.waitForURL(`${url}/tasks/${frame}`);
     await post(`windows/${logs.id}/select`, {});
+    await poll(async () => (await activeWindow()) === logs.id);
     await page.goForward();
     await expectWindow(build, taskEntry + 1);
+
+    // A session-only push follows the current selection, even with a Go to switch pending.
+    const opening = await holdSwitches();
+    await openGoTo();
+    await type('s bravo:logs');
+    await page.keyboard.press('Enter');
+    await page.waitForURL(`${url}/s/bravo/w/logs`);
+    await settled(page);
+    await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().navigateFn('/s/bravo');
+    });
+    await settled(page);
+    assert.equal(page.url(), `${url}/s/bravo/w/build`);
+    await opening.evaluate((held) => held.release());
+    await opening.dispose();
+    await expectWindow(logs, taskEntry + 3);
   });
 
   await step('a kind prefix narrows to one kind, named at the input’s end', async () => {
