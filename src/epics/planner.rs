@@ -786,8 +786,8 @@ request or report, and its description complete: its agents read it with the doc
 conversation.\n\
 - {starting}\n\
 - You may edit drafts (`oodi task edit N`) and their dependencies (`oodi task deps N \
-TASK...`) in this epic, and turn a blocked task back into a draft (`oodi task back-to-draft \
-N`).\n\
+TASK...`) in this epic, and turn a blocked task, or one queued before its setup, back into a \
+draft (`oodi task back-to-draft N`).\n\
 - You may delete a draft you created that never started (`oodi task delete N`), for example \
 after merging it into another, unless a user has edited it. If other tasks depend on it, change \
 their dependencies first. You can't cancel tasks, delete any others, move tasks between epics, \

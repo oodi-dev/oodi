@@ -54,6 +54,8 @@ impl EpicStatus {
 pub struct Progress {
     pub draft: u32,
     pub blocked: u32,
+    /// Waiting for a task slot (`[tasks] max-active`).
+    pub queued: u32,
     /// Setting up, running, or ready but not yet mergeable: checks running,
     /// waiting, or failed, conflicts, a draft or closed pull request.
     pub running: u32,
@@ -80,6 +82,7 @@ impl Progress {
                 (_, Some(_)) => &mut progress.canceled,
                 (Phase::Draft, _) => &mut progress.draft,
                 (Phase::Blocked, _) => &mut progress.blocked,
+                _ if task.queued.is_some() => &mut progress.queued,
                 (Phase::Ready, _) if task.readiness().is_some_and(Readiness::ready) => {
                     &mut progress.ready
                 }
@@ -326,21 +329,13 @@ pub async fn list(state: &AppState) -> Vec<EpicSummary> {
 
 pub async fn detail(state: &AppState, id: EpicId) -> Option<EpicDetail> {
     let mgr = state.read().await;
-    let tasks = mgr.tasks.list_placed();
+    let tasks = mgr.tasks.list();
     let epic = mgr.epics.get(id)?;
-    let mine: Vec<&Task> = tasks
-        .iter()
-        .filter(|t| t.epic == Some(id))
-        .map(|t| &t.task)
-        .collect();
+    let mine: Vec<&Task> = tasks.iter().filter(|t| t.epic == Some(id)).collect();
     Some(EpicDetail {
         status: EpicStatus::of(epic.state, &mine),
         progress: Progress::of(&mine),
-        tasks: tasks
-            .iter()
-            .filter(|t| t.epic == Some(id))
-            .map(TaskSummary::from)
-            .collect(),
+        tasks: TaskSummary::list(&mgr.tasks, Some(id)),
         planner_workspace: planner_workspace(&mgr, id),
         epic: mgr.epics.view(epic),
     })
@@ -1017,7 +1012,8 @@ pub async fn cancel_all(state: &AppState, id: EpicId) -> Result<(), String> {
     let open: Vec<Task> = {
         let mgr = state.read().await;
         let mut tasks = mgr.tasks.list();
-        tasks.sort_by_key(|t| t.id);
+        // Queued ones first, so none starts in a slot another leaves.
+        tasks.sort_by_key(|t| (t.queued.is_none(), t.id));
         tasks
             .into_iter()
             .filter(|t| t.epic == Some(id) && unfinished(t))
@@ -1137,7 +1133,7 @@ async fn trash_folder(epics: &super::Epics, id: EpicId) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::Progress;
-    use crate::tasks::tests::{ready, task};
+    use crate::tasks::tests::{manager, ready, spec, task};
     use crate::tasks::{Attention, AttentionReason, ChecksState as C, Phase, PrStatus};
 
     #[test]
@@ -1147,6 +1143,49 @@ mod tests {
         assert_eq!(Progress::of(&[&report]).canceled, 1);
         report.accepted = true;
         assert_eq!(Progress::of(&[&report]).accepted, 1);
+    }
+
+    #[tokio::test]
+    async fn canceling_all_starts_no_queued_task() {
+        let mgr = manager();
+        mgr.tasks.set_max_active(1);
+        mgr.tasks.open_queue();
+        let ids = [0; 3].map(|_| crate::tasks::create(&mgr, spec()).unwrap());
+        for id in ids {
+            mgr.tasks.update(id, |t| {
+                t.epic = Some(1);
+                if let Some(queued) = &mut t.queued {
+                    queued.since = 1;
+                }
+            });
+        }
+        let mut changes = mgr.events().subscribe();
+        let state = std::sync::Arc::new(tokio::sync::RwLock::new(mgr));
+        super::cancel_all(&state, 1).await.unwrap();
+        for id in ids {
+            let task = state.read().await.tasks.get(id).unwrap();
+            assert_eq!(task.phase, Phase::Canceled);
+            assert_eq!(task.queued, None);
+            // How long the queued ones waited is kept.
+            let waits: Vec<_> = task.waits.iter().map(|w| (w.since, w.until)).collect();
+            let waited = (id != ids[0]).then_some((1, task.finished_at));
+            assert_eq!(waits, Vec::from_iter(waited));
+        }
+        // Nor did one have a slot in between.
+        let mut sent = 0;
+        while let Ok(message) = changes.try_recv() {
+            let message: serde_json::Value = serde_json::from_str(&message).unwrap();
+            if message["type"] != "tasks" {
+                continue;
+            }
+            for task in message["tasks"].as_array().unwrap() {
+                let first = task["id"] == ids[0];
+                let slot = task["phase"] == "setup" && task["queued"].is_null();
+                assert!(first || !slot, "{task}");
+            }
+            sent += 1;
+        }
+        assert!(sent >= ids.len());
     }
 
     #[test]

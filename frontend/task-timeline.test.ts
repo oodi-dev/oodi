@@ -762,3 +762,31 @@ test('leave room for short neighbors without collapsing a longer step', () => {
   const crowded = layoutColumns([[0, 96], [96, 99.9], [99.9, 99.95], [99.95, 100]]);
   expect(crowded.bars[1].right - crowded.bars[1].left).toBeGreaterThanOrEqual(2);
 });
+
+test('a wait for a slot is drawn as one for other tasks, with setup after it', () => {
+  const roles = (t: Task) => taskSegments(t, 100).map((s) => [s.role, s.start, s.end, s.open]);
+  const waited = (since: number, until: number | null) => ({ since, until, reason: 'task_limit' as const });
+  const queued = task({ phase: 'setup', queued: { since: 10, recovery: null } });
+  expect(roles(queued)).toEqual([['blocked', 10, 100, true]]);
+  expect(segmentName(taskSegments(queued, 100)[0])).toBe('Waiting for a task slot');
+  const setUp = task({ phase: 'setup', waits: [waited(10, 40)] });
+  expect(roles(setUp)).toEqual([['setup', 40, 100, true], ['blocked', 10, 40, false]]);
+  // Canceled in line, it never set up; canceled later, it did.
+  const canceled = { phase: 'canceled', finished_at: 60 } as const;
+  const inLine = { ...canceled, workspace: null };
+  expect(roles(task({ ...inLine, waits: [waited(10, 60)] }))).toEqual([['blocked', 10, 60, false]]);
+  // Also held for the user until then.
+  const held = { since: 20, until: 60, reason: 'missing' as const };
+  expect(roles(task({ ...inLine, waits: [held] }))).toEqual([['waiting', 20, 60, false]]);
+  expect(roles(task({ ...canceled, waits: [waited(10, 40)] }))).toEqual([
+    ['setup', 40, 60, false],
+    ['blocked', 10, 40, false],
+  ]);
+  // One before a fix leaves setup as it was.
+  const fixes = task({
+    steps: [step({ started_at: 5, ended_at: 20 }), step({ kind: 'fix_checks', started_at: 50 })],
+    waits: [waited(30, 50)],
+  });
+  expect(roles(fixes)[0]).toEqual(['setup', 0, 5, false]);
+  expect(roles(fixes).at(-1)).toEqual(['blocked', 30, 50, false]);
+});

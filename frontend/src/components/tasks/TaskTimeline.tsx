@@ -144,8 +144,9 @@ function SegmentDetails({ segment, now }: { segment: Segment; now: number }) {
   const { step, wait, round } = segment;
   const task = useStore((s) => s.tasks.find((t) => t.id === segment.task));
   const kind = ROLE_LABELS[segment.role];
-  if (wait) lines.push(waitReason(wait));
-  else if (step) lines.push(step.stage != null ? `${kind} · stage ${step.stage + 1}` : kind);
+  if (wait) {
+    if (wait.reason !== 'task_limit') lines.push(waitReason(wait));
+  } else if (step) lines.push(step.stage != null ? `${kind} · stage ${step.stage + 1}` : kind);
   // A step's models are its current attempt's.
   if (step && !wait) lines.push(agentLabel(step.agent, segment.faded ? [] : step.models, true));
   const { start, end } = segment.whole ?? segment;
@@ -184,7 +185,8 @@ function segmentLabel(segment: Segment): string {
     .filter(Boolean)
     .map((part) => `, ${part}`)
     .join('');
-  if (segment.wait) return `${segmentName(segment)}, ${waitReason(segment.wait)}${continues}`;
+  if (segment.wait && segment.wait.reason !== 'task_limit')
+    return `${segmentName(segment)}, ${waitReason(segment.wait)}${continues}`;
   // Not just "Fix checks", the name of the action that starts that step.
   if (segment.step)
     return `${stepLabel(segment.step, segment.role === 'research' || segment.role === 'revise')} step${segment.attempt ? `, restarted attempt ${segment.attempt}` : ''}${continues}`;

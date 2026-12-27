@@ -27,6 +27,7 @@ import {
   taskRef,
   taskRows,
   taskStatus,
+  unstarted,
   waitsForChecks,
   type TaskRow as StepRow,
   type RowProgress,
@@ -187,7 +188,7 @@ function TaskPage({ task, request }: { task: Task; request: ControlRequest }) {
           <ReportRow task={task} index={report.index} now={now} onClick={() => navigate(subpagePath(here, 'report'))} />
         </PhoneSection>
       ) : (
-        (draft || task.phase === 'blocked') &&
+        (draft || unstarted(task)) &&
         task.body && (
           <Card className="p-3" data-phone-description>
             <AgentMarkdown text={task.body} />
@@ -214,7 +215,7 @@ function TaskPage({ task, request }: { task: Task; request: ControlRequest }) {
       )}
       <Agents task={task} view={view} words={words} />
       {!draft && <Steps task={task} now={now} />}
-      <Details task={task} view={view} described={!!report || (!draft && task.phase !== 'blocked')} />
+      <Details task={task} view={view} described={!!report || (!draft && !unstarted(task))} />
       <MoreActions page={page} except={[view.own === 'message' ? null : view.own, ...shownFixes]}>
         <Deciding task={task} view={view} />
       </MoreActions>

@@ -316,8 +316,10 @@ impl super::Tasks {
         let next_id = inner.saved.next_id;
         inner.saved.next_id = id.checked_add(1).ok_or("Task IDs exhausted")?;
         inner.saved.tasks.push(task);
+        let admitted = self.admit(&mut inner);
         let saved = Self::save_with_places(&mut inner, &mut places);
         if let Err(error) = saved {
+            inner.undo(admitted);
             inner.saved.tasks.pop();
             inner.saved.next_id = next_id;
             return Err(format!("W{ws} wasn't made a task: {error}"));
@@ -377,6 +379,7 @@ fn first(id: TaskId, task: Task, adopted: Option<Adopted>) -> Task {
         }
     }
     task.steps = vec![step];
+    task.enqueue(None);
     task
 }
 

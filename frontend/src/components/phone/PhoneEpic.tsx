@@ -64,7 +64,7 @@ function sort(tasks: Task[], canStartNow: (task: Task) => boolean, asking: Set<T
     if (asking.has(task)) continue;
     if (phoneDelivered(task) || group === 'finished' || group === 'cleanup') lists.finished.push(task);
     else if (canStartNow(task)) lists.ready.push(task);
-    else if (group === 'draft' || group === 'blocked') lists.waiting.push(task);
+    else if (group === 'draft' || group === 'blocked' || group === 'queued') lists.waiting.push(task);
     else lists.running.push(task);
   }
   const ended = (task: Task) => finishedAt(task) ?? Infinity;

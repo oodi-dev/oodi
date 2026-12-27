@@ -20,6 +20,7 @@ pub use promote::promote;
 pub mod profiles;
 mod promote;
 mod prompts;
+pub mod queue;
 mod resolution;
 mod runner;
 mod switch;
@@ -894,6 +895,9 @@ pub enum AttentionReason {
     /// Only a wait's reason, never attention: an agent CLI's usage limit
     /// ran out, so the task waited for its reset, not for the user.
     UsageLimit,
+    /// Only a past wait's reason, never attention: the task waited for a
+    /// slot (`[tasks] max-active`), as `Task::queued` says meanwhile.
+    TaskLimit,
 }
 
 impl AttentionReason {
@@ -1182,6 +1186,10 @@ pub struct Task {
     /// usage limit to reset.
     #[serde(default)]
     pub limit_wait: Option<LimitWait>,
+    /// It is setting up or running, but waits for a slot (`[tasks]
+    /// max-active`), so no agent starts for it yet.
+    #[serde(default)]
+    pub queued: Option<queue::Queued>,
     /// The sum of its steps' usage; `None` if none reported any.
     #[serde(default)]
     pub usage: Option<AgentUsage>,
@@ -1189,7 +1197,7 @@ pub struct Task {
     #[serde(default)]
     pub check_rounds: Vec<ChecksRound>,
     /// A draft's request as given, resolved again when it starts; kept
-    /// while blocked, for going back to a draft, then `None`. Its other
+    /// until it's set up, for going back to a draft, then `None`. Its other
     /// fields are as resolved when it was saved or started.
     #[serde(default)]
     #[serde(with = "saved_request")]
@@ -1744,6 +1752,8 @@ pub struct TaskView {
     pub repo_name: Option<String>,
     /// Where it stands while ready, as `Task::readiness` judges it.
     pub readiness: Option<Readiness>,
+    /// Its place in line for a slot, from 1, while `queued`.
+    pub queue_position: Option<u32>,
 }
 
 /// For a field where `null` (`Some(None)`) differs from absent (`None`).
@@ -1865,7 +1875,8 @@ pub enum TaskAction {
     },
     /// Replace the tasks a draft or blocked task waits for.
     SetDependencies { dependencies: Vec<Dependency> },
-    /// Turn a blocked task back into a draft.
+    /// Turn a task that hasn't started back into a draft: blocked, or queued
+    /// before its setup.
     BackToDraft,
     /// Save a new draft with a finished task's title, description, and
     /// settings as it ran, and its dependencies but those that would cancel it.
@@ -2013,6 +2024,25 @@ struct Inner {
     /// Repositories' names by `Task::repo`, for tasks without a workspace
     /// that has one.
     labels: HashMap<String, Option<String>>,
+    /// `[tasks] max-active`; 0 is no limit.
+    max_active: u32,
+    /// The runner started, so queued tasks get slots.
+    admitting: bool,
+}
+
+impl Inner {
+    fn queue(&self) -> queue::Queue {
+        queue::Queue::of(&self.saved.tasks, self.max_active)
+    }
+
+    /// Takes back what `Tasks::admit` did.
+    fn undo(&mut self, admitted: Vec<Task>) {
+        for before in admitted {
+            if let Some(task) = self.saved.tasks.iter_mut().find(|t| t.id == before.id) {
+                *task = before;
+            }
+        }
+    }
 }
 
 /// Every task, saved to `oodi.db` on each change
@@ -2058,6 +2088,11 @@ impl Tasks {
         inner.saved = tasks.value.saved;
         inner.saver = Saver::new(tasks.file, false);
         inner.incomplete = !tasks.complete;
+        // The limit may have been lifted while oodi was stopped, so none
+        // wait for the runner, which paused automation holds back.
+        if inner.max_active == 0 && !self.admit(&mut inner).is_empty() {
+            self.save(&mut inner);
+        }
         drop(inner);
         self.publish();
     }
@@ -2121,19 +2156,24 @@ impl Tasks {
         self.inner.lock().unwrap().saved.tasks.clone()
     }
 
-    /// Every task as control sockets get it.
-    pub fn views(&self) -> Vec<TaskView> {
-        let tasks = self.list();
+    /// Every task as control sockets get it, and the slots they share.
+    pub fn views(&self) -> (Vec<TaskView>, Option<queue::Slots>) {
+        let (tasks, queue) = {
+            let inner = self.inner.lock().unwrap();
+            (inner.saved.tasks.clone(), inner.queue())
+        };
         self.learn_labels(tasks.iter().map(|t| t.repo.as_str()));
         let inner = self.inner.lock().unwrap();
-        tasks
+        let views = tasks
             .into_iter()
             .map(|task| TaskView {
                 repo_name: inner.labels.get(&task.repo).cloned().flatten(),
                 readiness: task.readiness(),
+                queue_position: queue.position(task.id),
                 task,
             })
-            .collect()
+            .collect();
+        (views, queue.slots)
     }
 
     /// The name of the repository `repo` names, as a label until its
@@ -2233,8 +2273,61 @@ impl Tasks {
 
     /// Every task with its workspace.
     pub fn list_placed(&self) -> Vec<Placed> {
+        self.list_queued().0
+    }
+
+    /// `list_placed`, with the line for slots at that time.
+    pub fn list_queued(&self) -> (Vec<Placed>, queue::Queue) {
         let inner = self.inner.lock().unwrap();
-        inner.saved.tasks.iter().map(|t| self.place(t)).collect()
+        let placed = inner.saved.tasks.iter().map(|t| self.place(t)).collect();
+        (placed, inner.queue())
+    }
+
+    /// `placed`, with the line for slots at that time.
+    pub fn placed_queued(&self, id: TaskId) -> Option<(Placed, queue::Queue)> {
+        let inner = self.inner.lock().unwrap();
+        let task = inner.saved.tasks.iter().find(|t| t.id == id)?;
+        Some((self.place(task), inner.queue()))
+    }
+
+    /// Applies `[tasks] max-active`. Lowered, tasks at work finish; raised,
+    /// queued ones start.
+    pub fn set_max_active(&self, limit: u32) {
+        let mut inner = self.inner.lock().unwrap();
+        if inner.max_active == limit {
+            return;
+        }
+        inner.max_active = limit;
+        self.fill_slots(inner);
+    }
+
+    /// Lets queued tasks have slots, once the runner starts: not while
+    /// automation is paused.
+    pub(crate) fn open_queue(&self) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.admitting = true;
+        self.fill_slots(inner);
+    }
+
+    fn fill_slots(&self, mut inner: std::sync::MutexGuard<'_, Inner>) {
+        if !self.admit(&mut inner).is_empty() {
+            self.save(&mut inner);
+        }
+        drop(inner);
+        self.publish();
+        self.wake();
+    }
+
+    /// Gives free slots to queued tasks, as part of the change being made.
+    /// Returns those tasks as they were, for `undo` if it isn't saved.
+    fn admit(&self, inner: &mut Inner) -> Vec<Task> {
+        let limit = inner.max_active;
+        let admitted = queue::admit(&mut inner.saved.tasks, limit, !inner.admitting);
+        // Without a limit, whoever queued the task wakes the runner.
+        if limit > 0 && !admitted.is_empty() {
+            self.wake();
+        }
+        admitted
     }
 
     /// The workspace task `id` owns, created for it while it sets up.
@@ -2459,18 +2552,20 @@ impl Tasks {
             .ok_or_else(|| format!("No task {}", task_ref(id)))?;
         let mut before = inner.saved.tasks[index].clone();
         let mut changed = false;
+        let mut admitted = Vec::new();
         let result = f(&mut inner.saved.tasks[index])
             .map_err(Into::into)
             .and_then(|value| {
-                let task = &mut inner.saved.tasks[index];
-                task.sync_waits(before.attention.as_ref());
-                changed = task.differs(&mut before);
+                inner.saved.tasks[index].sync_waits(before.attention.as_ref());
+                admitted = self.admit(&mut inner);
+                changed = inner.saved.tasks[index].differs(&mut before) || !admitted.is_empty();
                 if changed {
                     self.try_save(&mut inner)?;
                 }
                 Ok(value)
             });
         if result.is_err() {
+            inner.undo(admitted);
             inner.saved.tasks[index] = before;
         } else if changed {
             drop(inner);
@@ -2484,11 +2579,13 @@ impl Tasks {
     /// saved later.
     pub fn update<R>(&self, id: TaskId, f: impl FnOnce(&mut Task) -> R) -> Option<R> {
         let mut inner = self.inner.lock().unwrap();
-        let task = inner.saved.tasks.iter_mut().find(|t| t.id == id)?;
+        let index = inner.saved.tasks.iter().position(|t| t.id == id)?;
+        let task = &mut inner.saved.tasks[index];
         let mut before = task.clone();
         let result = f(task);
         task.sync_waits(before.attention.as_ref());
-        if task.differs(&mut before) {
+        let admitted = !self.admit(&mut inner).is_empty();
+        if inner.saved.tasks[index].differs(&mut before) || admitted {
             self.save(&mut inner);
             drop(inner);
             self.publish();
@@ -2537,6 +2634,7 @@ impl Tasks {
         if result.is_err() {
             return Some(result);
         }
+        let admitted = self.admit(&mut inner);
         let mut places = None;
         let saved = match workspace.filter(|_| release) {
             None => self.try_save(&mut inner),
@@ -2551,6 +2649,7 @@ impl Tasks {
             }
         };
         if let Err(error) = saved {
+            inner.undo(admitted);
             let task = inner.saved.tasks.iter_mut().find(|t| t.id == id)?;
             *task = before;
             return Some(Err(format!("The task wasn't canceled: {error}")));
@@ -2576,13 +2675,16 @@ impl Tasks {
             .iter()
             .map(|task| (task.id, task.attention.clone()))
             .collect();
-        let (result, changed) = f(&mut inner.saved.tasks);
+        let (result, mut changed) = f(&mut inner.saved.tasks);
         if changed {
             for task in &mut inner.saved.tasks {
                 if let Some(attention) = before.get(&task.id) {
                     task.sync_waits(attention.as_ref());
                 }
             }
+        }
+        changed |= !self.admit(&mut inner).is_empty();
+        if changed {
             self.save(&mut inner);
             drop(inner);
             self.publish();
@@ -2600,7 +2702,10 @@ impl Tasks {
         let mut before = inner.saved.tasks.clone();
         let mut changed = false;
         let result = f(&mut inner.saved.tasks).and_then(|value| {
-            changed = settled(&mut before, &mut inner.saved.tasks);
+            // First, so a slot wait starts after the one that just ended.
+            sync_all(&before, &mut inner.saved.tasks);
+            self.admit(&mut inner);
+            changed = differ(&mut before, &inner.saved.tasks);
             if changed {
                 self.try_save(&mut inner)?;
             }
@@ -2629,7 +2734,9 @@ impl Tasks {
             .ok_or_else(|| CreateError::Unsaved("Task IDs exhausted".into()))?;
         let next_id = std::mem::replace(&mut inner.saved.next_id, next);
         inner.saved.tasks.push(task);
+        let admitted = self.admit(&mut inner);
         if let Err(error) = self.try_save(&mut inner) {
+            inner.undo(admitted);
             inner.saved.tasks.pop();
             inner.saved.next_id = next_id;
             return Err(CreateError::Unsaved(error));
@@ -2700,9 +2807,9 @@ impl Tasks {
             tasks.remove(index);
             Ok(())
         };
-        let mut before = inner.saved.tasks.clone();
+        let before = inner.saved.tasks.clone();
         remove(&mut inner.saved.tasks)?;
-        settled(&mut before, &mut inner.saved.tasks);
+        sync_all(&before, &mut inner.saved.tasks);
         let mut places = self.workspaces.stage();
         places
             .records()
@@ -2802,12 +2909,13 @@ impl Tasks {
 
     /// Whether the runner handles alerts from this pane: any step's of a
     /// running task, as agents kept for later steps report late (an idle
-    /// reminder a minute after their turn). Held attention and ready tasks
-    /// leave them to the user.
+    /// reminder a minute after their turn). Held attention, and ready and
+    /// queued tasks, whose agents it doesn't watch, leave them to the user.
     pub fn handles_agent_alerts(&self, pane_id: Uuid) -> bool {
         let inner = self.inner.lock().unwrap();
         inner.saved.tasks.iter().any(|task| {
             task.phase == Phase::Running
+                && task.queued.is_none()
                 && task.attention.as_ref().is_none_or(|a| !a.reason.holds())
                 && task.agent_panes().contains(&pane_id)
         })
@@ -2935,10 +3043,8 @@ impl Tasks {
 
     /// `ServerMessage::Tasks` with every task.
     pub fn message(&self) -> String {
-        serde_json::to_string(&crate::ws::control::ServerMessage::Tasks {
-            tasks: self.views(),
-        })
-        .unwrap()
+        let (tasks, slots) = self.views();
+        serde_json::to_string(&crate::ws::control::ServerMessage::Tasks { tasks, slots }).unwrap()
     }
 
     pub fn changes(&self) -> watch::Receiver<()> {
@@ -3012,25 +3118,30 @@ impl Tasks {
     }
 }
 
-/// Follows up on a change of tasks from `before`: syncs their waits.
-/// Returns whether any changed.
-fn settled(before: &mut [Task], tasks: &mut [Task]) -> bool {
-    let mut changed = before.len() != tasks.len();
+/// `task`'s place in `before`, likely still `index`.
+fn earlier(before: &[Task], index: usize, task: &Task) -> Option<usize> {
+    let same = |old: &Task| old.id == task.id;
+    match before.get(index).is_some_and(same) {
+        true => Some(index),
+        false => before.iter().position(same),
+    }
+}
+
+/// Records what each task waits for, changed from `before`.
+fn sync_all(before: &[Task], tasks: &mut [Task]) {
     for (index, task) in tasks.iter_mut().enumerate() {
-        let same = |old: &Task| old.id == task.id;
-        let old = match before.get(index).is_some_and(same) {
-            true => Some(index),
-            false => before.iter().position(same),
-        };
-        match old {
-            Some(old) => {
-                task.sync_waits(before[old].attention.as_ref());
-                changed |= task.differs(&mut before[old]);
-            }
-            None => changed = true,
+        if let Some(old) = earlier(before, index, task) {
+            task.sync_waits(before[old].attention.as_ref());
         }
     }
-    changed
+}
+
+/// Whether `tasks` changed from `before`.
+fn differ(before: &mut [Task], tasks: &[Task]) -> bool {
+    before.len() != tasks.len()
+        || tasks.iter().enumerate().any(|(index, task)| {
+            earlier(before, index, task).is_none_or(|old| task.differs(&mut before[old]))
+        })
 }
 
 pub(crate) fn now() -> u64 {
@@ -3247,6 +3358,7 @@ fn checked(spec: TaskSpec, config: &crate::config::TasksConfig) -> Result<Task, 
         finished_at: None,
         blocked: None,
         phase: Phase::Setup,
+        queued: None,
         steps: Vec::new(),
         workspace: None,
         planner_pane: None,
@@ -3486,8 +3598,9 @@ pub fn submit_in(
     })
 }
 
-/// Moves a task being started on to setup, or to blocked while its
-/// dependencies are unmet, keeping `request` for going back to a draft.
+/// Moves a task being started on to setup, once it has a slot, or to blocked
+/// while its dependencies are unmet, keeping `request` for going back to a
+/// draft.
 fn begin(task: &mut Task, request: TaskRequest, tasks: &[Task]) -> Result<(), String> {
     if let Some(reason) = deps::dead(task, tasks) {
         return Err(format!(
@@ -3495,13 +3608,13 @@ fn begin(task: &mut Task, request: TaskRequest, tasks: &[Task]) -> Result<(), St
 this task"
         ));
     }
+    task.request = Some(request);
     if deps::met(task, tasks) {
         task.phase = Phase::Setup;
-        task.request = None;
+        task.enqueue(None);
         task.blocked = None;
     } else {
         task.phase = Phase::Blocked;
-        task.request = Some(request);
         task.blocked = Some(deps::Blocked::default());
         deps::note_waiting(task, tasks);
     }
@@ -3977,6 +4090,9 @@ async fn act_inner(
         }
         TaskAction::RestartStep => {
             let step = task.current_step().ok_or("No step is running")?.clone();
+            if task.queued.is_some() {
+                return Err(QUEUED.into());
+            }
             let follows_up = task.follows_up(&step);
             let reuse_pane = follows_up && task.interface == Interface::Tui;
             let prompting = match step.pane_id.filter(|_| follows_up) {
@@ -4234,7 +4350,7 @@ async fn act_inner(
                 if task.phase == Phase::Draft {
                     return Err("Edit the draft instead");
                 }
-                if task.phase == Phase::Blocked {
+                if task.unstarted() {
                     return Err(BLOCKED);
                 }
                 if task.phase.finished() || task.phase == Phase::Merged || cleaned_up {
@@ -4295,7 +4411,7 @@ async fn act_inner(
                 if task.phase == Phase::Draft {
                     return Err("Edit the draft instead".to_string());
                 }
-                if task.phase == Phase::Blocked {
+                if task.unstarted() {
                     return Err(BLOCKED.into());
                 }
                 if task.phase.finished() || cleaned_up {
@@ -4481,13 +4597,18 @@ async fn act_inner(
         TaskAction::BackToDraft => {
             let mgr = state.read().await;
             mgr.tasks.try_update(id, |task| {
-                if task.phase != Phase::Blocked {
-                    return Err("Only a blocked task can go back to a draft".to_string());
+                if !task.unstarted() {
+                    return Err(
+                        "Only a blocked task, or one queued before its setup, can go back to a draft"
+                            .to_string(),
+                    );
                 }
                 allows(&mgr.epics, task, false)?;
                 task.phase = Phase::Draft;
                 // A draft hasn't started, so it waited for nothing.
                 task.blocked = None;
+                task.attention = None;
+                task.waits.clear();
                 if task.request.is_none() {
                     task.request = Some(TaskRequest::Explicit(spec_of(task, None)));
                 }
@@ -4554,13 +4675,14 @@ fn duplicate(
 
 const NOT_DRAFT: &str = "The task isn't a draft";
 const BLOCKED: &str = "The task hasn't started: move it back to a draft to change it";
+const QUEUED: &str = "The step hasn't started: it waits for a task slot ([tasks] max-active)";
 
 /// Whether a task's review stages may change now.
 fn changing_stages(task: &Task) -> Result<(), String> {
     if task.phase == Phase::Draft {
         return Err("Edit the draft instead".into());
     }
-    if task.phase == Phase::Blocked {
+    if task.unstarted() {
         return Err(BLOCKED.into());
     }
     if task.phase.finished() || task.phase == Phase::Merged {
@@ -5901,8 +6023,9 @@ pub(crate) mod tests {
     }
 
     /// A fake `gh` serving one pull request from files in its directory:
-    /// `state` (OPEN or MERGED), `conflict`, `automerge`, `queued`, `fail`, and
-    /// `missing` (no pull request found). While
+    /// `state` (OPEN, CLOSED, or MERGED), `conflict` (`unknown` for not known
+    /// yet), `automerge`, `queued`, `draft`, `fail`, and `missing` (no pull
+    /// request found). While
     /// `hold-NAME` exists, the first `view`, `disable`, or `queue` call waits,
     /// having made `held-NAME`.
     #[cfg(unix)]
@@ -5935,7 +6058,11 @@ case "$*" in
   [ -e "$d/missing" ] && {{ echo "no pull requests found for branch \"task-1\"" >&2; exit 1; }}
   auto=null; [ -e "$d/automerge" ] && auto='{{}}'
   mergeable=MERGEABLE; [ -e "$d/conflict" ] && mergeable=CONFLICTING
-  printf '{{"number":7,"url":"https://github.com/o/r/pull/7","state":"%s","isDraft":false,"headRefOid":"%s","baseRefName":"main","mergeable":"%s","autoMergeRequest":%s,"statusCheckRollup":[%s]}}\n' "$(cat "$d/state")" "$(cat "$d/head")" "$mergeable" "$auto" "$(cat "$d/checks")" ;;
+  [ -e "$d/unknown" ] && mergeable=UNKNOWN
+  draft=false; [ -e "$d/draft" ] && draft=true
+  printf '{{"number":7,"url":"https://github.com/o/r/pull/7","state":"%s","isDraft":%s,"headRefOid":"%s","baseRefName":"main","mergeable":"%s","autoMergeRequest":%s,"statusCheckRollup":[%s]}}\n' "$(cat "$d/state")" "$draft" "$(cat "$d/head")" "$mergeable" "$auto" "$(cat "$d/checks")" ;;
+"pr ready "*--undo*)
+  touch "$d/draft" ;;
 *--disable-auto*)
   hold disable
   [ -e "$d/fail" ] && {{ echo "disable failed" >&2; exit 1; }}

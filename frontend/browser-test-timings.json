@@ -74,6 +74,7 @@
   "sysstats-browser-test.ts": 11,
   "task-dots-browser-test.ts": 19,
   "task-pages-browser-test.ts": 220,
+  "task-slots-browser-test.ts": 35,
   "tasks-browser-test.ts": 354,
   "tasks-checks-browser-test.ts": 106,
   "team-access-tokens-browser-test.ts": 17,

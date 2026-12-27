@@ -58,12 +58,7 @@ pub(crate) async fn list_tasks(
     State(state): State<AppState>,
     Query(query): Query<ListQuery>,
 ) -> Response {
-    let tasks = state.read().await.tasks.list_placed();
-    let tasks = tasks
-        .iter()
-        .filter(|task| query.epic.is_none_or(|epic| task.epic == Some(epic)))
-        .map(TaskSummary::from);
-    Json(tasks.collect::<Vec<_>>()).into_response()
+    Json(TaskSummary::list(&state.read().await.tasks, query.epic)).into_response()
 }
 
 #[derive(Deserialize)]
@@ -80,7 +75,7 @@ pub(crate) struct ListQuery {
     tag = "Tasks",
     operation_id = "create-a-task",
     summary = "Create a task",
-    description = "Queues a task for agents to carry out. Supply the settings or the name of a saved task profile. With `draft`, saves it without starting it: a draft keeps the request as given and resolves its profile when started, with the `start` action. With `dependencies`, a started task stays blocked until their pull requests are merged or reports accepted. Refused from the panes of an unfinished task, except for drafts, so a task's agents can't start more.",
+    description = "Queues a task for agents to carry out. Supply the settings or the name of a saved task profile. With `draft`, saves it without starting it: a draft keeps the request as given and resolves its profile when started, with the `start` action. With `dependencies`, a started task stays blocked until their pull requests are merged or reports accepted; past `[tasks] max-active`, it's `queued` until it has a slot. Refused from the panes of an unfinished task, except for drafts, so a task's agents can't start more.",
     request_body = NewTask,
     responses(
         (status = 200, description = "The new task", body = TaskSummary),

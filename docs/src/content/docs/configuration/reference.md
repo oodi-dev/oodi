@@ -320,6 +320,7 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # grok-args = []
 # trust-worktrees = true   # agy: trust a worktree of a repository it trusts; members' agents: one the account trusts
 # fix-checks = 3   # times the implementer may fix failed checks before asking you; 0 is off
+# max-active = 0   # tasks that may set up or run at once, across epics; the rest are queued; 0 is no limit
 # interface = "chat"   # "chat" runs agents as chats over their panes, "tui" in terminals
 
 # Workspaces: an isolated worktree on its own branch, with a window and

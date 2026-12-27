@@ -184,6 +184,7 @@ impl SessionManager {
         crate::sign_in_limit::configure(&file_config.team.trusted_proxies);
         let workspaces = std::sync::Arc::new(crate::workspaces::Workspaces::new(events.clone()));
         let tasks = crate::tasks::Tasks::new(events.clone(), workspaces.clone());
+        tasks.set_max_active(file_config.tasks.max_active);
         let epics = std::sync::Arc::new(crate::epics::Epics::new(events.clone()));
         let manager = Self {
             sessions: Vec::new(),
@@ -863,6 +864,7 @@ impl SessionManager {
         self.file_config = file_config;
         self.chats
             .set_resume_after_limit(self.file_config.chat.resume_after_limit);
+        self.tasks.set_max_active(self.file_config.tasks.max_active);
         self.overrides = ConfigUpdate::default();
         self.has_overrides = false;
         self.config_error = None;

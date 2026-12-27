@@ -1928,10 +1928,36 @@ since: number,
 until: number, };
 
 // prettier-ignore
+export type Recovery = "failed_checks" | "conflicts" | "review";
+
+// prettier-ignore
+export type Queued = {
+/**
+ * Unix seconds.
+ */
+since: number,
+/**
+ * Why a ready task goes back to work, ahead of every start; `None` for
+ * a start.
+ */
+recovery: Recovery | null, };
+
+// prettier-ignore
+export type Slots = {
+/**
+ * Tasks setting up or working, more than `limit` after it was lowered.
+ */
+active: number,
+/**
+ * `[tasks] max-active`.
+ */
+limit: number, };
+
+// prettier-ignore
 export type LimitPause = { pane: string, chat: string, seq: number, };
 
 // prettier-ignore
-export type AttentionReason = "question" | "agent_error" | "blocked" | "agent_exited" | "pane_closed" | "error" | "checks_blocked" | "checks_failed" | "conflicts" | "forge_unreachable" | "pr_closed" | "missing" | "usage_limit";
+export type AttentionReason = "question" | "agent_error" | "blocked" | "agent_exited" | "pane_closed" | "error" | "checks_blocked" | "checks_failed" | "conflicts" | "forge_unreachable" | "pr_closed" | "missing" | "usage_limit" | "task_limit";
 
 // prettier-ignore
 export type Attention = { reason: AttentionReason, message: string | null,
@@ -2652,6 +2678,11 @@ waits: Array<Wait>,
  */
 limit_wait: LimitWait | null,
 /**
+ * It is setting up or running, but waits for a slot (`[tasks]
+ * max-active`), so no agent starts for it yet.
+ */
+queued: Queued | null,
+/**
  * The sum of its steps' usage; `None` if none reported any.
  */
 usage: AgentUsage | null,
@@ -2661,7 +2692,7 @@ usage: AgentUsage | null,
 check_rounds: Array<ChecksRound>,
 /**
  * A draft's request as given, resolved again when it starts; kept
- * while blocked, for going back to a draft, then `None`. Its other
+ * until it's set up, for going back to a draft, then `None`. Its other
  * fields are as resolved when it was saved or started.
  */
 request: TaskRequest | null,
@@ -2710,7 +2741,11 @@ repo_name: string | null,
 /**
  * Where it stands while ready, as `Task::readiness` judges it.
  */
-readiness: Readiness | null, id: number, title: string, body: string,
+readiness: Readiness | null,
+/**
+ * Its place in line for a slot, from 1, while `queued`.
+ */
+queue_position: number | null, id: number, title: string, body: string,
 /**
  * As submitted; its workspace has it resolved.
  */
@@ -2794,6 +2829,11 @@ waits: Array<Wait>,
  */
 limit_wait: LimitWait | null,
 /**
+ * It is setting up or running, but waits for a slot (`[tasks]
+ * max-active`), so no agent starts for it yet.
+ */
+queued: Queued | null,
+/**
  * The sum of its steps' usage; `None` if none reported any.
  */
 usage: AgentUsage | null,
@@ -2803,7 +2843,7 @@ usage: AgentUsage | null,
 check_rounds: Array<ChecksRound>,
 /**
  * A draft's request as given, resolved again when it starts; kept
- * while blocked, for going back to a draft, then `None`. Its other
+ * until it's set up, for going back to a draft, then `None`. Its other
  * fields are as resolved when it was saved or started.
  */
 request: TaskRequest | null,
@@ -2946,7 +2986,11 @@ os_client: number | null,
 /**
  * The task it is about, which a click shows.
  */
-task_id: number | null, } | { "type": "client", id: number, } | { "type": "open_file_browser", pane_id: string, path: string, mode: FileBrowserMode, focus_file: string | null, } | { "type": "focus_pane", pane_id: string, } | { "type": "editor_reveal", pane_id: string, path: string, line: number, } | { "type": "open_native_editor", pane_id: string, } | { "type": "open_nvim", pane_id: string, } | { "type": "open_vscode", pane_id: string, path: string | null, line: number | null, explicit: boolean, } | { "type": "editor_shut_down", editor: Editor, id: string | null, replay: boolean, } | { "type": "tailscale", status: TailscaleStatus, } | { "type": "update", status: UpdateStatus | null, } | { "type": "connect", status: ConnectStatus, } | { "type": "chat_contexts", contexts: Array<PaneContext>, replace: boolean, } | { "type": "widgets", widgets: Array<WidgetSummary>, } | { "type": "popups", popups: Array<PopupSummary>, } | { "type": "sandbox", health: SandboxHealth | null, } | { "type": "forge", statuses: Array<ForgeStatus>, } | { "type": "tasks", tasks: Array<TaskView>, } | { "type": "workspaces", workspaces: Array<Workspace>, } | { "type": "epics", epics: Array<EpicView>, } | { "type": "task_profiles", profiles: Array<TaskProfile>, } | { "type": "members", members: Array<MemberName>, };
+task_id: number | null, } | { "type": "client", id: number, } | { "type": "open_file_browser", pane_id: string, path: string, mode: FileBrowserMode, focus_file: string | null, } | { "type": "focus_pane", pane_id: string, } | { "type": "editor_reveal", pane_id: string, path: string, line: number, } | { "type": "open_native_editor", pane_id: string, } | { "type": "open_nvim", pane_id: string, } | { "type": "open_vscode", pane_id: string, path: string | null, line: number | null, explicit: boolean, } | { "type": "editor_shut_down", editor: Editor, id: string | null, replay: boolean, } | { "type": "tailscale", status: TailscaleStatus, } | { "type": "update", status: UpdateStatus | null, } | { "type": "connect", status: ConnectStatus, } | { "type": "chat_contexts", contexts: Array<PaneContext>, replace: boolean, } | { "type": "widgets", widgets: Array<WidgetSummary>, } | { "type": "popups", popups: Array<PopupSummary>, } | { "type": "sandbox", health: SandboxHealth | null, } | { "type": "forge", statuses: Array<ForgeStatus>, } | { "type": "tasks", tasks: Array<TaskView>,
+/**
+ * How many hold a slot; `None` without `[tasks] max-active`.
+ */
+slots: Slots | null, } | { "type": "workspaces", workspaces: Array<Workspace>, } | { "type": "epics", epics: Array<EpicView>, } | { "type": "task_profiles", profiles: Array<TaskProfile>, } | { "type": "members", members: Array<MemberName>, };
 
 // prettier-ignore
 export type FileBrowserMode = "files" | "git" | "process";

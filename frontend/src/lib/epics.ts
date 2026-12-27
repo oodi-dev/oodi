@@ -20,6 +20,7 @@ export const PROGRESS_KINDS = [
   'done',
   'ready',
   'running',
+  'queued',
   'blocked',
   'draft',
   'canceled',
@@ -44,7 +45,7 @@ export function progressKind(task: Task): ProgressKind {
     case 'ready':
       return mergeable(task.readiness) ? 'ready' : 'running';
     default:
-      return 'running';
+      return task.queued ? 'queued' : 'running';
   }
 }
 

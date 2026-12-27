@@ -1525,6 +1525,8 @@ pub enum ServerMessage {
     /// Every task; sent on connect and on change.
     Tasks {
         tasks: Vec<crate::tasks::TaskView>,
+        /// How many hold a slot; `None` without `[tasks] max-active`.
+        slots: Option<crate::tasks::queue::Slots>,
     },
     /// Every workspace; sent on connect and on change.
     Workspaces {
@@ -1713,7 +1715,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(tasks).unwrap(),
-            serde_json::json!({"type": "tasks", "tasks": []})
+            serde_json::json!({"type": "tasks", "tasks": [], "slots": null})
         );
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(workspaces).unwrap(),

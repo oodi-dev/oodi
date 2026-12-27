@@ -6,7 +6,7 @@ import { useLadderState } from '../../hooks/useLadderState';
 import { useLevel } from '../../hooks/useLevel';
 import { nextNeed } from '../../lib/phoneNext';
 import { phoneDelivered } from '../../lib/phoneOverview';
-import { taskGroup, taskWorkspace } from '../../lib/tasks';
+import { taskGroup, taskWorkspace, unstarted } from '../../lib/tasks';
 import { epicPath, taskPath } from '../../lib/views';
 import type { ControlRequest } from '../../protocol/messages';
 import { findPaneState, useStore } from '../../state/store';
@@ -106,7 +106,8 @@ export function useTaskPage(task: Task, request: ControlRequest) {
     : !pending.length && taskGroup(task) === 'attention';
   // Who merges or accepts can change until it does.
   const decidable =
-    !['draft', 'blocked', 'merged', 'done', 'canceled'].includes(task.phase) &&
+    !['draft', 'merged', 'done', 'canceled'].includes(task.phase) &&
+    !unstarted(task) &&
     workspace?.phase !== 'cleaned_up' &&
     !acts.isBusy(task.id, 'set_merge') &&
     !acts.isBusy(task.id, 'set_accept');

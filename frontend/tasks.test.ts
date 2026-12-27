@@ -1,6 +1,6 @@
 // Run with `just test-frontend` (bun test).
 import { expect, test } from 'bun:test';
-import { additionalRequests, attentionDescription, confirmAccept, confirmCleanUp, confirmRestart, showsAttention, taskAbilities } from './src/components/tasks/taskActions';
+import { additionalRequests, attentionDescription, confirmAccept, confirmCleanUp, confirmRestart, showsAttention, stepAbilities, taskAbilities } from './src/components/tasks/taskActions';
 import { cliLabel, CHAT_AGENTS, TASK_AGENTS } from './src/lib/agents';
 import { AGENT_CLIS, type AttentionReason, type Readiness, type SessionSnapshot, type TaskView as Task, type Workspace } from './src/generated/protocol';
 import {
@@ -26,6 +26,7 @@ import {
   matchesTaskFilter,
   paneRole,
   pendingTaskAgents,
+  queueStatus,
   plannedSteps,
   profileOf,
   reportText,
@@ -49,6 +50,7 @@ import {
   taskTime,
   waitingCount,
   waitingSummary,
+  waitsOnUser,
 } from './src/lib/tasks';
 import { stepCount } from './src/ui/TaskProgress';
 import { blockedAgentRows, needsYouByEpic, needsYouItems, paneOwner } from './src/lib/needsYou';
@@ -109,6 +111,8 @@ function task(id: number, change: Partial<Task> = {}): Task {
     request: null,
     dependencies: [],
     cancel_reason: null,
+    queued: null,
+    queue_position: null,
     ...change,
   };
 }
@@ -530,6 +534,47 @@ test('the Tasks count: started tasks with a stage breakdown, then drafts', () =>
   expect(taskCounts(drafts)).toEqual({ started: 0, summary: '0 started, 2 drafts' });
   expect(taskCounts(Array.from({ length: 20 }, (_, i) => task(i, { phase: 'blocked' }))).summary)
     .toBe('20 started, 20 blocked');
+});
+
+test('a queued task says what it waits for, is not at work, and needs no one', () => {
+  const start = task(1, { phase: 'setup', workspace: null, queued: { since: 40, recovery: null }, queue_position: 3 });
+  const fix = task(2, {
+    steps: [step('implement'), step('fix_checks', false)],
+    waits: [{ since: 0, until: 10, reason: 'task_limit' }],
+    queued: { since: 40, recovery: 'failed_checks' },
+    queue_position: 1,
+  });
+  expect(taskStatus(start)).toBe('Waiting for a task slot · 3rd in line');
+  expect(taskStatus(fix)).toBe('Waiting for a task slot to fix checks · 1st in line');
+  const places = [2, 11, 12, 13, 21, 22].map((queue_position) => queueStatus({ ...fix, queue_position })!.split(' · ')[1]);
+  expect(places).toEqual(['2nd in line', '11th in line', '12th in line', '13th in line', '21st in line', '22nd in line']);
+  expect(queueStatus({ ...fix, queue_position: null, queued: { since: 1, recovery: 'conflicts' } }))
+    .toBe('Waiting for a task slot to resolve conflicts');
+  for (const queued of [start, fix]) {
+    expect(taskGroup(queued)).toBe('queued');
+    expect(taskState(queued)).toEqual({ shape: 'pending', label: 'Queued' });
+    expect([taskIsActive(queued), waitsOnUser(queued)]).toEqual([false, false]);
+  }
+  expect(needsYouItems([start, fix], []).tasks).toEqual([]);
+  expect(taskCounts([start, fix, task(3)]).summary).toBe('3 started, 1 implementing, 2 queued');
+  const groups = groupTasks([task(4, { phase: 'blocked' }), start, fix, task(3)]).map(([group]) => group);
+  expect(groups).toEqual(['running', 'queued', 'blocked']);
+  for (const order of ['newest', 'oldest'] as const)
+    expect(groupTasks([start, fix], { order })).toEqual([['queued', [fix, start]]]);
+  // Its step is still to come.
+  expect(taskRows(fix).map(({ progress }) => progress).slice(0, 2)).toEqual(['done', 'planned']);
+  expect(taskProgress(fix, taskRows(fix), false).map(({ kind }) => kind)).not.toContain('running');
+  // What needs the user comes first.
+  expect(taskGroup({ ...fix, attention })).toBe('attention');
+  expect(taskStatus({ ...fix, attention })).toBe('Waiting for an answer');
+  expect(taskTime(fix, 100)!.waiting).toBe(70);
+
+  // Unstarted, it can only be a draft again or be canceled; a step can't restart before it has begun.
+  expect([canChangeStages(start), canChangeStages(fix)]).toEqual([false, true]);
+  expect([taskAbilities(start, null, false).backToDraft, taskAbilities(fix, null, false).backToDraft]).toEqual([true, false]);
+  expect(taskAbilities(start, null, false).cancel).toBe(true);
+  expect(stepAbilities(fix, null, () => false, []).restart).toBe(false);
+  expect(stepAbilities({ ...fix, queued: null }, null, () => false, []).restart).toBe(true);
 });
 
 const openPr = {
@@ -1148,7 +1193,7 @@ test('every reason in Needs you has the same severity on the task, active step a
     question: 'attention', agent_error: 'error', blocked: 'attention', agent_exited: 'error',
     pane_closed: 'error', error: 'error', checks_blocked: 'attention', checks_failed: 'error',
     conflicts: 'error', forge_unreachable: 'attention', pr_closed: 'attention', missing: 'error',
-    usage_limit: 'attention',
+    usage_limit: 'attention', task_limit: 'attention',
   } satisfies Record<AttentionReason, 'attention' | 'error'>;
   for (const reason of Object.keys(ATTENTION_LABELS) as AttentionReason[]) {
     const item = task(1, { attention: { ...attention, reason } });

@@ -211,7 +211,7 @@ enum TaskActionName {
     Start,
     /// Replace a draft's or blocked task's dependencies with `dependencies`.
     SetDependencies,
-    /// Turn a blocked task back into a draft.
+    /// Turn a blocked task, or one queued before its setup, back into a draft.
     BackToDraft,
     /// Save a new draft with a finished task's settings as it ran; returns it.
     Duplicate,
@@ -882,16 +882,13 @@ impl OodiMcpServer {
     }
 
     #[tool(
-        description = "List tasks, without descriptions and step reports. state is draft (saved, not started), blocked (started, waiting for pull requests to be merged or reports accepted), running, attention (waiting for the user; attention says why), ready (waiting for acceptance, merge or cleanup), or finished (done or canceled)."
+        description = "List tasks, without descriptions and step reports. state is draft (saved, not started), blocked (started, waiting for pull requests to be merged or reports accepted), queued (waiting for a task slot, as [tasks] max-active limits how many work at once; queued says since when and any recovery, queue_position its place in line, slots how many are active), running, attention (waiting for the user; attention says why), ready (waiting for acceptance, merge or cleanup), or finished (done or canceled)."
     )]
     async fn list_tasks(&self) -> Result<CallToolResult, ErrorData> {
-        let tasks = self.state.read().await.tasks.list_placed();
-        ok_json(
-            tasks
-                .iter()
-                .map(control::TaskSummary::from)
-                .collect::<Vec<_>>(),
-        )
+        ok_json(control::TaskSummary::list(
+            &self.state.read().await.tasks,
+            None,
+        ))
     }
 
     #[tool(
@@ -931,7 +928,7 @@ impl OodiMcpServer {
     }
 
     #[tool(
-        description = "Accept a ready report and clean up its workspace, cancel, retry, merge, or clean up a task, switch it between manual merging, merging once checks pass, and merging without waiting for checks, switch a report task between manual and automatic acceptance, add or remove review stages, act on its current step, amend or start a draft, change the tasks a draft or blocked task waits for, move a blocked task back to a draft, or duplicate a finished task as a new draft. With planner_starts, an epic planner can use resolve_conflicts once per request for a task waiting on conflicts in its own open epic. merge only asks the forge, which may queue it; wait_for_task tells when the task is finished. Accept, force, merge, set_merge to auto or auto_unchecked, set_accept to auto, clean up, delete, or start only when the user asked for it, except that an epic planner may delete its own unstarted drafts."
+        description = "Accept a ready report and clean up its workspace, cancel, retry, merge, or clean up a task, switch it between manual merging, merging once checks pass, and merging without waiting for checks, switch a report task between manual and automatic acceptance, add or remove review stages, act on its current step, amend or start a draft, change the tasks a draft or blocked task waits for, move a blocked task, or one queued before its setup, back to a draft, or duplicate a finished task as a new draft. With planner_starts, an epic planner can use resolve_conflicts once per request for a task waiting on conflicts in its own open epic. merge only asks the forge, which may queue it; wait_for_task tells when the task is finished. Accept, force, merge, set_merge to auto or auto_unchecked, set_accept to auto, clean up, delete, or start only when the user asked for it, except that an epic planner may delete its own unstarted drafts."
     )]
     async fn task_action(
         &self,

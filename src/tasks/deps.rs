@@ -260,8 +260,9 @@ pub fn settle(tasks: &mut [Task]) -> bool {
             } else if met(&tasks[index], tasks) {
                 let task = &mut tasks[index];
                 task.phase = Phase::Setup;
+                // Its request goes once it has a slot.
+                task.enqueue(None);
                 task.blocked.get_or_insert_with(Blocked::default).until = Some(now());
-                task.request = None;
                 moved = true;
             }
         }

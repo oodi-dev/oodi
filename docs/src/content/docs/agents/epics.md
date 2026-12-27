@@ -450,7 +450,7 @@ to you:
 | Create drafts in its epic                      | Create tasks in another epic, or outside one |
 | Edit its epic's drafts and their dependencies  | Cancel or move tasks                         |
 | [Delete unstarted drafts it created](#deleting-its-drafts) | Delete any other task            |
-| Turn its epic's blocked tasks back into drafts | Change another epic, or start a planner      |
+| Turn its epic's unstarted tasks back into drafts | Change another epic, or start a planner      |
 | Include and reference docs, and close its epic | Cancel the epic's tasks, force its close, or delete it |
 | Start tasks, only with `--planner-starts`      | Promote a workspace to a task                |
 | Add reviews after launch, only with `--planner-starts` | Remove reviews or merge tasks          |
@@ -481,7 +481,7 @@ allows it only if:
 
 - That planner created the draft. A new planner can't delete its
   predecessor's drafts.
-- The task never ran. A blocked task turned back into a draft is fine.
+- The task never ran. A blocked or queued task turned back into a draft is fine.
 - No user has edited the draft or its dependencies, or moved it to or from an
   epic. Once you have, only you can delete it, even if the planner edits it later.
 - No other task depends on it, since deleting it could cancel that task. The
@@ -521,7 +521,7 @@ promoted to a task, nor retried once the epic closed.
 ## Lifecycle
 
 An epic is **open** while a task in it is unfinished (a draft, blocked,
-running, or ready), **idle** once all its tasks are finished, and **closed**
+queued, running, or ready), **idle** once all its tasks are finished, and **closed**
 once you close it.
 
 An epic can close with drafts left: work you parked for later doesn't have

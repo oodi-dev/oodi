@@ -10,8 +10,11 @@ import type {
   PaneSnapshot,
   Permissions,
   ProfileTaskSpec,
+  Queued,
   Readiness,
+  Recovery,
   ReviewStage,
+  Slots,
   SessionSnapshot,
   Step,
   StepKind,
@@ -33,6 +36,7 @@ export type TaskGroup =
   | 'draft'
   | 'blocked'
   | 'running'
+  | 'queued'
   | 'checks'
   | 'merging'
   | 'accepting'
@@ -46,6 +50,7 @@ export const TASK_GROUP_LABELS: Record<TaskGroup, string> = {
   draft: 'Drafts',
   blocked: 'Blocked',
   running: 'Running',
+  queued: 'Queued',
   checks: 'Running checks',
   merging: 'Merging',
   accepting: 'Accepting',
@@ -61,6 +66,7 @@ export const GROUP_SHAPE: Record<TaskGroup, StateShape> = {
   draft: 'pending',
   blocked: 'pending',
   running: 'working',
+  queued: 'pending',
   checks: 'working',
   merging: 'working',
   accepting: 'working',
@@ -97,7 +103,7 @@ export function taskState(task: Task): { shape: StateShape; label: string } {
 
 /**
  * By need for attention: waiting for the user (`waitsOnUser`), going on by themselves (closest to done first),
- * blocked, then what can wait.
+ * queued for a slot, blocked, then what can wait.
  */
 const GROUP_ORDER: TaskGroup[] = [
   'attention',
@@ -107,6 +113,7 @@ const GROUP_ORDER: TaskGroup[] = [
   'accepting',
   'checks',
   'running',
+  'queued',
   'blocked',
   'cleanup',
   'draft',
@@ -218,7 +225,7 @@ export function taskGroup(task: Task): TaskGroup {
       return 'blocked';
     case 'setup':
     case 'running':
-      return 'running';
+      return task.queued ? 'queued' : 'running';
     case 'merged':
       return 'merging';
     case 'ready':
@@ -233,7 +240,7 @@ export function taskGroup(task: Task): TaskGroup {
 
 /**
  * Tasks by group in display order, skipping empty groups: newest first within a group,
- * or oldest first (`order: 'oldest'`), as an epic lists its plan.
+ * or oldest first (`order: 'oldest'`), as an epic lists its plan. Queued ones are in line.
  */
 export function groupTasks(
   tasks: Task[],
@@ -245,6 +252,8 @@ export function groupTasks(
     const group = taskGroup(task);
     groups.set(group, [...(groups.get(group) ?? []), task]);
   }
+  const place = (task: Task) => task.queue_position ?? Infinity;
+  groups.get('queued')?.sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b)));
   return GROUP_ORDER.flatMap((group) => {
     const members = groups.get(group);
     return members ? [[group, members] as [TaskGroup, Task[]]] : [];
@@ -437,10 +446,14 @@ export const MAX_STAGES = 8;
 export const stagesStarted = (task: Pick<Task, 'steps'>) =>
   Math.max(0, ...task.steps.map((s) => (s.stage == null ? 0 : s.stage + 1)));
 
+/** Started, but nothing is set up yet, so it can go back to a draft, as `Task::unstarted` judges it. */
+export const unstarted = (task: Pick<Task, 'phase' | 'queued' | 'workspace'>) =>
+  task.phase === 'blocked' || (task.phase === 'setup' && !!task.queued && task.workspace === null);
+
 /** Whether review stages may be added to the task, or removed from it, now. */
 export const canChangeStages = (task: Task) =>
   task.phase !== 'draft' &&
-  task.phase !== 'blocked' &&
+  !unstarted(task) &&
   task.phase !== 'merged' &&
   task.phase !== 'done' &&
   task.phase !== 'canceled' &&
@@ -456,7 +469,7 @@ export function followsUp(task: Pick<Task, 'planner_implements'>, kind: StepKind
 
 /** Whether agents, checks, or oodi are at work on the task, rather than it waiting for someone. */
 export function taskIsActive(task: Task): boolean {
-  if (task.attention) return false;
+  if (task.attention || task.queued) return false;
   switch (task.phase) {
     case 'setup':
     case 'merged':
@@ -508,11 +521,12 @@ const STAGE_PHRASES: Record<TaskStage, string> = {
 /** Whether the task is still to finish: merged, done, and canceled tasks are finished. */
 export const unfinished = (task: Task) => !['merged', 'done', 'canceled'].includes(task.phase);
 
-/** Started tasks by stage, with blocked ones counted separately, then the drafts. */
+/** Started tasks by stage, with queued and blocked ones counted separately, then the drafts. */
 export function taskCounts(tasks: Task[]) {
   const stages = new Map<TaskStage, number>();
   let started = 0;
   let drafts = 0;
+  let queued = 0;
   let blocked = 0;
   let missingReports = 0;
   for (const task of tasks) {
@@ -521,6 +535,7 @@ export function taskCounts(tasks: Task[]) {
     if (!stage) continue;
     started++;
     if (task.phase === 'blocked') blocked++;
+    else if (taskGroup(task) === 'queued') queued++;
     else if (stage === 'report' && !reportText(task)) missingReports++;
     else stages.set(stage, (stages.get(stage) ?? 0) + 1);
   }
@@ -529,6 +544,7 @@ export function taskCounts(tasks: Task[]) {
     return count ? [`${count} ${STAGE_PHRASES[stage]}`] : [];
   });
   if (missingReports) counts.push(`${missingReports} missing a report`);
+  if (queued) counts.push(`${queued} queued`);
   if (blocked) counts.push(`${blocked} blocked`);
   if (drafts) counts.push(`${drafts} ${drafts === 1 ? 'draft' : 'drafts'}`);
   return { started, summary: [`${started} started`, ...counts].join(', ') };
@@ -548,7 +564,34 @@ export const ATTENTION_LABELS: Record<AttentionReason, string> = {
   pr_closed: 'Pull request closed',
   missing: 'Repository or worktree gone',
   usage_limit: 'Usage limit',
+  task_limit: 'Task limit',
 };
+
+const ORDINALS = new Intl.PluralRules('en', { type: 'ordinal' });
+const SUFFIXES: Partial<Record<Intl.LDMLPluralRule, string>> = { one: 'st', two: 'nd', few: 'rd' };
+
+/** "1st", "2nd", "11th". */
+const ordinal = (n: number) => `${n}${SUFFIXES[ORDINALS.select(n)] ?? 'th'}`;
+
+const RECOVERIES: Record<Recovery, string> = {
+  failed_checks: 'fix checks',
+  conflicts: 'resolve conflicts',
+  review: 'start its review',
+};
+
+/** What a queued task waits for, and its place in line: "Waiting for a task slot to fix checks · 1st in line". */
+export function queueStatus(task: Pick<Task, 'queued' | 'queue_position'>): string | null {
+  if (!task.queued) return null;
+  const { recovery } = task.queued;
+  const status = `Waiting for a task slot${recovery ? ` to ${RECOVERIES[recovery]}` : ''}`;
+  return task.queue_position === null ? status : `${status} · ${ordinal(task.queue_position)} in line`;
+}
+
+/** "2 of 2 active": tasks holding a slot, of how many. */
+export const slotsText = (slots: Slots) => `${slots.active} of ${slots.limit} active`;
+
+export const SLOTS_TIP =
+  '[tasks] max-active in the config file limits how many tasks set up or work at once, across epics. A task keeps its slot while it waits for you or a usage limit. Tasks waiting for dependencies, checks, a merge, or acceptance take none. Fixing checks, resolving conflicts, and added reviews go first, then new tasks, the longest waiting first.';
 
 /** A resume time in this browser's zone, with the day when it isn't today. */
 export function resumeTime(seconds: number): string {
@@ -598,7 +641,7 @@ export function taskRows(task: Task): { row: TaskRow; progress: RowProgress }[] 
   const waits = waitsForChecks(task);
   stepRows(task).forEach((step, index) => {
     const ended = 'ended_at' in step && step.ended_at != null;
-    const running = task.phase === 'running' && index === taken - 1;
+    const running = task.phase === 'running' && !task.queued && index === taken - 1;
     rows.push({ row: { type: 'step', step }, progress: ended ? 'done' : running ? 'active' : 'planned' });
     if (index >= taken) return;
     for (const round of task.check_rounds.filter((r) => r.after === index + 1)) {
@@ -699,6 +742,9 @@ export interface TimeSpent {
   waiting: number;
 }
 
+/** A queued task's wait so far, recorded in `task.waits` once it has a slot. */
+export const slotWait = ({ since }: Queued): Wait => ({ since, until: null, reason: 'task_limit' });
+
 /** Seconds `waits` took within [start, end]. */
 function waited(waits: Wait[], start: number, end: number): number {
   return waits.reduce((sum, w) => sum + Math.max(0, Math.min(w.until ?? end, end) - Math.max(w.since, start)), 0);
@@ -727,7 +773,8 @@ export function stepTime(task: Task, step: Step, now: number): TimeSpent | null 
 export function taskTime(task: Task, now: number): TimeSpent | null {
   const times = task.steps.map((step) => stepTime(task, step, now)).filter((t) => t !== null);
   if (!times.length) return null;
-  const outside = waited(task.waits, task.created_at, task.finished_at ?? now);
+  const waits = task.queued ? [...task.waits, slotWait(task.queued)] : task.waits;
+  const outside = waited(waits, task.created_at, task.finished_at ?? now);
   return {
     total: times.reduce((sum, t) => sum + t.total, 0) + outside,
     waiting: times.reduce((sum, t) => sum + t.waiting, 0) + outside,
@@ -811,6 +858,8 @@ export function mergeSummary(task: Task): string {
 /** What the task is doing, in a few words. */
 export function taskStatus(task: Task): string {
   if (task.attention) return ATTENTION_LABELS[task.attention.reason];
+  const queued = queueStatus(task);
+  if (queued) return queued;
   const limit = limitStatus(task);
   if (limit && task.phase === 'running') return limit;
   switch (task.phase) {

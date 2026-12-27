@@ -189,7 +189,7 @@ place, or Escape to return to the button.
 The count beside **Tasks** is the number of started tasks. There is no
 number when none has started. Tasks waiting for dependencies count as
 started. The tooltip and screen reader label break down the started tasks
-by stage, list blocked tasks separately, and end with the number of drafts.
+by stage, list queued and blocked tasks separately, and end with the number of drafts.
 **Needs you** has its own count.
 
 On the Tasks page, shapes show the state of each task. Epics and agents

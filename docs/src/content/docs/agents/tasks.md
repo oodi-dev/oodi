@@ -161,6 +161,46 @@ description, and settings as it ran, including review stages added along
 the way. It waits for the same tasks, except those whose cancellation would
 cancel it.
 
+## Limiting active tasks
+
+`max-active` under [`[tasks]`](#configuration) limits how many tasks set up or
+run their steps at once, on the whole server and across epics. The default,
+0, is no limit.
+
+```toml
+[tasks]
+max-active = 2
+```
+
+A task past the limit is **Queued** until it has a slot. It says what it
+waits for and its place in line ("Waiting for a task slot to fix checks · 1st
+in line"), and the Queued heading on the Tasks page and an epic's page says
+how many tasks are active ("2 of 2 active"). A queued task doesn't need you,
+so it raises no notification.
+
+- A task takes a slot when it starts and keeps it until its steps are done,
+  also while it waits for your answer, an error, or a [usage
+  limit](#usage-limits).
+- Drafts, tasks waiting for [dependencies](#dependencies), and tasks waiting
+  for checks, a merge, or acceptance take no slot. Checks aren't limited.
+- A task that goes back to work goes ahead of new ones: to fix failed checks,
+  to resolve conflicts, or for a [review you added](#changing-review-stages).
+  Within each group, the longest waiting goes first.
+- oodi keeps following the pull request of a task queued to fix checks or
+  resolve conflicts. If the checks pass on a rerun or the conflicts go away,
+  the task leaves the queue without using a slot. For an added review, oodi
+  makes the pull request a draft and withdraws its merge right away.
+- One that hits a problem while queued, such as a closed pull request, needs
+  you and lets others pass until you retry.
+
+Changes to the limit apply at once. Lowering it stops no one: active tasks
+finish their steps, and queued ones wait until fewer are active. The queue
+survives restarts. While [automation is paused](../configuration/backup.md#automation-is-paused), no queued
+task gets a slot.
+
+You can cancel a queued task. To change the settings of one that hasn't been
+set up yet, put it **Back to draft** first.
+
 ## Profiles
 
 A profile saves the outcome, plan, agents, reviews, and question settings
@@ -636,7 +676,7 @@ used on the current timeline.
 
 | Dot pattern | Meaning |
 | --- | --- |
-| Two rows with one empty row between them | Waiting on tasks that must merge first |
+| Two rows with one empty row between them | Waiting on tasks that must merge first, or for a [task slot](#limiting-active-tasks) |
 | One row | Setup before the first step |
 | Three rows together at the top | Planning |
 | All five rows | Implementing or research |
@@ -651,8 +691,9 @@ at either end of a bar means it continues into the previous or next day.
 
 Hover over or focus a bar to see its step, agent and model, start and end,
 duration, tokens, cost when known, tool calls, and the first line of its
-report. A Waiting on tasks bar names the tasks it waited for; while the task
-is still blocked, its bar grows until it starts.
+report. A Waiting on tasks bar names the tasks it waited for, or says that it
+waited for a [task slot](#limiting-active-tasks); while the task still waits,
+its bar grows.
 
 Idle time can hide the work: a task that waited overnight for its merge would
 squash its steps into a sliver. **Active time**, the default for all tasks,
@@ -698,7 +739,7 @@ On the selected task, as its state allows:
 | `s` | Start a draft |
 | `e` | Edit a draft |
 | `y` | Duplicate a finished task as a new draft |
-| `b` | Put a blocked task back to draft |
+| `b` | Put a blocked task, or one queued before its setup, back to draft |
 | `c` | Cancel the task (asks first) |
 | `d` | Delete a draft or a finished task (asks first) |
 | `r` | Retry after an error or a closed pull request |
@@ -850,7 +891,7 @@ Other actions:
 | Fix checks         | Has the implementer fix the failed checks once more, or before the rest end |
 | Resolve conflicts  | Has the implementer merge the base and resolve conflicts once more        |
 | Cancel task        | Stops its agents and any auto-merge oodi turned on, keeping the rest; **Keep the workspace** hands its worktree, window, and branch back as a standalone [workspace](workspaces.md) |
-| Back to draft      | Makes a blocked task a draft again                                        |
+| Back to draft      | Makes a blocked task, or one [queued](#limiting-active-tasks) before its setup, a draft again |
 | Clean up           | Removes the worktree, discarding changes in it and stopping programs that run there, and its window. Asks first, listing the programs. After a merge, it also deletes the local and remote branch if the merged pull request includes all its commits. Otherwise it keeps the branch |
 | Duplicate          | Saves a new draft like a finished task; see [Dependencies](#dependencies) |
 | Delete             | Deletes a finished task and its report, including earlier versions         |
@@ -1031,7 +1072,7 @@ repository.
 repeatable; `--after TASK:unblock` lets it start anyway if that task is
 canceled. `oodi task deps ID TASK…` replaces a draft's or blocked task's
 [dependencies](#dependencies) (none clears them), `oodi task back-to-draft`
-turns a blocked task back into a draft, and `oodi task duplicate ID` saves a
+turns a blocked task, or one queued before its setup, back into a draft, and `oodi task duplicate ID` saves a
 new draft like a finished task and prints its number:
 
 ```sh
@@ -1079,10 +1120,16 @@ A listed task has a `state`:
 | ----------- | --------------------------------------------------------------------------------- |
 | `draft`     | Is a draft, waiting for someone to start it                                       |
 | `blocked`   | Is started and waits for its dependencies to be met                            |
+| `queued`    | Waits for a [task slot](#limiting-active-tasks)                                 |
 | `running`   | Is setting up, being worked on, merging, or having its report accepted automatically |
 | `attention` | Waits for you. Its `attention` says [why](#when-a-task-needs-you) and names the pane |
 | `ready`     | Agent steps are done and the task waits for acceptance, manual merge or cleanup             |
 | `finished`  | Has been cleaned up or canceled                                             |
+
+A `queued` task's `queued` says since when it waits and, if it goes back to
+work, its `recovery` (`failed_checks`, `conflicts`, or `review`), and
+`queue_position` its place in line. With a limit, `slots` has the number of
+`active` tasks and the `limit`; otherwise it is null.
 
 Waiting ends on `attention`, `ready`, or `finished` unless you name others
 (`--state`, `states`), and after 10 minutes by default, an hour at most. The
@@ -1095,7 +1142,7 @@ Actions are `cancel`, `retry`, `restart-step`, `mark-done`, `nudge` (remind to
 report), `dismiss` (a wait for an answer or an agent error), `fix-checks`, `resolve-conflicts`, `accept`, `set-accept`, `merge`, `set-merge`, `clean-up`,
 `delete` (of a finished task or a draft; an epic's planner may delete only
 [unstarted drafts it created](epics.md#deleting-its-drafts)), `duplicate` (of a finished task),
-`back_to_draft` (of a blocked task), `set_dependencies` (of a draft or
+`back_to_draft` (of a blocked task, or one queued before its setup), `set_dependencies` (of a draft or
 blocked task), and, for drafts, `start` and `update_draft`. Over REST the body is `{"type": "cancel"}`, with underscores
 (`restart_step`); `mark_done` takes a `summary`, `set_merge` a `merge`
 (`auto` or `manual`), `set_dependencies` a `dependencies` list as
@@ -1153,6 +1200,7 @@ agy-args = []
 grok-args = []
 trust-worktrees = true                        # see Trusting a repository
 fix-checks = 3                                # rounds of fixing failed checks; 0 is off
+max-active = 0                                # tasks at work at once; 0 is no limit
 interface = "chat"                            # "chat" or "tui" (terminals) for new tasks
 ```
 

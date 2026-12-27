@@ -1,5 +1,5 @@
 import type { AgentUsage, ChecksRound, Step, TaskView as Task, Wait } from '../generated/protocol';
-import { ATTENTION_LABELS, stepLabel } from './tasks';
+import { ATTENTION_LABELS, slotWait, stepLabel } from './tasks';
 
 /** What a timeline segment shows, colored by role rather than stage. */
 export type SegmentRole =
@@ -150,14 +150,21 @@ export function taskSegments(task: Task, now: number): Segment[] {
     const stop = blocked.until ?? (task.phase === 'blocked' ? null : fin);
     segments.push(segment('blocked', task.created_at, stop, now, { after: blocked.after }));
   }
-  // Canceled while blocked: setup never ran.
-  const setUp = !blocked || blocked.until != null;
-  const setupFrom = blocked?.until ?? task.created_at;
   const firstStart = task.steps.length
     ? Math.min(...task.steps.flatMap((s) => [s.started_at, ...s.attempts.map((a) => a.started_at)]))
     : null;
+  // Setup follows the wait for a slot.
+  const slot = task.waits.find(
+    (w) => w.reason === 'task_limit' && w.until != null && (firstStart == null || w.until <= firstStart),
+  );
+  const setupFrom = slot?.until ?? blocked?.until ?? task.created_at;
+  const queues = task.phase === 'setup' && !!task.queued;
+  // Canceled while blocked or queued: setup, which starts with a workspace, never ran.
+  const setUp =
+    (!blocked || blocked.until != null) && (fin == null || task.workspace != null || task.released_workspace != null);
   if (firstStart != null) segments.push(segment('setup', setupFrom, firstStart, now));
-  else if (setUp && (task.phase === 'setup' || fin != null)) segments.push(segment('setup', setupFrom, fin, now));
+  else if (setUp && !queues && (task.phase === 'setup' || fin != null))
+    segments.push(segment('setup', setupFrom, fin, now));
   task.steps.forEach((step, stepIndex) => {
     const role = stepRole(step.kind, task.outcome?.type === 'report');
     step.attempts.forEach((attempt, index) => {
@@ -204,7 +211,13 @@ export function taskSegments(task: Task, now: number): Segment[] {
     const prior = Math.max(task.created_at, ...segments.map((s) => s.end));
     segments.push(segment('merge', Math.min(fin, Math.max(prior, fin - task.merge_duration)), fin, now));
   }
-  for (const wait of task.waits) {
+  const waits = task.queued ? [...task.waits, slotWait(task.queued)] : task.waits;
+  for (const wait of waits) {
+    // Waits for other tasks, not for the user.
+    if (wait.reason === 'task_limit') {
+      segments.push(segment('blocked', wait.since, wait.until ?? fin, now, { wait }));
+      continue;
+    }
     segments.push(segment('waiting', wait.since, wait.until ?? fin, now, { overlay: true, wait }));
   }
   for (const s of segments) {
@@ -217,6 +230,7 @@ export function taskSegments(task: Task, now: number): Segment[] {
 
 /** A short name for the segment: "Review 1", "Review 1 · attempt 1", "CI", "Waiting on you". */
 export function segmentName(segment: Segment): string {
+  if (segment.wait?.reason === 'task_limit') return 'Waiting for a task slot';
   if (segment.wait) return segment.wait.reason === 'usage_limit' ? 'Waiting on a usage limit' : ROLE_LABELS.waiting;
   if (segment.step)
     return (

@@ -272,7 +272,7 @@ pull request is merged or report accepted, staying `blocked` until then. If task
 instead, it's canceled too, or with `--after T3:unblock` starts anyway. Use it
 for work that builds on another task's change. `oodi task deps ID [TASK…]`
 replaces a draft's or blocked task's dependencies, `back-to-draft ID` makes a
-blocked task a draft again, and `duplicate ID` saves a new draft like a
+blocked task, or one queued before its setup, a draft again, and `duplicate ID` saves a new draft like a
 finished task and prints its number.
 
 Profiles are saved task settings. When the user names one, or `oodi task
@@ -288,7 +288,7 @@ oodi task show "$id"               # one, with its steps and their reports
 oodi task wait "$id" --timeout 3600
 ```
 
-`state` is `draft`, `blocked` (waiting for its dependencies), `running`, `attention` (it waits for the user; `attention` says why
+`state` is `draft`, `blocked` (waiting for its dependencies), `queued` (waiting for a task slot, as `[tasks] max-active` limits how many work at once; it goes on by itself), `running`, `attention` (it waits for the user; `attention` says why
 and in which pane), `ready` (done; waiting for acceptance, merge or cleanup), or
 `finished` (cleaned up or canceled). `wait` returns on the last
 three (or a `--state`) and exits 2 on timeout. Tasks take a while: wait in the

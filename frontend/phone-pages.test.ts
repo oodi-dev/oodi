@@ -64,6 +64,8 @@ describe('a retry receipt follows the work that failed', () => {
     const launch = retryPending(stopped('error', { steps: starting.steps }));
     expect(launch(starting)).toBe(true);
     expect(launch(task(1, { steps: [step()] }))).toBe(false);
+    // Waiting for a slot, its own status says so.
+    expect(launch(task(1, { steps: starting.steps, queued: { since: 1, recovery: 'conflicts' } }))).toBe(false);
     expect(launch(task(1, { steps: [done('Done'), step({ launched: false })] }))).toBe(false);
   });
 
@@ -276,6 +278,7 @@ describe('what was said last', () => {
     expect(taskSince(running, null)).toBe(30);
     expect(taskSince(running, 40)).toBe(40);
     expect(taskSince(stopped('question'), null)).toBe(5);
+    expect(taskSince({ ...running, queued: { since: 45, recovery: null } }, null)).toBe(45);
     expect(taskSince(task(1, { phase: 'ready', readiness: 'report', steps: [done('First', 25)] }), null)).toBe(25);
     expect(taskSince(task(1, { phase: 'done', finished_at: 50 }), null)).toBe(50);
     expect(taskSince(task(1, { phase: 'draft' }), null)).toBeNull();

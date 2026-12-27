@@ -226,6 +226,17 @@ pub async fn pr_view(
     Ok(view(shell, dir, forge, url).await?.map(|viewed| viewed.pr))
 }
 
+/// `pr_view`, and whether the forge has worked out if it conflicts.
+pub async fn pr_view_conflicts(
+    shell: &str,
+    dir: &Path,
+    forge: Forge,
+    url: &str,
+) -> Result<Option<(TaskPr, bool)>, String> {
+    let viewed = view(shell, dir, forge, url).await?;
+    Ok(viewed.map(|viewed| (viewed.pr, viewed.mergeable_known)))
+}
+
 pub(crate) async fn workflow_runs(
     shell: &str,
     dir: &Path,

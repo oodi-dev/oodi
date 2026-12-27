@@ -842,6 +842,7 @@ mod tests {
             effort: None,
         };
         let task = Task {
+            queued: None,
             id: 12,
             title: "Fix login".into(),
             body: "Logins time out.".into(),

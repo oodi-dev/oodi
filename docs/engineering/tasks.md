@@ -121,6 +121,34 @@ A merge or an accepted report satisfies a dependency. Cleanup without
 delivery counts as cancellation. Before deletion, `forget` drops satisfied
 links so they stay met.
 
+`queue.rs` applies `[tasks] max-active`. The phase stays `Setup` or `Running`;
+`Task::queued` marks one that waits for a slot, since when, and for which
+`Recovery`, if any. Those phases without `queued` hold a slot, whatever they
+wait for, so records saved before the field do too. What starts work calls
+`enqueue` (`begin`, `deps::settle`, `promote::first`, `fix_checks`,
+`resolve_conflicts`, `review_again`), and every change to the tasks calls
+`Tasks::admit` before it saves, under the same lock. So a freed slot is taken
+in the change that freed it, no two changes take the same slot, and without a
+limit `queued` never leaves the lock; `restore` admits those saved in line. A
+new method that changes tasks must call `sync_waits`, then `admit`, and
+`Inner::undo` if the save fails. The line is recovery,
+then starts, each by `since`, then by number. One held for the user
+(`AttentionReason::holds`) is out of line but keeps its age.
+
+`open_queue` lets tasks in once the runner starts, so none are admitted while
+automation is paused. `set_file_config` calls `set_max_active`. The runner
+skips queued setups. `Runner::queued` drafts the pull request before an added
+review, finishes a step marked done, and polls the pull request of a
+recovery: once the checks no longer fail or the forge knows the conflicts are
+gone, it drops the step and the task is `Ready` again. A slot wait is never
+attention; `leave_line` records it as a `TaskLimit` wait for the timeline once
+the task has a slot or is canceled. A review added to a queued recovery that's
+marked done takes over its place in line.
+The runner doesn't watch a queued task's agents, so their alerts go to the
+user (`handles_agent_alerts`).
+`Task::request` lasts until the slot is taken, for `BackToDraft`
+(`Task::unstarted`).
+
 In `runner.rs`, each pass runs alongside an observer for launched steps
 without reports. The observer checks agents at the start and on the 5 s
 tick, status broadcasts and explicit wakeups. Both futures keep running
