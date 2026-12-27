@@ -48,9 +48,16 @@ export function SectionNav<T extends string>({
     const element = list.current;
     if (!follow || !element) return;
     // Also when a resize leaves less room and focus is in the panel.
-    const observer = new ResizeObserver(() =>
-      element.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }),
-    );
+    const observer = new ResizeObserver(() => {
+      // Only move the list. scrollIntoView would move every scrolling ancestor.
+      const current = element.querySelector('[aria-current="page"]');
+      if (!current) return;
+      const list = element.parentElement!;
+      const bounds = list.getBoundingClientRect();
+      const row = current.getBoundingClientRect();
+      if (row.top < bounds.top) list.scrollTop += row.top - bounds.top;
+      else if (row.bottom > bounds.bottom) list.scrollTop += row.bottom - bounds.bottom;
+    });
     observer.observe(element);
     observer.observe(element.parentElement!);
     return () => observer.disconnect();

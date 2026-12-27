@@ -1,5 +1,5 @@
 import { watchTextSize } from '../textScale';
-import { useLayoutEffect, useState, type ComponentType } from 'react';
+import { memo, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DEFAULT_COLOR_SCHEMES, colorSchemeLabel } from '../../lib/colorSchemeLabel';
 import { guardModals } from '../../lib/modalGuard';
@@ -28,8 +28,78 @@ for (const [path, component] of Object.entries(examples)) {
   components.set(scales.has(name) ? `Component / ${name}` : name, component);
 }
 
-function initialSelection() {
-  const params = new URLSearchParams(location.search);
+const groups = new Map<string, string[]>([
+  ['Tokens', [...scales.keys()]],
+  ['Typography', ['Text', 'Heading', 'Link', 'Code', 'KeyCap', 'KeyHint', 'Timestamp']],
+  ['Actions', ['Button', 'IconButton', 'CopyButton', 'SegmentedControl', 'JumpToLatest']],
+  [
+    'Forms',
+    [
+      'States',
+      'FormSection',
+      'TextInput',
+      'TextArea',
+      'CompositionInput',
+      'NumberInput',
+      'Checkbox',
+      'Switch',
+      'Slider',
+      'Selector',
+    ],
+  ],
+  ['Navigation', ['Breadcrumbs', 'Tabs', 'TabStrip', 'SideNav', 'SectionNav', 'Stepper']],
+  ['Overlays', ['Dialog', 'ConfirmDialog', 'Palette', 'Popover', 'Menu', 'ContextMenu', 'Tooltip', 'InfoTip']],
+  [
+    'Feedback',
+    [
+      'Banner',
+      'Toast',
+      'EmptyState',
+      'ProblemCard',
+      'Spinner',
+      'LoadingText',
+      'ProgressBar',
+      'EpicProgress',
+      'StateDot',
+      'StatusIcon',
+    ],
+  ],
+  [
+    'Data',
+    [
+      'Badge',
+      'Avatar',
+      'HueIcon',
+      'ColorSwatch',
+      'Token',
+      'MetadataList',
+      'MeterRow',
+      'RunningTotalChart',
+      'Table',
+      'ListRow',
+    ],
+  ],
+  ['Content', ['MarkdownBody', 'Document', 'CodeBlock', 'NumberedCode', 'Diff', 'Viewer', 'Thumbnail', 'QrCode']],
+  ['Chat', ['Composer', 'Message', 'MessageList', 'ToolCalls', 'RequestCard', 'RequestPage']],
+  [
+    'Layout',
+    ['AppShell', 'Screen', 'CenteredPage', 'Bar', 'Card', 'Collapsible', 'Cover', 'Divider', 'ScrollArea', 'Caret'],
+  ],
+]);
+// A removed or renamed file should never break the rest of the catalog.
+for (const [label, names] of groups) {
+  const available = names.filter((name) => scales.has(name) || components.has(name));
+  if (available.length) groups.set(label, available);
+  else groups.delete(label);
+}
+const grouped = new Set([...groups.values()].flat());
+const other = [...components.keys()].filter((name) => !grouped.has(name));
+if (other.length) groups.set('Other', other);
+
+const shell = location.search === '?preview' && window.frameElement ? parent : window;
+
+function selection() {
+  const params = new URLSearchParams(shell.location.search);
   const entry = params.get('entry') ?? '';
   const scheme = params.get('scheme') ?? '';
   return {
@@ -39,15 +109,66 @@ function initialSelection() {
   };
 }
 
+function href({ entry, scheme, phone }: ReturnType<typeof selection>) {
+  const params = new URLSearchParams({ entry, scheme });
+  if (phone) params.set('phone', '1');
+  return '/gallery.html?' + params;
+}
+
+function Jump({ entry, label, className }: { entry: string; label: string; className: string }) {
+  const url = href({ ...selection(), entry });
+  return (
+    <a
+      href={url}
+      target="_parent"
+      className={className}
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        if (shell.location.pathname + shell.location.search !== url) shell.history.pushState(null, '', url);
+        shell.dispatchEvent(new Event('gallery-jump'));
+      }}
+    >
+      {label}
+    </a>
+  );
+}
+
+// Measure before changing the iframe width. The examples above this point
+// can grow by very different amounts as their rows wrap.
+function place(doc: Document) {
+  for (const section of doc.querySelectorAll<HTMLElement>('[data-entry]')) {
+    const rect = section.getBoundingClientRect();
+    if (rect.bottom > 0) return { entry: section.dataset.entry!, fraction: -rect.top / rect.height };
+  }
+  return { entry: 'Colors', fraction: 0 };
+}
+
 function Shell() {
-  const [selection, setSelection] = useState(initialSelection);
-  const { scheme, entry, phone } = selection;
-  function update(change: Partial<typeof selection>) {
-    const next = { ...selection, ...change };
-    const params = new URLSearchParams({ entry: next.entry, scheme: next.scheme });
-    if (next.phone) params.set('phone', '1');
-    history.replaceState(null, '', '?' + params);
-    setSelection(next);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [settings, setSettings] = useState(selection);
+  const { scheme, phone } = settings;
+  const [position, setPosition] = useState({ entry: settings.entry, fraction: 0, jump: 0 });
+  useLayoutEffect(() => {
+    history.scrollRestoration = 'manual';
+    const navigate = () => {
+      const next = selection();
+      setSettings(next);
+      setPosition(({ jump }) => ({ entry: next.entry, fraction: 0, jump: jump + 1 }));
+    };
+    window.addEventListener('popstate', navigate);
+    window.addEventListener('gallery-jump', navigate);
+    return () => {
+      window.removeEventListener('popstate', navigate);
+      window.removeEventListener('gallery-jump', navigate);
+    };
+  }, []);
+  function update(change: Partial<typeof settings>) {
+    const here = place(frame.current!.contentDocument!);
+    const next = { ...settings, ...change, entry: here.entry };
+    history.replaceState(null, '', href(next));
+    setSettings(next);
+    setPosition({ ...here, jump: 0 });
   }
 
   const select = 'focus-ring min-w-0 h-control-lg rounded-md bg-body border border-border-strong px-2';
@@ -55,48 +176,44 @@ function Shell() {
   return (
     <div className="flex h-dvh flex-col bg-muted">
       <Theme scheme={scheme} tokens={tokensFor(scheme, false)} />
-      <header className="flex flex-wrap items-center gap-3 border-b border-border bg-surface px-4 py-3">
-        <h1 className="mr-auto type-large">Component gallery</h1>
-        <label className="flex min-w-0 items-center gap-2 type-label">
-          Entry
-          <select className={select} value={entry} onChange={(event) => update({ entry: event.target.value })}>
-            <optgroup label="Tokens">
-              {[...scales.keys()].map((name) => (
+      <header className="border-b border-border bg-surface">
+        <div className="flex flex-wrap items-center gap-2 px-4 pt-2">
+          <h1 className="mr-auto type-large max-sm:sr-only">Component gallery</h1>
+          <label className="flex min-w-0 max-sm:flex-1 items-center gap-2 type-label">
+            Scheme
+            <select className={select} value={scheme} onChange={(event) => update({ scheme: event.target.value })}>
+              {Object.keys(schemes).map((name) => (
                 <option key={name}>{name}</option>
               ))}
-            </optgroup>
-            {components.size > 0 && (
-              <optgroup label="Components">
-                {[...components.keys()].map((name) => (
-                  <option key={name}>{name}</option>
-                ))}
-              </optgroup>
-            )}
-          </select>
-        </label>
-        <label className="flex min-w-0 items-center gap-2 type-label">
-          Scheme
-          <select className={select} value={scheme} onChange={(event) => update({ scheme: event.target.value })}>
-            {Object.keys(schemes).map((name) => (
-              <option key={name}>{name}</option>
-            ))}
-          </select>
-        </label>
-        <button
-          type="button"
-          aria-pressed={phone}
-          onClick={() => update({ phone: !phone })}
-          className="focus-ring h-control-lg rounded-md border border-border-strong px-3 type-label hover:veil-hover active:veil-pressed aria-pressed:bg-accent-bg aria-pressed:text-on-accent"
-        >
-          Phone width
-        </button>
+            </select>
+          </label>
+          <button
+            type="button"
+            aria-pressed={phone}
+            onClick={() => update({ phone: !phone })}
+            className="focus-ring h-control-lg rounded-md border border-border-strong px-3 type-label hover:veil-hover active:veil-pressed aria-pressed:bg-accent-bg aria-pressed:text-on-accent"
+          >
+            Phone width
+          </button>
+        </div>
+        <nav aria-label="Gallery sections" className="flex overflow-x-auto px-2">
+          {[...groups].map(([label, names]) => (
+            <Jump
+              key={label}
+              label={label}
+              entry={names[0]}
+              className="focus-ring-inset shrink-0 rounded-md px-2 py-2 type-label text-secondary hover:veil-hover pointer-coarse:py-3"
+            />
+          ))}
+        </nav>
       </header>
       <iframe
         title="Preview"
         className={phone ? 'mx-auto w-full max-w-sm min-h-0 flex-1 shadow-lg' : 'w-full min-h-0 flex-1'}
         src="/gallery.html?preview"
         data-scheme={scheme}
-        data-entry={entry}
+        ref={frame}
+        data-position={JSON.stringify(position)}
         data-phone={phone}
       />
     </div>
@@ -124,19 +241,59 @@ function Theme({ scheme, tokens }: { scheme: string; tokens: Tokens }) {
   return <style>{tokenStyleSheet(tokens, mode)}</style>;
 }
 
-function Preview({ scheme, entry, phone }: ReturnType<typeof initialSelection>) {
+const Example = memo(function Example({ name }: { name: string }) {
+  const Component = components.get(name)!;
+  return <Component />;
+});
+
+type Position = { entry: string; fraction: number; jump: number };
+
+function Preview({ scheme, phone, position }: { scheme: string; phone: boolean; position: string }) {
   useLayoutEffect(() => {
-    window.scrollTo(0, 0);
-  }, [entry]);
+    const { entry, fraction, jump }: Position = JSON.parse(position);
+    const section = document.getElementById(entry)!;
+    const restore = () => {
+      const rect = section.getBoundingClientRect();
+      window.scrollBy(0, rect.top + fraction * rect.height);
+    };
+    restore();
+    if (jump) section.focus({ preventScroll: true });
+    let cancelled = false;
+    if (document.fonts.status === 'loading')
+      void document.fonts.ready.then(() => {
+        if (!cancelled) restore();
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [position, phone, scheme]);
 
   const tokens = tokensFor(scheme, phone);
-  const Scale = scales.get(entry);
-  const Example = components.get(entry)!;
   return (
-    <main key={entry} className="mx-auto flex max-w-5xl flex-col gap-5 p-4 sm:p-8">
+    <main className="mx-auto max-w-5xl px-4 sm:px-8">
       <Theme scheme={scheme} tokens={tokens} />
-      <h2 className="type-heading-1">{entry}</h2>
-      {Scale ? <Scale tokens={tokens} {...schemes[scheme]} /> : <Example />}
+      {[...groups].map(([label, names]) => (
+        <div key={label}>
+          {names.map((name, index) => {
+            const Scale = scales.get(name);
+            return (
+              <section
+                key={name}
+                id={name}
+                tabIndex={-1}
+                data-entry={name}
+                className="flex flex-col gap-5 border-t border-border py-6 focus-ring-inset"
+              >
+                {index === 0 && <h2 className="type-large text-accent">{label}</h2>}
+                <h3 className="type-heading-1">
+                  <Jump entry={name} label={name} className="focus-ring hover:underline" />
+                </h3>
+                {Scale ? <Scale tokens={tokens} {...schemes[scheme]} /> : <Example name={name} />}
+              </section>
+            );
+          })}
+        </div>
+      ))}
     </main>
   );
 }
@@ -146,20 +303,20 @@ guardModals();
 // so switching schemes keeps the current example and scroll position.
 const root = createRoot(document.getElementById('root')!);
 const frame = window.frameElement;
-if (location.search === '?preview' && frame) {
+if (shell !== window && frame) {
   const touch = window.matchMedia(TOUCH_MEDIA);
   const preview = () => {
     root.render(
       <Preview
         scheme={frame.getAttribute('data-scheme')!}
-        entry={frame.getAttribute('data-entry')!}
+        position={frame.getAttribute('data-position')!}
         phone={touch.matches || frame.getAttribute('data-phone') === 'true'}
       />,
     );
   };
   preview();
   touch.addEventListener('change', preview);
-  new MutationObserver(preview).observe(frame, { attributes: true });
+  new MutationObserver(preview).observe(frame, { attributeFilter: ['data-position', 'data-scheme', 'data-phone'] });
 } else {
   root.render(<Shell />);
 }

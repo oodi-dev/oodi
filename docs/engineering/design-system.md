@@ -53,17 +53,27 @@ this page separately from the app. It needs no backend, sign-in or session.
 The production build starts at `index.html` and its Tailwind scan excludes
 `src/ui/gallery/`. Keep examples there.
 
-**Entry** starts on Colors. Each sample shows the fill with the lowest
-contrast. Expand it for the ratios on each fill. **Scheme** switches between
-the bundled palettes. **Phone width** limits the preview iframe to 24rem
-(384px by default) and applies the touch type scale. Media queries, dialogs
-and portals see that viewport. The pointer still belongs to the actual device.
-Copy the URL to share a preview or reload it with the same entry, scheme
-and width. For example, [States on a phone](http://localhost:5173/gallery.html?entry=States&scheme=oodi-default-light&phone=1)
-opens the native field in the light scheme.
+The whole catalog lives in one scrolling preview. Use browser Find across
+examples, or Tab to a section link above the preview and press Enter. The
+first scale, Colors, shows the lowest contrast for each sample. Expand a
+sample for ratios on every fill.
+
+**Scheme** switches between the bundled palettes. **Phone width** limits
+the iframe to 24rem (384px by default) and applies the touch type scale.
+Media queries, dialogs and portals see that viewport. The pointer still
+belongs to the actual device. Both controls keep the examples mounted and
+preserve the position within the entry at the top of the preview.
+
+Copy an entry heading's link to share it with the current scheme and width.
+For example, [States on a phone](http://localhost:5173/gallery.html?entry=States&scheme=oodi-default-light&phone=1)
+opens at the native field in the light scheme. Jump links support Back and
+Forward. Scrolling alone leaves history alone.
 
 To add a component, default-export its examples from
-`src/ui/gallery/Name.gallery.tsx`. Its filename supplies the menu entry.
+`src/ui/gallery/Name.gallery.tsx`. The filename supplies its heading and
+`entry` parameter. New files appear under Other until you add the name to
+a group in `src/ui/gallery/main.tsx`. Keep shortcuts local to the example.
+Open popups, move focus and start timed announcements only on interaction.
 Use local data, give controls accessible names and show all variants and
 applicable states. For example, for a button that supports a disabled prop,
 
