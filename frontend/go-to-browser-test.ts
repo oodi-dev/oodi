@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { checkPickerSelection, command, focusName, launchBrowser, poll, setColorScheme, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
+import { command, focusName, launchBrowser, poll, setColorScheme, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
 import type { Locator } from 'playwright';
 import type { SessionSnapshot } from './src/generated/protocol';
 
@@ -531,8 +531,7 @@ try {
     await hovered.hover();
     await page.keyboard.press(win.panes[0].id === other ? 'ArrowUp' : 'ArrowDown');
     await expectSelected(`pane:${other}`);
-    await checkPickerSelection(dialog.locator('[role="option"][data-highlighted]'), hovered);
-    await expectSelected(`pane:${other}`);
+    assert(await hovered.evaluate((row) => row.matches(':hover')));
     await page.keyboard.press('Enter');
     await dialog.waitFor({ state: 'detached' });
     await terminalShows('/s/charlie/w/editor');

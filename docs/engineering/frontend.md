@@ -67,9 +67,11 @@ there and to `tokens.test.ts`, which checks all bundled schemes:
 
 ## Windows and navigation
 
-Go to marks the highlighted option (the input's active descendant) and
-`oodi pick` marks the current list row with a 3px inset line.
-Forced colors use an inset outline. Hover leaves the marker in place.
+Go to and Commands highlight the field's active descendant with a rounded
+tinted background. A stationary pointer leaves a separate hover treatment
+on the row under it as the keyboard moves the highlight.
+`oodi pick` keeps a 3px inset line on the current row.
+Both palettes and the picker use an inset outline in forced colors.
 In multi-pick, checkmarks still show which values Enter returns.
 Recent windows keeps the shortcut outside the `session:window` label and
 truncates the two names independently.
