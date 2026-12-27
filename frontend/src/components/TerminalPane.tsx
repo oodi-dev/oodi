@@ -64,7 +64,7 @@ interface Props {
    * emulators. See SessionPane for the pool rationale.
    */
   visible: boolean;
-  /** True when this pane is the sole, fullscreen-zoomed pane of its window. */
+  /** Keep the zoom line through the unzoom animation. */
   isZoomed?: boolean;
   /** Only the active pane shows on narrow screens and phones. */
   onePane?: boolean;
@@ -399,9 +399,9 @@ export function TerminalPane({
         caretColor: 'transparent',
         // A zoomed pane fills the grid and must paint over the panes it covers
         // (which stay mounted).
-        zIndex: isZoomed ? ZOOMED_Z : undefined,
+        zIndex: rect.raised ? ZOOMED_Z : undefined,
         // Opaque over the panes it moves across; transparent terminals hide them instead (`SessionPane`).
-        background: isZoomed && !allowTransparency ? (config?.theme ?? STARTUP_THEME).background : undefined,
+        background: rect.raised && !allowTransparency ? (config?.theme ?? STARTUP_THEME).background : undefined,
       }}
     >
       <TerminalCover terminal={terminalView} className="z-30" />

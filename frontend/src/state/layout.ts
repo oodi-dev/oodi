@@ -195,7 +195,7 @@ export function surfaceStyle({
   theme,
   transparent = false,
 }: {
-  rect: Bounds | null | undefined;
+  rect: LayoutRect | null | undefined;
   visible: boolean;
   focused: boolean;
   zoomed?: boolean;
@@ -207,7 +207,7 @@ export function surfaceStyle({
     position: 'absolute',
     ...surfaceRectStyle(rect),
     borderTop: `2px solid ${line}`,
-    zIndex: zoomed ? ZOOMED_Z + 1 : 30,
+    zIndex: rect?.raised ? ZOOMED_Z + 1 : 30,
     overflow: 'hidden',
     // Hidden surfaces can still intersect the viewport.
     ...(!visible && { visibility: 'hidden', '--spinner-play-state': 'paused' }),

@@ -271,7 +271,7 @@ export function ChatSurface({
       }}
       style={{
         ...surfaceStyle({ rect, visible, focused: inactive === undefined ? focused : !inactive, zoomed, theme }),
-        zIndex: zoomed ? ZOOMED_Z + 1 : 31,
+        zIndex: rect.raised ? ZOOMED_Z + 1 : 31,
         color: theme.foreground,
         // The dock's fade (index.css).
         ['--btm-chat-background' as string]: theme.background,

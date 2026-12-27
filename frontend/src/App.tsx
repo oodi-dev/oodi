@@ -231,8 +231,8 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
   const nvimPane = allSessions.flatMap((s) => s.windows.flatMap((w) => w.panes)).find((p) => p.id === nvimPaneId);
   const nvimInActiveWindow = !!activeWindow?.panes.some((p) => p.id === nvimPaneId);
   const nvimShownRect = nvimInActiveWindow && nvimRect?.paneId === nvimPaneId ? nvimRect : null;
-  const zoomedPaneId = filledBy(activeWindow, useOnePane());
-  const focusPaneId = zoomedPaneId ?? activeWindow?.panes[activeWindow.active_pane]?.id ?? null;
+  const filledPaneId = filledBy(activeWindow, useOnePane());
+  const focusPaneId = filledPaneId ?? activeWindow?.panes[activeWindow.active_pane]?.id ?? null;
   // Close the surface when its pane is killed.
   const nvimPaneGone = nvimOpen && !nvimPane;
   useEffect(() => {
@@ -363,7 +363,7 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
                 paneId={nvimPaneId}
                 rect={nvimOpen ? nvimShownRect : null}
                 focused={nvimOpen && nvimShownRect !== null && focusPaneId === nvimPaneId}
-                zoomed={!!nvimShownRect?.zoomed}
+                zoomed={nvimShownRect?.raised === 'zoom'}
                 onActivate={() => {
                   if (activeSessionId && nvimPaneId)
                     send({ type: 'select_pane', session_id: activeSessionId, pane_id: nvimPaneId });
@@ -380,7 +380,7 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
                 paneId={vscodePaneId}
                 rect={vscodeOpen ? vscodeShownRect : null}
                 focused={vscodeOpen && vscodeShownRect !== null && focusPaneId === vscodePaneId}
-                zoomed={!!vscodeShownRect?.zoomed}
+                zoomed={vscodeShownRect?.raised === 'zoom'}
                 onActivate={() => {
                   if (activeSessionId && vscodePaneId)
                     send({ type: 'select_pane', session_id: activeSessionId, pane_id: vscodePaneId });
@@ -393,7 +393,7 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
                 open={browserOpen}
                 rect={browserOpen ? browserShownRect : null}
                 focused={browserOpen && browserShownRect !== null && focusPaneId === browserPaneId}
-                zoomed={!!browserShownRect?.zoomed}
+                zoomed={browserShownRect?.raised === 'zoom'}
                 onActivate={() => {
                   if (activeSessionId && browserPaneId)
                     send({ type: 'select_pane', session_id: activeSessionId, pane_id: browserPaneId });

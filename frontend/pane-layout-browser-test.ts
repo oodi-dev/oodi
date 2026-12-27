@@ -547,6 +547,46 @@ try {
   assert.equal(Math.round(await width(zoomPane)), Math.round(zoomHalf));
   console.log('PASS the one-pane view drops a running zoom motion');
 
+  // Only server zoom changes the line and marks the window in either bar.
+  const checkZoom = async (id: string, zoomed: boolean) => {
+    const { width: viewport } = page.viewportSize()!;
+    const narrow = viewport < 768;
+    const bar = narrow
+      ? page.getByRole('toolbar', { name: 'Terminal controls' })
+      : page.getByRole('navigation', { name: 'Location' });
+    const currentTab = bar.getByRole('group', { name: 'Windows' }).locator('[aria-current="true"]');
+    await currentTab.waitFor();
+    await settled();
+    const full = narrow || zoomed;
+    const other = id === zoomPane ? zoomOther : zoomPane;
+    assert.equal(await zoomedPane(), zoomed ? id : null);
+    assert.equal((await currentTab.innerText()).includes('⛶'), zoomed, 'window zoom marker');
+    assert.equal(await shows(other), !full);
+    assert.equal(await dividers(), full ? 0 : 1);
+    assert(await box(id).evaluate((el) => el.contains(document.activeElement)), 'shown pane owns focus');
+    const area = await box(id).evaluate((el) => el.parentElement!.getBoundingClientRect().width);
+    assert(Math.abs((await width(id)) - (full ? area : area / 2)) < 1, 'pane width');
+    assert.equal(await line(id), zoomed ? zoomLine : activeLine, `focus line at ${viewport}px`);
+  };
+  await checkZoom(zoomPane, false);
+  await page.setViewportSize({ width: 700, height: 900 });
+  await checkZoom(zoomPane, false);
+  await command(page, { type: 'select_pane', session_id: (await shown()).sessionId, pane_id: zoomOther });
+  await checkZoom(zoomOther, false);
+  await toggleZoom(true);
+  await checkZoom(zoomOther, true);
+  await page.setViewportSize({ width: 768, height: 900 });
+  await checkZoom(zoomOther, true);
+  await page.setViewportSize({ width: 767, height: 900 });
+  await checkZoom(zoomOther, true);
+  await toggleZoom(false);
+  await checkZoom(zoomOther, false);
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await checkZoom(zoomOther, false);
+  await box(zoomPane).locator('[data-pane-terminal]').click();
+  await checkZoom(zoomPane, false);
+  console.log('PASS the active line and window marker distinguish zoom from a narrow split');
+
   // animations = false zooms at once.
   await setAnimations(false);
   await toggleZoom(true);

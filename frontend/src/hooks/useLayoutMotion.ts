@@ -17,6 +17,8 @@ interface Options {
   layout: LayoutNode | undefined;
   /** The pane filling the window (`filledBy`): zoomed, or the one a one-pane view shows. */
   filled: string | null;
+  /** A narrow desktop showing the active pane without a server zoom. */
+  narrowFill: boolean;
   /** Narrow screens and phones, where only one pane shows (`useOnePane`). */
   onePane: boolean;
   rects: LayoutRect[];
@@ -33,11 +35,11 @@ const FULL: Bounds = { top: 0, left: 0, width: 100, height: 100 };
  * and closed ones leave a box shrinking back to it. Zooming grows the pane's
  * box to fill the window, and unzooming shrinks it back, with the window's
  * other panes shown until it settles; the filled pane's rect is the window,
- * and it and an unzooming pane are `zoomed`. Window switches, drags, and the
+ * and it and an unzooming pane are raised. Window switches, drags, and the
  * one-pane view don't animate. `settling` holds while boxes move, when
  * dividers would sit ahead of the edges they move.
  */
-export function useLayoutMotion({ windowId, layout, filled, onePane, rects, containerRef }: Options) {
+export function useLayoutMotion({ windowId, layout, filled, narrowFill, onePane, rects, containerRef }: Options) {
   // The shown window's layout and rects as last committed, to animate from.
   const shownRef = useRef<{
     windowId: string;
@@ -66,11 +68,11 @@ export function useLayoutMotion({ windowId, layout, filled, onePane, rects, cont
   const last = !onePane && motionState?.windowId === windowId ? motionState : null;
   // Raised over the other panes, with the zoom line, until it settles.
   const unzooming = zoomMoved ? (filled ? null : prev.filled) : (last?.moving && !filled && last.unzooming) || null;
-  const targets = rects.map((rect) =>
+  const targets = rects.map<LayoutRect>((rect) =>
     rect.paneId === filled
-      ? { ...FULL, paneId: rect.paneId, zoomed: true }
+      ? { ...FULL, paneId: rect.paneId, raised: narrowFill ? 'narrow' : 'zoom' }
       : rect.paneId === unzooming
-        ? { ...rect, zoomed: true }
+        ? { ...rect, raised: 'zoom' }
         : rect,
   );
   const moving = moved
