@@ -8,6 +8,8 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+## [0.0.267] - 2026-12-27
+
 ### Added
 
 - Desktop epic details show how many tasks are finished, running, waiting
