@@ -101,6 +101,8 @@ try {
     await step(`Sessions returns to the active window and stays there in the ${rail ? 'rail' : 'sidebar'}`, async () => {
       if (!rail) await nav.getByRole('button', { name: 'Expand sidebar' }).click();
       await page.setViewportSize({ width: 1200, height: rail ? 330 : 800 });
+      // The first stats sample changes the space above the pinned meters and the sidebar gaps.
+      if (!rail) await nav.getByRole('meter', { name: 'Memory' }).waitFor();
       await settled(page);
       await groups(page, nav, rail);
       const link = sessionLink(nav);
