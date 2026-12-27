@@ -144,6 +144,8 @@ gone, it drops the step and the task is `Ready` again. A slot wait is never
 attention; `leave_line` records it as a `TaskLimit` wait for the timeline once
 the task has a slot or is canceled. A review added to a queued recovery that's
 marked done takes over its place in line.
+The runner doesn't watch a queued task's agents, so their alerts go to the
+user (`handles_agent_alerts`).
 `Task::request` lasts until the slot is taken, for `BackToDraft`
 (`Task::unstarted`).
 

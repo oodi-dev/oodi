@@ -624,6 +624,24 @@ mod tests {
     }
 
     #[test]
+    fn a_queued_tasks_agents_alert_the_user() {
+        let mgr = limited(1);
+        let active = create(&mgr, spec()).unwrap();
+        let id = make_ready(&mgr);
+        let pane = uuid::Uuid::new_v4();
+        mgr.tasks.update(id, |t| {
+            t.implementer_pane = Some(pane);
+            runner::fix_checks(t);
+        });
+        assert_eq!(waiting(&mgr.tasks), [id]);
+        // The runner watches none until the step has a slot.
+        assert!(!mgr.tasks.handles_agent_alerts(pane));
+        mgr.tasks.update(active, |t| t.phase = Phase::Done);
+        assert!(holds_slot(&mgr.tasks, id));
+        assert!(mgr.tasks.handles_agent_alerts(pane));
+    }
+
+    #[test]
     fn clients_see_why_it_waits() {
         let mgr = limited(1);
         let [active, next] = [0; 2].map(|_| create(&mgr, spec()).unwrap());
