@@ -59,3 +59,18 @@ export function makeXdg(dir: string) {
     }),
   );
 }
+
+/** Keep test-bin state inside the stack. */
+export function fakeEnv(dir: string) {
+  return {
+    OODI_FAKE_MULTIPASS: path.join(dir, 'multipass'),
+    OODI_FAKE_OPENER: path.join(dir, 'opener'),
+    OODI_FAKE_GH: path.join(dir, 'gh'),
+    OODI_FAKE_GLAB: path.join(dir, 'glab'),
+    OODI_FAKE_GT: path.join(dir, 'gt'),
+    OODI_FAKE_AGY: path.join(dir, 'agy'),
+    OODI_FAKE_GROK: path.join(dir, 'grok'),
+    OODI_FAKE_AGENTS: path.join(dir, 'agents'),
+    OODI_FAKE_LSP: path.join(dir, 'lsp'),
+  };
+}

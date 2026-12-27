@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { chromium, errors, type BrowserContext, type Page } from 'playwright';
 import { poll } from './browser-test-utils';
-import { withReleaseStack, type ReleaseStack } from './release-stack';
+import { releasePath, withReleaseStack, type ReleaseStack } from './release-stack';
 import type { ChatServerMessage, SeqEvent } from './src/generated/protocol';
 import { historyTurn, SEGMENT_TOKENS, streamTurn, type Emitted, type Tool } from './test-fixtures/chat-bench-agent';
 
@@ -18,12 +18,12 @@ const ARMS = { short: 2, long: 60, capped: 300 };
 type Arm = keyof typeof ARMS;
 const IDLE_MS = 3000;
 
-// The only claude on PATH, and no other agent CLI.
+// Put the paced stream ahead of test-bin's claude.
 const bin = mkdtempSync(path.join(tmpdir(), 'oodi-chat-bench-'));
 process.on('exit', () => rmSync(bin, { recursive: true, force: true }));
 const agent = path.join(import.meta.dir, 'test-fixtures', 'chat-bench-agent.ts');
 writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\nexec '${process.execPath}' '${agent}' "$@"\n`, { mode: 0o755 });
-process.env.PATH = `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`;
+const PATH = [bin, releasePath()].join(path.delimiter);
 
 interface Received {
   at: number;
@@ -519,7 +519,7 @@ for (let run = 1; run <= runs; run++) {
   for (let i = 0; i < arms.length; i++) {
     const arm = arms[(i + run - 1) % arms.length];
     try {
-      const result = await withReleaseStack((stack) => measure(stack, arm));
+      const result = await withReleaseStack((stack) => measure(stack, arm), { PATH });
       console.log(JSON.stringify({ run, ...result }));
       if (!result.stream.followed) process.exitCode = 1;
     } catch (error) {

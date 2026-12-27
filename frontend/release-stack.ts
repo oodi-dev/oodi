@@ -3,9 +3,19 @@ import { randomBytes } from 'node:crypto';
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { baseEnv, claimed, claimPort, makeXdg } from './browser-stack-env';
+import { baseEnv, claimed, claimPort, fakeEnv, makeXdg } from './browser-stack-env';
 import { startGroup, stopGroup } from './browser-stack-process';
 import { poll } from './browser-test-utils';
+import { AGENT_CLIS } from './src/generated/protocol';
+
+export function releasePath() {
+  const testBin = path.join(import.meta.dir, 'test-bin');
+  // A missing fake would let a usage poll start the installed CLI.
+  for (const { value } of AGENT_CLIS) {
+    if (!Bun.which(value, { PATH: testBin })) throw new Error(`Missing executable fake: ${value}`);
+  }
+  return [testBin, process.env.PATH].filter(Boolean).join(path.delimiter);
+}
 
 export interface ReleaseStack {
   url: string;
@@ -50,6 +60,8 @@ export async function withReleaseStack<T>(
     const env = {
       ...inherited,
       ...makeXdg(dir),
+      ...fakeEnv(dir),
+      PATH: releasePath(),
       HOME: dir,
       GIT_CONFIG_GLOBAL: '/dev/null',
       GIT_CONFIG_NOSYSTEM: '1',
