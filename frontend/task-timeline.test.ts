@@ -743,3 +743,22 @@ test('a short continuation at midnight keeps the earlier steps in order', () => 
     expect(right).toBeLessThanOrEqual(100);
   });
 });
+
+test('a final short step shares the lane when its start rounds to the track edge', () => {
+  for (const boundary of [99.9, 100]) {
+    const { lanes, bars } = layoutColumns([[0, boundary], [boundary, 100]]);
+    expect(lanes).toBe(1);
+    expect(bars.map(bar => [bar.left, bar.right])).toEqual([[0, 98], [99, 100]]);
+  }
+});
+
+test('leave room for short neighbors without collapsing a longer step', () => {
+  const tail = layoutColumns([[0, 99.9], [99.9, 99.95], [99.95, 100]]);
+  expect(tail.lanes).toBe(1);
+  expect(tail.bars.map(bar => [bar.left, bar.right])).toEqual([[0, 96], [97, 98], [99, 100]]);
+  const middle = layoutColumns([[0, 40], [40, 40], [40, 40], [40, 100]]);
+  expect(middle.lanes).toBe(1);
+  expect(middle.bars.map(bar => bar.left)).toEqual([0, 38, 40, 42]);
+  const crowded = layoutColumns([[0, 96], [96, 99.9], [99.9, 99.95], [99.95, 100]]);
+  expect(crowded.bars[1].right - crowded.bars[1].left).toBeGreaterThanOrEqual(2);
+});

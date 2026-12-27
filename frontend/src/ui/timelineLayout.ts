@@ -50,14 +50,12 @@ export function timelineLayout<T extends Span>(items: T[], cols: number) {
     bar.left = Math.max(lastLeft, bar.left);
     bar.lane = tails.length;
     for (const [lane, previous] of tails.entries()) {
-      const left = Math.max(
-        bar.left,
-        previous.left + previous.minWidth + 1,
-        Math.min(previous.end, bar.start, bar.latest),
-      );
+      // Keep at least half the preceding bar when making room for a neighbor.
+      const keep = Math.max(previous.minWidth, Math.ceil((previous.right - previous.left) / 2));
+      const left = Math.max(bar.left, previous.left + keep + 1);
       if (left > bar.latest) continue;
-      // Keep real overlaps. Sub-column overlaps can share a lane once separated.
-      if (previous.right >= left && previous.end > bar.start) continue;
+      // At the right edge a shared time rounds to cols, but only starts are clamped.
+      if (previous.right >= left && previous.end > bar.start && previous.item.end > bar.item.start) continue;
       previous.right = Math.min(previous.right, left - 1);
       bar.left = left;
       bar.lane = lane;
