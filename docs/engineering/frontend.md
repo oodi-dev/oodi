@@ -112,7 +112,7 @@ matches. Escape always closes the palette. Go to is the same `Palette`
 non-semantic ones (`blue` for an epic's number or the Admin role), and for
 window counts. Other states and metadata are supporting `Text`. A badge
 that says what its group heading or page already says is left out: no Draft
-under Drafts, no Blocked under Blocked, and no epic number on that epic's
+under Drafts, no Blocked under Blocked, no Queued under Queued, and no epic number on that epic's
 page. A task's details keep them.
 Dialog titles say what the dialog does in words ("Rename session"), not the
 action's name (`rename-session`): `PROMPT_TITLES` titles prompts by action.
@@ -281,7 +281,7 @@ Keep the error and retry action on the task and the worktree path in Details.
 
 Use the dot's `label` only when the accompanying text doesn't name the
 state. Recent rows in the nav end their names with the state and omit
-the dot. Draft and Blocked badges use the dashed ring as their `icon`.
+the dot. Draft, Blocked and Queued badges use the dashed ring as their `icon`.
 Epics show their mark beside the status.
 
 A choice that a button applies later is a `Checkbox`, as in **Start planner**.
@@ -932,7 +932,7 @@ Needs you keeps its amber badge on the rail icon. Tasks shows
 the number of started tasks beside its label in the expanded sidebar and
 drawer, and no number when none has started. The rail keeps counts in the
 link name and tooltip. `taskCounts` counts every task with a `taskStage`,
-including blocked tasks. The tooltip and link name list blocked tasks
+including queued and blocked tasks. The tooltip and link name list those
 separately from the stage counts, then the drafts. The tooltip belongs to
 the whole row, so it also works without a number, and isn't set as the
 link's description, which would repeat its name.

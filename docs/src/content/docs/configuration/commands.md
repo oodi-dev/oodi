@@ -382,7 +382,7 @@ Commands:
   edit               Replace a draft's title, description, and settings with these, as `create` takes them. Without `--repo`, the draft keeps its repository
   start              Start a draft. Refused in the panes of an unfinished task, and while its epic is closed. It stays blocked until its dependencies are met
   deps               Replace the tasks a draft or blocked task waits for; none clears them. Refused for a blocked task in the panes of an unfinished task
-  back-to-draft      Turn a blocked task back into a draft
+  back-to-draft      Turn a blocked task, or one queued before its setup, back into a draft
   duplicate          Save a new draft with a finished task's title, description, and settings as it ran, and print its number
   list               Print every task as JSON, without descriptions and reports
   set-epic           Move a task into an epic, or out of its epic with `none`, at any time: its next step's prompt follows
@@ -644,7 +644,7 @@ Arguments:
 
 #### `oodi task back-to-draft`
 
-Turn a blocked task back into a draft
+Turn a blocked task, or one queued before its setup, back into a draft
 
 ```text
 Usage: oodi task back-to-draft <ID>
@@ -855,6 +855,7 @@ Options:
           Possible values:
           - draft:     A draft: nothing runs until someone starts it
           - blocked:   Started, waiting for pull requests to be merged or reports accepted
+          - queued:    Its next work waits for a task slot (`[tasks] max-active`); its `queued` says since when, and what for
           - running:   Setting up, working, merging, or accepting its report by itself; nothing to do but wait
           - attention: Waiting for the user; its `attention` says why
           - ready:     Every step is done; waiting for someone to accept, merge or clean up
@@ -1793,6 +1794,9 @@ Usage: fzf [options]
     --info=STYLE             Finder info style
                              [default|right|hidden|inline[-right][:PREFIX]]
     --info-command=COMMAND   Command to generate info line
+    --spinner=CHARS          Spinner animation frames, one character per frame
+                             (empty string to hide the spinner)
+    --no-spinner             Hide spinner (same as --spinner='')
     --separator=STR          Draw horizontal separator on info line using the string
                              (default: '─' or '-')
     --no-separator           Hide info line separator
