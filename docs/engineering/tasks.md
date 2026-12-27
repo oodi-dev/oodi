@@ -129,8 +129,9 @@ wait for, so records saved before the field do too. What starts work calls
 `resolve_conflicts`, `review_again`), and every change to the tasks calls
 `Tasks::admit` before it saves, under the same lock. So a freed slot is taken
 in the change that freed it, no two changes take the same slot, and without a
-limit `queued` never leaves the lock. A new method that changes tasks must
-call `admit` too, and `Inner::undo` if the save fails. The line is recovery,
+limit `queued` never leaves the lock; `restore` admits those saved in line. A
+new method that changes tasks must call `sync_waits`, then `admit`, and
+`Inner::undo` if the save fails. The line is recovery,
 then starts, each by `since`, then by number. One held for the user
 (`AttentionReason::holds`) is out of line but keeps its age.
 
@@ -140,7 +141,9 @@ skips queued setups. `Runner::queued` drafts the pull request before an added
 review, finishes a step marked done, and polls the pull request of a
 recovery: once the checks no longer fail or the forge knows the conflicts are
 gone, it drops the step and the task is `Ready` again. A slot wait is never
-attention; `take_slot` records it as a `TaskLimit` wait for the timeline.
+attention; `leave_line` records it as a `TaskLimit` wait for the timeline once
+the task has a slot or is canceled. A review added to a queued recovery that's
+marked done takes over its place in line.
 `Task::request` lasts until the slot is taken, for `BackToDraft`
 (`Task::unstarted`).
 

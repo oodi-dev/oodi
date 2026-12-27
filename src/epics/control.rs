@@ -1154,19 +1154,38 @@ mod tests {
         for id in ids {
             mgr.tasks.update(id, |t| {
                 t.epic = Some(1);
-                // Had it a slot, its wait would be recorded.
                 if let Some(queued) = &mut t.queued {
                     queued.since = 1;
                 }
             });
         }
+        let mut changes = mgr.events().subscribe();
         let state = std::sync::Arc::new(tokio::sync::RwLock::new(mgr));
         super::cancel_all(&state, 1).await.unwrap();
         for id in ids {
             let task = state.read().await.tasks.get(id).unwrap();
             assert_eq!(task.phase, Phase::Canceled);
-            assert_eq!((task.queued, task.waits), (None, Vec::new()));
+            assert_eq!(task.queued, None);
+            // How long the queued ones waited is kept.
+            let waits: Vec<_> = task.waits.iter().map(|w| (w.since, w.until)).collect();
+            let waited = (id != ids[0]).then_some((1, task.finished_at));
+            assert_eq!(waits, Vec::from_iter(waited));
         }
+        // Nor did one have a slot in between.
+        let mut sent = 0;
+        while let Ok(message) = changes.try_recv() {
+            let message: serde_json::Value = serde_json::from_str(&message).unwrap();
+            if message["type"] != "tasks" {
+                continue;
+            }
+            for task in message["tasks"].as_array().unwrap() {
+                let first = task["id"] == ids[0];
+                let slot = task["phase"] == "setup" && task["queued"].is_null();
+                assert!(first || !slot, "{task}");
+            }
+            sent += 1;
+        }
+        assert!(sent >= ids.len());
     }
 
     #[test]

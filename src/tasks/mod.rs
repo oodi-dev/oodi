@@ -2088,6 +2088,11 @@ impl Tasks {
         inner.saved = tasks.value.saved;
         inner.saver = Saver::new(tasks.file, false);
         inner.incomplete = !tasks.complete;
+        // The limit may have been lifted while oodi was stopped, so none
+        // wait for the runner, which paused automation holds back.
+        if inner.max_active == 0 && !self.admit(&mut inner).is_empty() {
+            self.save(&mut inner);
+        }
         drop(inner);
         self.publish();
     }
@@ -2697,8 +2702,10 @@ impl Tasks {
         let mut before = inner.saved.tasks.clone();
         let mut changed = false;
         let result = f(&mut inner.saved.tasks).and_then(|value| {
+            // First, so a slot wait starts after the one that just ended.
+            sync_all(&before, &mut inner.saved.tasks);
             self.admit(&mut inner);
-            changed = settled(&mut before, &mut inner.saved.tasks);
+            changed = differ(&mut before, &inner.saved.tasks);
             if changed {
                 self.try_save(&mut inner)?;
             }
@@ -2800,9 +2807,9 @@ impl Tasks {
             tasks.remove(index);
             Ok(())
         };
-        let mut before = inner.saved.tasks.clone();
+        let before = inner.saved.tasks.clone();
         remove(&mut inner.saved.tasks)?;
-        settled(&mut before, &mut inner.saved.tasks);
+        sync_all(&before, &mut inner.saved.tasks);
         let mut places = self.workspaces.stage();
         places
             .records()
@@ -3110,25 +3117,30 @@ impl Tasks {
     }
 }
 
-/// Follows up on a change of tasks from `before`: syncs their waits.
-/// Returns whether any changed.
-fn settled(before: &mut [Task], tasks: &mut [Task]) -> bool {
-    let mut changed = before.len() != tasks.len();
+/// `task`'s place in `before`, likely still `index`.
+fn earlier(before: &[Task], index: usize, task: &Task) -> Option<usize> {
+    let same = |old: &Task| old.id == task.id;
+    match before.get(index).is_some_and(same) {
+        true => Some(index),
+        false => before.iter().position(same),
+    }
+}
+
+/// Records what each task waits for, changed from `before`.
+fn sync_all(before: &[Task], tasks: &mut [Task]) {
     for (index, task) in tasks.iter_mut().enumerate() {
-        let same = |old: &Task| old.id == task.id;
-        let old = match before.get(index).is_some_and(same) {
-            true => Some(index),
-            false => before.iter().position(same),
-        };
-        match old {
-            Some(old) => {
-                task.sync_waits(before[old].attention.as_ref());
-                changed |= task.differs(&mut before[old]);
-            }
-            None => changed = true,
+        if let Some(old) = earlier(before, index, task) {
+            task.sync_waits(before[old].attention.as_ref());
         }
     }
-    changed
+}
+
+/// Whether `tasks` changed from `before`.
+fn differ(before: &mut [Task], tasks: &[Task]) -> bool {
+    before.len() != tasks.len()
+        || tasks.iter().enumerate().any(|(index, task)| {
+            earlier(before, index, task).is_none_or(|old| task.differs(&mut before[old]))
+        })
 }
 
 pub(crate) fn now() -> u64 {
@@ -4594,6 +4606,8 @@ async fn act_inner(
                 task.phase = Phase::Draft;
                 // A draft hasn't started, so it waited for nothing.
                 task.blocked = None;
+                task.attention = None;
+                task.waits.clear();
                 if task.request.is_none() {
                     task.request = Some(TaskRequest::Explicit(spec_of(task, None)));
                 }

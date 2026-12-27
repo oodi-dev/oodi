@@ -116,7 +116,11 @@ pub(super) fn admit(tasks: &mut [Task], limit: u32, closed: bool) -> Vec<Task> {
             continue;
         }
         if !works(task) {
-            task.queued = None;
+            // One that ended keeps how long it waited.
+            match task.phase.finished() {
+                true => task.leave_line(task.finished_at.unwrap_or_else(now)),
+                false => task.queued = None,
+            }
         } else if limit == 0 {
             next.push(task.id);
         }
@@ -147,6 +151,17 @@ impl Task {
         });
     }
 
+    /// What it's in line for is a review, which drafts its pull request.
+    pub(super) fn await_review(&mut self) {
+        if let Some(queued) = &mut self.queued {
+            queued.recovery = Some(Recovery::Review);
+        }
+        if self.pr.is_some() {
+            // A ready task saved before we tracked this likely marked its PR ready.
+            self.marked_ready.get_or_insert(true);
+        }
+    }
+
     /// Started, but nothing was set up for it, so it can still be a draft.
     pub(crate) fn unstarted(&self) -> bool {
         self.phase == Phase::Blocked
@@ -159,21 +174,25 @@ impl Task {
     }
 
     fn take_slot(&mut self) {
+        self.request = None;
+        self.leave_line(now());
+    }
+
+    /// Records its wait for a slot, over at `until`, for the timeline.
+    fn leave_line(&mut self, until: u64) {
         let Some(queued) = self.queued.take() else {
             return;
         };
-        self.request = None;
-        let now = now();
-        // For the timeline, after what else it waited for meanwhile.
+        // After what else it waited for meanwhile.
         let step = self.steps.last().map(|s| s.waits.iter());
         let waits = self.waits.iter().chain(step.into_iter().flatten());
         let since = waits.filter_map(|w| w.until).fold(queued.since, u64::max);
-        if now <= since {
+        if until <= since {
             return;
         }
         self.waits.push(Wait {
             since,
-            until: Some(now),
+            until: Some(until),
             reason: AttentionReason::TaskLimit,
         });
         if self.waits.len() > super::MAX_WAITS {
@@ -187,8 +206,8 @@ mod tests {
     use super::super::control::{TaskDetail, TaskState, TaskSummary};
     use super::super::tests::{loaded_from, manager, spec};
     use super::super::{
-        act, create, runner, Attention, Dependency, MergeMode, OnCancel, TaskAction, TaskRequest,
-        Tasks,
+        act, create, runner, Attention, Dependency, LimitWait, MergeMode, OnCancel, Step, StepKind,
+        TaskAction, TaskRequest, Tasks,
     };
     use super::*;
     use crate::session::manager::SessionManager;
@@ -197,6 +216,14 @@ mod tests {
         let mgr = manager();
         mgr.tasks.set_max_active(limit);
         mgr.tasks.open_queue();
+        mgr
+    }
+
+    /// Loaded from `dir` with a limit, before the runner starts.
+    fn restarted(dir: &std::path::Path, limit: u32) -> SessionManager {
+        let mgr = manager();
+        mgr.tasks.set_max_active(limit);
+        mgr.tasks.load(dir.join("tasks.json"));
         mgr
     }
 
@@ -315,10 +342,25 @@ mod tests {
             });
             assert_eq!(waiting(&mgr.tasks), [next], "{reason:?}");
         }
+        // Nor does one waiting for its usage to reset give it up.
         mgr.tasks.update(first, |t| {
             t.attention = None;
-            t.phase = Phase::Blocked;
+            t.phase = Phase::Running;
+            t.steps
+                .push(Step::new(StepKind::Implement, None, t.implementer.clone()));
+            t.set_limit_wait(Some(LimitWait {
+                id: uuid::Uuid::nil(),
+                pause: None,
+                agent: t.implementer.cli,
+                step: Some(0),
+                since: 1,
+                until: 2,
+            }));
         });
+        assert!(mgr.tasks.get(first).unwrap().limit_wait.is_some());
+        assert!(holds_slot(&mgr.tasks, first));
+        assert_eq!(waiting(&mgr.tasks), [next]);
+        mgr.tasks.update(first, |t| t.phase = Phase::Blocked);
         assert!(holds_slot(&mgr.tasks, next));
     }
 
@@ -402,6 +444,14 @@ mod tests {
         )
         .await
         .unwrap();
+        state.read().await.tasks.update(drafted, |t| {
+            t.attention = Some(Attention {
+                reason: AttentionReason::Error,
+                message: None,
+                pane_id: None,
+                since: 1,
+            })
+        });
         action(drafted, TaskAction::BackToDraft).await.unwrap();
         // One set up has work to lose.
         assert!(action(active, TaskAction::BackToDraft).await.is_err());
@@ -424,6 +474,12 @@ mod tests {
         .await
         .unwrap();
         assert!(holds_slot(&state.read().await.tasks, last));
+        {
+            // Nothing is held against a draft, as when its agent couldn't start.
+            let tasks = &state.read().await.tasks;
+            let task = tasks.get(drafted).unwrap();
+            assert_eq!((task.attention, task.waits), (None, Vec::new()));
+        }
         let start = TaskAction::Start {
             request: None,
             epic: None,
@@ -479,8 +535,7 @@ mod tests {
         assert_eq!(waiting(&mgr.tasks), [recovers, start]);
         drop(mgr);
 
-        let mgr = loaded_from(dir.path());
-        mgr.tasks.set_max_active(2);
+        let mgr = restarted(dir.path(), 2);
         assert_eq!(waiting(&mgr.tasks), [recovers, start]);
         assert!(holds_slot(&mgr.tasks, active) && holds_slot(&mgr.tasks, active2));
         let queued = Queued {
@@ -497,6 +552,57 @@ mod tests {
         let wait = task.waits.last().unwrap();
         assert_eq!((wait.since, wait.reason), (50, AttentionReason::TaskLimit));
         assert!(wait.until.is_some());
+    }
+
+    #[test]
+    fn a_restart_without_a_limit_ends_the_line() {
+        let dir = crate::epics::Scratch::new();
+        let mgr = restarted(dir.path(), 1);
+        let ids = [0; 2].map(|_| create(&mgr, spec()).unwrap());
+        for id in ids {
+            backdate(&mgr.tasks, id, 50);
+        }
+        assert_eq!(waiting(&mgr.tasks), ids);
+        drop(mgr);
+        // The runner never starts, as while automation is paused.
+        let mgr = restarted(dir.path(), 0);
+        assert!(ids.iter().all(|&id| holds_slot(&mgr.tasks, id)));
+        drop(mgr);
+        // It was saved.
+        let mgr = restarted(dir.path(), 1);
+        assert!(waiting(&mgr.tasks).is_empty());
+        assert_eq!(mgr.tasks.get(ids[0]).unwrap().waits[0].since, 50);
+    }
+
+    #[test]
+    fn a_slot_wait_follows_the_hold_it_was_in() {
+        let mgr = limited(1);
+        let [active, held] = [0; 2].map(|_| create(&mgr, spec()).unwrap());
+        backdate(&mgr.tasks, held, 50);
+        mgr.tasks.update(held, |t| {
+            t.attention = Some(Attention {
+                reason: AttentionReason::Missing,
+                message: None,
+                pane_id: None,
+                since: 60,
+            })
+        });
+        // The hold ends and a slot is freed at once.
+        let done = mgr.tasks.try_update_all(|tasks| {
+            for task in tasks.iter_mut() {
+                task.attention = None;
+                if task.id == active {
+                    task.phase = Phase::Done;
+                }
+            }
+            Ok(())
+        });
+        done.unwrap();
+        assert!(holds_slot(&mgr.tasks, held));
+        let waits = mgr.tasks.get(held).unwrap().waits;
+        let hold = &waits[0];
+        assert_eq!((hold.since, hold.reason), (60, AttentionReason::Missing));
+        assert!(waits[1..].iter().all(|w| Some(w.since) >= hold.until));
     }
 
     #[test]

@@ -1772,14 +1772,11 @@ pub fn review_again(task: &mut Task) {
     let Some(step) = review_step(task, task.stages_started()) else {
         return;
     };
-    if task.pr.is_some() {
-        // A ready task saved before we tracked this likely marked its PR ready.
-        task.marked_ready.get_or_insert(true);
-    }
     task.end_checks();
     task.steps.push(step);
     task.phase = Phase::Running;
     task.enqueue(Some(Recovery::Review));
+    task.await_review();
     task.merge_requested_at = None;
     task.attention = None;
 }
@@ -2698,7 +2695,13 @@ async fn advance_step(
         step.changes_from = changes_from;
         step.changes_base = changes_base;
         match next {
-            Some(next) => t.steps.push(next),
+            Some(next) => {
+                // Still in line, now for a review added meanwhile.
+                if t.recovers() {
+                    t.await_review();
+                }
+                t.steps.push(next);
+            }
             None if merged => t.phase = Phase::Merged,
             None => t.phase = Phase::Ready,
         }
@@ -6162,6 +6165,33 @@ mod tests {
         Runner::default().pass(&state).await;
         let task = get(&state, id).await;
         assert_eq!((task.phase, task.queued), (Phase::Ready, None));
+        assert!(!runner_launched(&task));
+
+        // With a review added meanwhile, it stays in line for that.
+        state.read().await.tasks.update(id, |t| {
+            t.pr = Some(pr("a", None));
+            t.marked_ready = None;
+            fix_checks(t);
+            t.stages.push(ReviewStage {
+                reviewer: Some(agent(AgentCli::Codex)),
+                fixer: Fixer::Reviewer,
+            });
+        });
+        let since = get(&state, id).await.queued.unwrap().since;
+        act(&state, id, TaskAction::MarkDone { summary: None })
+            .await
+            .unwrap();
+        let mut runner = Runner::default();
+        let task = get(&state, id).await;
+        runner.queued(&state, &task).await.unwrap();
+        let task = get(&state, id).await;
+        assert_eq!(task.steps.last().unwrap().kind, StepKind::Review);
+        let queued = super::super::queue::Queued {
+            since,
+            recovery: Some(Recovery::Review),
+        };
+        assert_eq!(task.queued, Some(queued));
+        assert_eq!(task.marked_ready, Some(true));
         assert!(!runner_launched(&task));
     }
 
