@@ -432,9 +432,10 @@ try {
   };
   const shows = (id: string) => box(id).evaluate((el) => getComputedStyle(el).display !== 'none');
   const dividers = () => page.locator('[style*="col-resize"]').count();
+  // The pane-switch animation hides the steady line until it hands back to it.
   const line = (id: string) =>
     box(id)
-      .locator('[data-pane-line]')
+      .locator('[data-pane-line]:visible')
       .evaluate((el) => getComputedStyle(el).backgroundColor);
   await settled();
   const zoomPane = await newWindow();
