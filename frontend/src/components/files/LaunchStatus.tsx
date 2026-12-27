@@ -1,6 +1,7 @@
 import { ViewerPanel } from '@/ui/Viewer';
 import { IconButton } from '@/ui/Button';
 import { X } from 'lucide-react';
+import { StateDot } from '@/ui/StateDot';
 import { Text } from '@/ui/Text';
 
 /** A request to open `path` with the server's default app. */
@@ -51,6 +52,10 @@ export function LaunchStatus({ launches, onDismiss }: { launches: Launch[]; onDi
           <div className="min-w-0 flex-1 wrap-anywhere">
             {launches.map((launch) => (
               <Text as="div" key={launch.path} color={launch.state === 'failed' ? 'error' : 'primary'}>
+                <StateDot
+                  className="me-1.5 align-middle"
+                  shape={launch.state === 'failed' ? 'error' : launch.state === 'pending' ? 'pending' : 'info'}
+                />
                 <LaunchText launch={launch} />
               </Text>
             ))}

@@ -154,7 +154,7 @@ try {
   const needsYouItem = (await page.locator('a[data-nav-page="needs-you"]').boundingBox())!;
   assert(badge.y >= needsYouItem.y - 0.5, `the badge pokes ${needsYouItem.y - badge.y}px above the item`);
 
-  // Only the task list's Needs you header pulses.
+  // The task list stays still even with a request.
   const navigate = (to: string) =>
     page.evaluate(async (to) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
@@ -174,7 +174,8 @@ try {
           .filter((group) => group.querySelector('[data-state-shape]')!.getAnimations().length)
           .map((group) => (group as HTMLElement).dataset.taskGroup),
       );
-  assert.deepEqual(await pulsingGroups(), ['attention']);
+  await page.locator('[data-task-group="attention"] [data-state-shape="attention"]').first().waitFor();
+  assert.deepEqual(await pulsingGroups(), []);
   await setAnimations(false);
   assert.deepEqual(await pulsingGroups(), [], 'no group pulses without animations');
   await setAnimations(true);

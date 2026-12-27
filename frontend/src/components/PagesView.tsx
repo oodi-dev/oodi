@@ -1220,7 +1220,7 @@ function MemberPages({ route, send, request }: Props) {
         <div key={group} className="flex flex-col gap-1" data-agent-group={group}>
           <div className="flex items-center gap-2 px-2">
             <span className="flex" data-agent-state={group}>
-              <StateDot shape={AGENT_SHAPE[group]} pulse={group === 'blocked'} />
+              <StateDot shape={AGENT_SHAPE[group]} />
             </span>
             <Text variant="label" id={`agents-${group}`}>
               {AGENT_GROUP_LABELS[group]}

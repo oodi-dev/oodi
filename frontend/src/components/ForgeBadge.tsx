@@ -1,14 +1,5 @@
 import type { ReactNode, SVGProps } from 'react';
-import {
-  Check,
-  CircleDashed,
-  GitBranch,
-  GitMerge,
-  GitPullRequest,
-  GitPullRequestClosed,
-  GitPullRequestDraft,
-  X,
-} from 'lucide-react';
+import { GitBranch, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from 'lucide-react';
 import type { Checks, Forge, ForgeStatus, PrState, Review } from '../generated/protocol';
 import { changeRef, FORGES } from '../lib/forges';
 import { Token, type TokenProps } from '../ui/Token';
@@ -105,21 +96,6 @@ export function forgeLabel(status: ForgeStatus): string | null {
   return parts.join(' · ');
 }
 
-function ChecksMark({ checks }: { checks: Checks }) {
-  const [Icon, count]: [IconType, number] =
-    checks.state === 'failure'
-      ? [X, checks.failed]
-      : checks.state === 'pending'
-        ? [CircleDashed, checks.pending]
-        : [Check, 0];
-  return (
-    <span className="flex shrink-0 items-center gap-0.5">
-      <Icon aria-hidden />
-      {count > 0 && count}
-    </span>
-  );
-}
-
 function Details({ status: { pr, checks, forge, branch } }: { status: ForgeStatus }) {
   const lines: ReactNode[] = pr
     ? [
@@ -146,6 +122,8 @@ export function ForgeBadge({ status }: { status: ForgeStatus }) {
   const Icon = status.pr ? PR_ICONS[status.pr.state] : GitBranch;
   const label = forgeLabel(status);
   const Glyph = GLYPHS[status.forge];
+  const { checks } = status;
+  const count = checks?.state === 'failure' ? checks.failed : checks?.state === 'pending' ? checks.pending : 0;
   return (
     <Tooltip content={<Details status={status} />}>
       <Token
@@ -157,13 +135,11 @@ export function ForgeBadge({ status }: { status: ForgeStatus }) {
           </span>
         }
         hideLabel={!label}
-        aria-description={[
-          status.pr && PR_STATES[status.pr.state],
-          status.checks && checksSummary(status.checks, status.forge),
-        ]
+        aria-description={[status.pr && PR_STATES[status.pr.state], checks && checksSummary(checks, status.forge)]
           .filter(Boolean)
           .join(', ')}
-        meta={status.checks && <ChecksMark checks={status.checks} />}
+        shape={checks?.state === 'failure' ? 'error' : checks?.state}
+        meta={count > 0 && count}
         // The desktop app opens it in the default browser.
         href={status.url}
         className="pointer-events-auto"

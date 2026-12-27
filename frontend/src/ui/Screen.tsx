@@ -95,7 +95,7 @@ export function Place({ id, context, title, headingLabel, state, children, headi
   const above = !keyboard && !!(id || context);
   const shown = state && (
     <span className="flex shrink-0 items-center gap-1.5" data-place-state={state.shape}>
-      <StateDot shape={state.shape} pulse={state.shape === 'attention'} />
+      <StateDot shape={state.shape} />
       <Text variant="supporting" weight="medium" color="primary">
         {state.label}
       </Text>

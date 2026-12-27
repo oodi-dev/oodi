@@ -1,6 +1,7 @@
 //! Commits people's and agents' edits to epics' folders once a folder has
 //! been quiet for a while, and recounts its docs.
 
+use std::collections::HashMap;
 use std::path::{Component, Path};
 use std::time::{Duration, Instant};
 
@@ -12,6 +13,25 @@ use crate::AppState;
 
 /// How long a folder must be quiet before its edits are committed.
 pub const QUIET: Duration = Duration::from_secs(10);
+
+#[derive(Default)]
+struct PendingEdits {
+    last: HashMap<EpicId, Instant>,
+}
+
+impl PendingEdits {
+    fn record(&mut self, id: EpicId, at: Instant) {
+        self.last.insert(id, at);
+    }
+
+    fn take_quiet(&mut self, now: Instant) -> Vec<EpicId> {
+        let quiet_for = crate::test_timers::delay(QUIET, 2000);
+        self.last
+            .extract_if(|_, at| now.duration_since(*at) >= quiet_for)
+            .map(|(id, _)| id)
+            .collect()
+    }
+}
 
 pub fn spawn(state: AppState) {
     tokio::spawn(async move {
@@ -53,28 +73,16 @@ pub fn spawn(state: AppState) {
             commit_folder(&epics, epic.id, true).await;
             refresh(&epics, epic.id).await;
         }
-        let quiet_for = crate::test_timers::delay(QUIET, 2000);
+        let mut edits = PendingEdits::default();
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         loop {
             tokio::select! {
                 id = rx.recv() => {
                     let Some(id) = id else { return };
-                    epics.edits.lock().unwrap().insert(id, Instant::now());
+                    edits.record(id, Instant::now());
                 }
                 _ = tick.tick() => {
-                    let quiet: Vec<EpicId> = {
-                        let mut edits = epics.edits.lock().unwrap();
-                        let quiet = edits
-                            .iter()
-                            .filter(|(_, at)| at.elapsed() >= quiet_for)
-                            .map(|(id, _)| *id)
-                            .collect::<Vec<_>>();
-                        for id in &quiet {
-                            edits.remove(id);
-                        }
-                        quiet
-                    };
-                    for id in quiet {
+                    for id in edits.take_quiet(Instant::now()) {
                         commit_edits(&epics, id).await;
                     }
                 }
@@ -163,6 +171,23 @@ fn message(changed: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_folder_waits_for_quiet_after_its_last_edit() {
+        let mut edits = PendingEdits::default();
+        let start = Instant::now();
+        let later = start + Duration::from_secs(1);
+        edits.record(1, start);
+        edits.record(2, start);
+        edits.record(1, later);
+
+        assert_eq!(edits.take_quiet(start + QUIET), [2]);
+        assert!(edits
+            .take_quiet(later + QUIET - Duration::from_nanos(1))
+            .is_empty());
+        assert_eq!(edits.take_quiet(later + QUIET), [1]);
+        assert!(edits.take_quiet(later + QUIET).is_empty());
+    }
 
     #[test]
     fn edits_name_their_epic() {

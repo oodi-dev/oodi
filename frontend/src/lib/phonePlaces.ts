@@ -187,6 +187,13 @@ export function epicPlace(id: number, state: LadderState): PlaceText {
   };
 }
 
+/** A task or planner agent whose role is already visible. */
+export function agentState(state: PaneState['agent_status']['state']) {
+  const group = agentGroup(state);
+  const label = group === 'blocked' ? 'Waiting for an answer' : AGENT_GROUP_LABELS[group === 'done' ? 'idle' : group];
+  return { shape: AGENT_SHAPE[group], label };
+}
+
 /** A pane's agent, in words, or that there is none. */
 export function paneState(pane: PaneState | undefined, agentPanes: Set<string>): { shape: DotShape; label: string } {
   if (!pane || !agentPanes.has(pane.id)) return { shape: 'done', label: 'Shell' };

@@ -1,10 +1,10 @@
 import { cva, type VariantProps } from 'class-variance-authority';
 import type { ComponentProps } from 'react';
 import { cn } from './cn';
-import { Spinner } from './Spinner';
+import { Spinner, spinnerFrame } from './Spinner';
 import { Text } from './Text';
 
-const loadingText = cva('inline-flex items-center', {
+const loadingText = cva('inline-flex items-center align-top', {
   variants: {
     size: {
       sm: 'gap-1.5',
@@ -18,8 +18,10 @@ const loadingText = cva('inline-flex items-center', {
 export interface LoadingTextProps
   extends Omit<ComponentProps<'span'>, 'children' | 'role'>, VariantProps<typeof loadingText> {
   children: string;
-  /** False shows only the text, such as an error in the state's place. */
+  /** False shows just the text, such as a connection error. */
   loading?: boolean;
+  /** Keep an inline label in place while another control shows the spinner. */
+  reserveSpinner?: boolean;
   /** Only the spinner, with the text for screen readers. */
   compact?: boolean;
   /** Keep the spinner visible in a narrow toolbar. */
@@ -33,19 +35,25 @@ export function LoadingText({
   children,
   size = 'sm',
   loading = true,
+  reserveSpinner = false,
   compact = false,
   truncate = false,
   announce = true,
   className,
   ...props
 }: LoadingTextProps) {
+  const indicator = compact ? 'sm' : (size ?? 'sm');
   return (
     <span
       {...props}
       role={announce ? 'status' : undefined}
       className={cn(loadingText({ size }), truncate && 'min-w-0', className)}
     >
-      {loading && <Spinner size={size === 'lg' ? 'lg' : 'sm'} />}
+      {loading ? (
+        <Spinner size={indicator} />
+      ) : reserveSpinner && indicator !== 'lg' ? (
+        <span aria-hidden className={spinnerFrame({ size: indicator })} />
+      ) : null}
       {compact ? (
         <span className="sr-only">{children}</span>
       ) : (

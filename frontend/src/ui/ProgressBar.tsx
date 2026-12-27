@@ -1,9 +1,12 @@
 // Adapted from shadcn/ui's progress. See third-party/shadcn-ui/NOTICE.
 import { Progress as Base } from '@base-ui/react/progress';
 import { cva, type VariantProps } from 'class-variance-authority';
+import { roundedPercent } from '../lib/progress';
 import { cn } from './cn';
+import { progressDots } from './dots';
+import { dotPaths, ProgressPlot } from './dotPaths';
 
-const indicator = cva('h-full bg-current forced-colors:forced-color-adjust-none', {
+const indicator = cva('', {
   variants: {
     variant: { accent: 'text-accent', success: 'text-success', warning: 'text-warning', error: 'text-error' },
   },
@@ -17,20 +20,41 @@ export interface ProgressBarProps extends VariantProps<typeof indicator> {
   /** Percent complete. */
   value: number;
   formatValue?: (value: number) => string;
+  /** Use when the spoken reading needs more detail than the label. */
+  'aria-valuetext'?: string;
   className?: string;
 }
 
-export function ProgressBar({ label, hideLabel, value, formatValue, variant, className }: ProgressBarProps) {
+export function ProgressBar({
+  label,
+  hideLabel,
+  value,
+  formatValue,
+  variant,
+  className,
+  'aria-valuetext': valueText,
+}: ProgressBarProps) {
   const percent = Math.max(0, Math.min(100, value));
-  const text = formatValue?.(percent) ?? `${Math.round(percent)}%`;
+  const text = formatValue?.(percent) ?? roundedPercent(percent, 2);
   return (
-    <Base.Root value={percent} aria-valuetext={text} className={cn('flex min-w-0 flex-col gap-1', className)}>
-      <div className={cn('flex items-baseline justify-between gap-2 type-label text-primary', hideLabel && 'sr-only')}>
+    <Base.Root
+      value={percent}
+      aria-valuetext={valueText ?? text}
+      className={cn('flex min-w-0 flex-col gap-1', className)}
+    >
+      <div
+        className={cn(
+          'flex flex-wrap items-baseline justify-between gap-x-2 type-label text-primary',
+          hideLabel && 'sr-only',
+        )}
+      >
         <Base.Label className="wrap-anywhere">{label}</Base.Label>
-        <span className="shrink-0 tabular-nums">{text}</span>
+        <span aria-hidden className="wrap-anywhere tabular-nums">
+          {text}
+        </span>
       </div>
-      <Base.Track className="h-1.5 overflow-hidden rounded-full bg-muted outline -outline-offset-1 outline-border-strong">
-        <Base.Indicator className={indicator({ variant })} />
+      <Base.Track className={indicator({ variant })}>
+        <ProgressPlot rows={2}>{(cols) => dotPaths(progressDots(percent / 100, cols))}</ProgressPlot>
       </Base.Track>
     </Base.Root>
   );

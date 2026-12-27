@@ -197,15 +197,15 @@ use the same shapes.
 
 | Shape       | State                                                              |
 | ----------- | ------------------------------------------------------------------ |
-| Amber dot   | Needs you, such as to answer a question, or a blocked agent        |
+| Dashed ring | Draft or waiting on something else, such as a dependency          |
 | Filled      | Working                                                            |
 | Half filled | Ready to merge or accept                                           |
-| Ring        | Done: merged, finished, an idle or closed epic, a finished agent   |
-| Dashed ring | Draft, or waiting on something else, such as a task it runs after  |
+| Ring        | Done, including a merged task, an idle or closed epic, or a finished agent |
+| Amber !     | Needs your input, such as a blocked agent or an unanswered question |
+| Red ×       | Failed, such as a check that didn't pass                           |
 
-Shapes are gray, so amber stands out for what needs you, and errors are red.
-Only what needs you pulses; the rest holds still, also when a task is ready to
-merge.
+These marks stay still. In **Needs you**, look for the exclamation mark
+beside questions and the cross beside errors.
 
 Each page but Usage has a count of what it holds that's still open:
 

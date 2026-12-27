@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import { cn } from './cn';
+import { CHECK, CROSS, mark } from './dotPaths';
+import { dotStroke, PITCH } from './dots';
 
 /**
  * How a task, epic, or agent state shows: gray shapes, amber only for what
@@ -7,17 +9,33 @@ import { cn } from './cn';
  */
 export type StateShape = 'attention' | 'working' | 'ready' | 'done' | 'pending' | 'error';
 
-/** Also what a notification or check says, which has no shape of its own. */
-export type DotShape = StateShape | 'info' | 'success';
+export type MessageShape = 'info' | 'success' | 'attention' | 'error';
+export type DotShape = StateShape | MessageShape;
+
+const MESSAGES = {
+  info: <circle cx="7.5" cy="7.5" r="4" fill="currentColor" stroke="none" />,
+  success: CHECK,
+  // A dotted stem resembles a menu.
+  attention: (
+    <>
+      <path d="M7.5 1.5v6" />
+      {mark([2, 4])}
+    </>
+  ),
+  error: CROSS,
+};
 
 const DISC = <circle cx="4" cy="4" r="4" fill="currentColor" />;
 const RING = <circle cx="4" cy="4" r="3.25" fill="none" stroke="currentColor" strokeWidth="1.5" />;
 
 const DOTS: Record<DotShape, [color: string, shape: ReactNode]> = {
-  attention: ['text-warning', DISC],
-  error: ['text-error', DISC],
+  attention: ['text-warning', <path d="M3 0h2v5H3zM3 6h2v2H3z" fill="currentColor" />],
+  error: ['text-error', <path d="M1 1L7 7M7 1L1 7" stroke="currentColor" strokeWidth="2" />],
   info: ['text-accent', DISC],
-  success: ['text-success', DISC],
+  success: [
+    'text-success',
+    <path d="M0.75 4l2.25 2.25 4.25-4.5" fill="none" stroke="currentColor" strokeWidth="1.75" />,
+  ],
   working: ['text-secondary', DISC],
   // Its left half filled.
   ready: [
@@ -44,28 +62,33 @@ const DOTS: Record<DotShape, [color: string, shape: ReactNode]> = {
   ],
 };
 
-interface StateDotProps {
-  shape: DotShape;
+/** Use md for a message title, sm alongside a compact label. */
+type StateDotProps = ({ shape: DotShape; size?: 'sm' } | { shape: MessageShape; size: 'md' }) & {
   /** The state. Without it, the text beside the dot has to say it. */
   label?: string;
-  /** Only for what needs the user now. */
-  pulse?: boolean;
   className?: string;
-}
+};
 
 /** The dot of a state, or of a notification's level. It keeps its shape in any color, also in forced ones. */
-export function StateDot({ shape, label, pulse = false, className }: StateDotProps) {
+export function StateDot({ shape, size, label, className }: StateDotProps) {
   const [color, children] = DOTS[shape];
+  const message = size === 'md';
   return (
     <svg
-      viewBox="0 0 8 8"
+      viewBox={message ? `0 0 ${5 * PITCH} ${5 * PITCH}` : '0 0 8 8'}
+      {...(message && dotStroke)}
       role={label ? 'img' : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
       data-state-shape={shape}
-      className={cn('inline-block size-2 shrink-0', color, pulse && 'animate-attention', className)}
+      className={cn(
+        'inline-block shrink-0 forced-colors:text-inherit',
+        message ? 'size-3.5' : 'size-2',
+        color,
+        className,
+      )}
     >
-      {children}
+      {message ? MESSAGES[shape] : children}
     </svg>
   );
 }

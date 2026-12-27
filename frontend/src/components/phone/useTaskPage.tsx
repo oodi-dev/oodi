@@ -5,6 +5,7 @@ import { useKept } from '../../hooks/useKept';
 import { useLadderState } from '../../hooks/useLadderState';
 import { useLevel } from '../../hooks/useLevel';
 import { nextNeed } from '../../lib/phoneNext';
+import { phoneDelivered } from '../../lib/phoneOverview';
 import { taskGroup, taskWorkspace } from '../../lib/tasks';
 import { epicPath, taskPath } from '../../lib/views';
 import type { ControlRequest } from '../../protocol/messages';
@@ -31,7 +32,8 @@ import {
 import { useTaskActs } from '../tasks/useTaskActs';
 import { NextButton } from './NextButton';
 import { usePhoneBar } from './PhoneBar';
-import { taskBar } from './taskPage';
+import type { PageOutcome } from './PhonePage';
+import { retryPending, taskBar } from './taskPage';
 import { useLeave, usePageActions, useShown, type PageAction } from './usePageActions';
 import { usePrompt } from './usePrompt';
 
@@ -59,6 +61,14 @@ type Name =
   | 'delete';
 
 const BAR_LABELS = { merge: 'Merge', accept: 'Accept', start: 'Start', message: 'Message agent' };
+const success = (title: string): PageOutcome => ({ status: 'success', title });
+const info = (title: string): PageOutcome => ({ status: 'info', title });
+type Receipt = PageOutcome & { pending?: (task: Task) => boolean };
+const ACCEPTED = success('Accepted.');
+const MERGE_REQUESTED: Receipt = {
+  ...info('Asked to merge.'),
+  pending: (task) => task.merge_requested_at != null && !phoneDelivered(task),
+};
 
 /** A task's state and actions, for its page and what that opens. */
 export function useTaskPage(task: Task, request: ControlRequest) {
@@ -66,13 +76,13 @@ export function useTaskPage(task: Task, request: ControlRequest) {
   const { tasks, workspaces, epics } = state;
   const workspace = taskWorkspace(task, workspaces);
   // What this visit settled, so the bar goes on with what needs the user next.
-  const [settled, settle] = useKept<string | null>('settled', null);
+  const [settled, settle] = useKept<Receipt | 'expired' | null>('settled', null);
   const acts = useTaskActs({
     current: task,
     tasks,
     request,
     shown: useShown(),
-    onDone: ({ type }) => type === 'accept' && settle('Accepted.'),
+    onDone: ({ type }) => type === 'accept' && settle(ACCEPTED),
   });
   // The one that is being answered stays first, whoever asks meanwhile.
   const [answering, setAnswering] = useState<string | null>(null);
@@ -89,7 +99,8 @@ export function useTaskPage(task: Task, request: ControlRequest) {
   // The one that stopped can be another than the one that asks.
   const stuck = findPaneState(state, attention?.pane_id ?? null);
   const stuckChat = useChat(stuck?.chat ? stuck.id : null);
-  const prompt = usePrompt(() => settle('Answered.'));
+  const onAnswered = () => settle(success('Answered.'));
+  const prompt = usePrompt(onAnswered);
   const problem = attention
     ? showsAttention(attention, pending[0])
     : !pending.length && taskGroup(task) === 'attention';
@@ -109,28 +120,28 @@ export function useTaskPage(task: Task, request: ControlRequest) {
     if (form === 'review' && !reviewing) setForm(null);
   }, [form, reviewing]);
 
-  const act = async (action: TaskAction, done?: string | (() => void)) => {
+  const act = async (action: TaskAction, done?: Receipt | (() => void)) => {
     if (!(await acts.act(task.id, action))) return;
-    if (typeof done === 'string') settle(done);
-    else done?.();
+    if (typeof done === 'function') done();
+    else if (done) settle(done);
   };
   const plain = (
     type: 'nudge' | 'fix_checks' | 'resolve_conflicts' | 'restart_step' | 'retry' | 'dismiss' | 'back_to_draft',
-    done?: string,
+    done?: Receipt,
   ): Pick<PageAction, 'run' | 'busy'> => ({ run: () => void act({ type }, done), busy: acts.isBusy(task.id, type) });
   const page = usePageActions<Name>({
     merge: {
       label: 'Merge',
       applies: can.merge,
       confirm: () => confirmMergeNow(task),
-      run: () => void act({ type: 'merge' }, 'Asked to merge.'),
+      run: () => void act({ type: 'merge' }, MERGE_REQUESTED),
       busy: acts.isBusy(task.id, 'merge'),
     },
     accept: {
       label: 'Accept',
       applies: can.accept,
       confirm: () => (pending.length ? confirmAccept(task, pending) : confirmAcceptReport(task, tasks)),
-      run: () => void act({ type: 'accept', force: false }, 'Accepted.'),
+      run: () => void act({ type: 'accept', force: false }, ACCEPTED),
       busy: acts.isBusy(task.id, 'accept'),
     },
     start: {
@@ -140,32 +151,41 @@ export function useTaskPage(task: Task, request: ControlRequest) {
       run: () => void act({ type: 'start' }),
       busy: acts.isBusy(task.id, 'start'),
     },
-    nudge: { label: 'Remind to report', applies: step.remind, ...plain('nudge', 'Reminded.') },
-    fix_checks: { label: 'Fix checks', applies: step.fixChecks, ...plain('fix_checks', 'An agent fixes the checks.') },
+    nudge: { label: 'Remind to report', applies: step.remind, ...plain('nudge', success('Reminded.')) },
+    fix_checks: {
+      label: 'Fix checks',
+      applies: step.fixChecks,
+      ...plain('fix_checks', info('An agent fixes the checks.')),
+    },
     resolve_conflicts: {
       label: 'Resolve conflicts',
       applies: step.resolveConflicts,
-      ...plain('resolve_conflicts', 'An agent resolves the conflicts.'),
+      ...plain('resolve_conflicts', info('An agent resolves the conflicts.')),
     },
     restart_step: {
       label: 'Restart step',
       applies: step.restart,
       confirm: () => confirmRestart(task, step.current!),
-      ...plain('restart_step', 'Restarted.'),
+      ...plain('restart_step', info('Restarted.')),
     },
-    retry: { label: 'Retry', applies: can.retry, confirm: () => confirmRetry(task), ...plain('retry', 'Retrying.') },
+    retry: {
+      label: 'Retry',
+      applies: can.retry,
+      confirm: () => confirmRetry(task),
+      ...plain('retry', { ...info('Retrying.'), pending: retryPending(task) }),
+    },
     mark_done: {
       label: 'Mark step done',
       applies: step.markDone,
       confirm: () => confirmMarkDone(task, step.current!),
-      run: () => void act({ type: 'mark_done', summary: null }, 'Marked done.'),
+      run: () => void act({ type: 'mark_done', summary: null }, success('Marked done.')),
       busy: acts.isBusy(task.id, 'mark_done'),
     },
     dismiss: {
       label: 'Dismiss the notice',
       applies: can.dismiss,
       description: 'Hides it until the agent works again.',
-      ...plain('dismiss', 'Dismissed.'),
+      ...plain('dismiss', success('Dismissed.')),
     },
     auto: {
       label: 'Merge once checks pass',
@@ -232,7 +252,8 @@ export function useTaskPage(task: Task, request: ControlRequest) {
 
   const asks = pending.length > 0 || problem;
   const own = taskBar(task, can, { asks, agent: !!agent });
-  const next = settled !== null && !asks ? nextNeed(state, taskPath(task.id)) : null;
+  const settledHere = settled !== null && !asks;
+  const next = settledHere ? nextNeed(state, taskPath(task.id)) : null;
   // Going on comes before starting or talking, but not before another decision here.
   const decides = own === 'merge' || own === 'accept';
   const goesOn = next && !decides;
@@ -286,8 +307,16 @@ export function useTaskPage(task: Task, request: ControlRequest) {
       />
     </>
   );
-  /** Said once it is settled and nothing here asks any more. */
-  const outcome = settled !== null && !asks ? `${settled}${next || decides ? '' : ' Nothing else needs you.'}` : null;
+  // Hide stale feedback immediately, then remember its expiry through Back and later attempts.
+  const receipt = settled === 'expired' ? null : settled;
+  const expired = receipt?.pending && !receipt.pending(task);
+  useEffect(() => {
+    if (expired) settle('expired');
+  }, [expired, settle]);
+  const outcome =
+    settledHere && receipt && !expired
+      ? { status: receipt.status, title: `${receipt.title}${next || decides ? '' : ' Nothing else needs you.'}` }
+      : null;
   return {
     state,
     workspace,
@@ -305,8 +334,9 @@ export function useTaskPage(task: Task, request: ControlRequest) {
     bar,
     own: goesOn ? null : own,
     dialogs,
+    settledHere,
     outcome,
-    settle,
+    onAnswered,
     act,
   };
 }

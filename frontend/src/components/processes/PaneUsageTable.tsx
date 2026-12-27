@@ -1,6 +1,7 @@
 import { FoldButton, ViewerPanel } from '@/ui/Viewer';
 import { useLayoutEffect, useRef } from 'react';
 import { ScrollArea } from '@/ui/ScrollArea';
+import { StateDot } from '@/ui/StateDot';
 import { Table, TableBody, TableCell, TableHeader, TableHead, TableRow } from '@/ui/Table';
 import { Text } from '@/ui/Text';
 import { Tooltip } from '@/ui/Tooltip';
@@ -73,6 +74,7 @@ export function PaneUsageTable({ rows }: { rows: UsageRow[] }) {
       {portsError && (
         <ViewerPanel className="flex flex-none px-2 py-1" edge="bottom">
           <Text variant="supporting" color="error" role="alert">
+            <StateDot shape="error" className="me-1.5 align-middle" />
             {portsError}
           </Text>
         </ViewerPanel>

@@ -1,6 +1,19 @@
 import type { AttentionReason, Report, TaskView as Task } from '../../generated/protocol';
 import type { StepAbilities, TaskAbilities } from '../tasks/taskActions';
-import { reportStep, taskGroup, taskIsActive, unfinished } from '../../lib/tasks';
+import { phoneDelivered } from '../../lib/phoneOverview';
+import { reportStep, taskGroup, taskIsActive, taskState, taskStatus, unfinished } from '../../lib/tasks';
+
+/** Capture the work being retried before the runner can advance past it. */
+export function retryPending(task: Task) {
+  const phase = task.phase;
+  const step = task.steps.length;
+  return (current: Task) => {
+    if (current.phase !== phase || current.steps.length !== step || current.attention) return false;
+    if (phase === 'running') return current.steps[step - 1]?.launched === false;
+    if (phase === 'ready' && phoneDelivered(current)) return false;
+    return taskIsActive(current);
+  };
+}
 
 /** An action on what a task waits for. `pull_request` opens it. */
 export type Fix =
@@ -59,6 +72,12 @@ export function stepReport(task: Task, index?: number): { index: number; report:
     (delivers ? task.steps.indexOf(delivers) : task.steps.reduce((last, step, i) => (step.report ? i : last), -1));
   const report = task.steps[at]?.report;
   return report ? { index: at, report } : null;
+}
+
+/** A live request takes precedence over the task's own status in both phone lists. */
+export function taskRowState(task: Task, asks: boolean) {
+  if (asks) return { shape: 'attention', label: 'Waiting for an answer' } as const;
+  return { shape: taskState(task).shape, label: taskStatus(task) };
 }
 
 /** Since when it is in its state, in Unix seconds. */

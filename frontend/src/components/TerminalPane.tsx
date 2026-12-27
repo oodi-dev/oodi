@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PaneTerminal, PaneTerminalOptions } from '../lib/paneTerminal';
-import { TerminalViewport } from './TerminalViewport';
+import { TerminalCover, TerminalViewport } from './TerminalViewport';
 import { usePaneTerminal } from '../hooks/usePaneTerminal';
 import { chatOver, editorShown, recentWindowsCover, useStore } from '../state/store';
 import { AgentStatus, LayoutRect, ClientConfig } from '../state/types';
@@ -17,11 +17,9 @@ import { useLatexScan, type PaneLatexMatch } from '../lib/latexScan';
 import { LatexOverlay } from './LatexOverlay';
 import { PaneWidget } from './PaneWidget';
 import { PaneSearch } from './PaneSearch';
-import { CONNECTION_STATE_LABEL } from '../lib/connectionState';
 import { Button } from '../ui/Button';
 import { cn } from '../ui/cn';
 import { isKeyboardOpen } from '../ui/keyboard';
-import { LoadingText } from '../ui/LoadingText';
 import { sessionMenuOpen } from '../lib/location';
 import { PHONE_QUERY } from '../lib/touch';
 import { useMediaQuery } from '../ui/useMediaQuery';
@@ -185,8 +183,7 @@ export function TerminalPane({
     autoClaim: onePane && rendering && attended,
   });
 
-  const { term, termRef, fitRef, claimRef, clipped, dims, connection, connectionError, initialReplayRendered } =
-    terminalView;
+  const { term, termRef, fitRef, claimRef, clipped, dims, initialReplayRendered } = terminalView;
   usePaneMotion(outerRef, rect, terminalView.viewportRef);
 
   // LaTeX detection (lib/latexDetect.ts).
@@ -366,15 +363,6 @@ export function TerminalPane({
         .find((pane) => pane.id === paneId)?.unread ?? null,
   );
 
-  // A quick connect (a new pane, a reconnect) shows no label, which would
-  // only flash by.
-  const [slowConnection, setSlowConnection] = useState(false);
-  useEffect(() => {
-    setSlowConnection(false);
-    if (connection === 'connected') return;
-    const timer = window.setTimeout(() => setSlowConnection(true), 1000);
-    return () => window.clearTimeout(timer);
-  }, [connection]);
   const borderPlaying = borderTraceNonce > 0 && animations && paneSwitchBorderStyle !== null;
 
   const titleProps = {
@@ -416,11 +404,7 @@ export function TerminalPane({
         background: isZoomed && !allowTransparency ? (config?.theme ?? STARTUP_THEME).background : undefined,
       }}
     >
-      {connection !== 'connected' && (slowConnection || connectionError) && (
-        <LoadingText loading={!connectionError} className="absolute inset-0 z-30 justify-center">
-          {connectionError ?? CONNECTION_STATE_LABEL[connection]}
-        </LoadingText>
-      )}
+      <TerminalCover terminal={terminalView} className="z-30" />
       {showTitle && (
         <PaneTitleBar
           {...titleProps}

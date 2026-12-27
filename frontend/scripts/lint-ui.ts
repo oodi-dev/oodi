@@ -173,16 +173,6 @@ export const EXCEPTIONS: { file: string; text: string; why: string }[] = [
   ),
   ...allow(
     'index.css',
-    'The highlight travels the width of the working label.',
-    '--btm-shimmer: color-mix(in oklab, currentColor, light-dark(black, white) 70%)',
-    'background-image: linear-gradient(90deg, currentColor 40%, var(--btm-shimmer) 50%, currentColor 60%)',
-    'background-size: 300% 100%',
-    'animation: btm-agent-shimmer 2s ease-in-out infinite',
-    'background-position: 100% 0',
-    'animation: btm-agent-shimmer 2.4s ease-in-out infinite',
-  ),
-  ...allow(
-    'index.css',
     'The timeline distinguishes overlapping bars by pattern and tint.',
     'background: color-mix(in oklab, var(--btm-seg) 18%, transparent)',
     'background: color-mix(in oklab, var(--btm-seg) 35%, transparent)',

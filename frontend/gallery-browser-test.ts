@@ -1,8 +1,9 @@
 /** Run with `just test-browser-files gallery-browser-test.ts` or Vite alone. */
+import { readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { webkit, type Browser, type Locator } from 'playwright';
 import { checkContrast, hasFocus, launchBrowser, poll, step, tabKey, takesConversion } from './browser-test-utils';
-import { contrastRatio } from './src/ui/color';
+import { contrastRatio, toHex } from './src/ui/color';
 import { CONFIG_DEFAULTS } from './src/state/configDefaults';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -52,6 +53,28 @@ async function sliderContrast(root: Locator, context: string) {
   for (const [thumb, track] of pairs) assert(contrastRatio(thumb, track) >= 3, `${context}: ${thumb} on ${track}`);
 }
 
+// Include the focus outline and track. Sample relative to the center of the switch or slider thumb.
+async function controlPixels(control: Locator) {
+  assert.equal(await control.evaluate((el) => getComputedStyle(el).forcedColorAdjust), 'auto', 'system focus colors');
+  await control.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  const box = (await control.boundingBox())!;
+  const x = Math.round(box.x + box.width / 2);
+  const y = Math.round(box.y + box.height / 2);
+  const clip = { x: x - 24, y: y - 16, width: 48, height: 32 };
+  const png = await control.page().screenshot({ clip, scale: 'css' });
+  const pixels = await control.evaluate(async (_, data) => {
+    const blob = await (await fetch(`data:image/png;base64,${data}`)).blob();
+    const bitmap = await createImageBitmap(blob);
+    const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+    ctx.drawImage(bitmap, 0, 0);
+    return Array.from(ctx.getImageData(0, 0, bitmap.width, bitmap.height).data);
+  }, png.toString('base64'));
+  return (dx: number, dy = 0) => {
+    const i = 4 * ((clip.height / 2 + dy) * clip.width + clip.width / 2 + dx);
+    return toHex(pixels[i], pixels[i + 1], pixels[i + 2]);
+  };
+}
+
 /** What a tooltip adds for screen readers. */
 const describes = (locator: Locator) => locator.getAttribute('aria-description');
 /** What `aria-describedby` refers to. */
@@ -63,13 +86,31 @@ const messageOf = (locator: Locator) =>
 const isWithin = (locator: Locator) => locator.evaluate((el) => el.contains(document.activeElement));
 const focused = (locator: Locator) => poll(() => hasFocus(locator), { message: `focus on ${locator}` });
 
+async function checkChoiceFocus(button: Locator, context: string) {
+  await focused(button);
+  // Sample the inset outline and adjacent fill halfway down the left padding, clear of the label.
+  const image = await button.screenshot({ scale: 'css' });
+  const { edge, fill } = await button.evaluate(async (_, png) => {
+    const blob = await (await fetch(`data:image/png;base64,${png}`)).blob();
+    const bitmap = await createImageBitmap(blob);
+    const ctx = new OffscreenCanvas(7, 1).getContext('2d')!;
+    ctx.drawImage(bitmap, 0, -Math.floor(bitmap.height / 2));
+    const data = ctx.getImageData(0, 0, 7, 1).data;
+    const pixel = (x: number) => [data[4 * x], data[4 * x + 1], data[4 * x + 2]] as const;
+    return { edge: [pixel(1), pixel(2), pixel(3)], fill: pixel(6) };
+  }, image.toString('base64'));
+  const colors = edge.map((rgb) => toHex(...rgb));
+  const interior = toHex(...fill);
+  assert(colors.some((ink) => contrastRatio(ink, interior) >= 3), `${context}: ${button} focus ${colors} on ${interior}`);
+}
+
 async function tooltipPresses(browser: Browser) {
   const page = await browser.newPage({ hasTouch: true });
   page.setDefaultTimeout(10_000);
   await page.clock.install();
   await page.goto(`${url}/gallery.html?entry=Tooltip`);
   const preview = page.getByTitle('Preview').contentFrame();
-  const button = preview.getByRole('button', { name: 'A press, or a tap' });
+  const button = preview.locator('#Tooltip').getByRole('button', { name: 'A press, or a tap' });
   const tooltip = preview.getByRole('tooltip').filter({ hasText: 'fake: ready' });
   const ready = tooltip.and(preview.locator('[data-open]'));
   const delay = await button.evaluate(async () => (await import('/src/ui/Tooltip.tsx' as string)).TOOLTIP_DELAY);
@@ -143,7 +184,7 @@ async function tooltipPresses(browser: Browser) {
   await staysClosed('hover');
 
   // Returning keyboard focus opens it even while the pointer stays on the button.
-  await preview.getByRole('button', { name: '3', exact: true }).focus();
+  await preview.locator('#Tooltip').getByRole('button', { name: '3', exact: true }).focus();
   await page.keyboard.press(tabKey(page));
   await focused(button);
   await ready.waitFor();
@@ -200,17 +241,94 @@ async function tooltipPresses(browser: Browser) {
   await page.close();
 }
 
+async function galleryPosition(browser: Browser) {
+  const page = await browser.newPage({ hasTouch: true, viewport: { width: 768, height: 800 } });
+  const preview = page.getByTitle('Preview').contentFrame();
+  const phone = page.getByRole('button', { name: 'Phone width' });
+  // The shell is usable before the iframe has mounted.
+  await page.route('**/gallery.html?preview', async route => {
+    await phone.click();
+    await route.continue();
+  }, { times: 1 });
+  await page.goto(`${url}/gallery.html?entry=Dialog`);
+  const at = async (name: string, width: number) => {
+    const entry = preview.locator('#' + name);
+    await poll(() => entry.evaluate(async (el, expected) => {
+      await document.fonts.ready;
+      await new Promise(requestAnimationFrame);
+      return innerWidth === expected && Math.abs(el.getBoundingClientRect().top) < 2;
+    }, width), { message: `${name} at ${width}px` });
+  };
+  await at('Dialog', 384);
+  await phone.click();
+  await at('Dialog', 768);
+  assert.equal(new URL(page.url()).searchParams.get('entry'), 'Dialog');
+
+  // Crossing the touch breakpoint should not replay the original link.
+  await preview.locator('#RequestCard').evaluate(el => el.scrollIntoView());
+  await at('RequestCard', 768);
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await at('RequestCard', 1200);
+  await phone.click();
+  await at('RequestCard', 384);
+  assert.equal(new URL(page.url()).searchParams.get('entry'), 'RequestCard');
+  await page.reload();
+  await at('RequestCard', 384);
+  await page.close();
+}
+
+async function checkOrbit(browser: Browser) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 780 }, hasTouch: true });
+  await page.goto(`${url}/gallery.html?entry=Spinner`);
+  const preview = page.getByTitle('Preview').contentFrame();
+  const root = preview.locator('html');
+  const orbit = preview.locator('#Spinner').getByRole('group', { name: 'Orbit' });
+  const spinner = orbit.getByRole('progressbar', { name: 'Connecting to oodi' });
+  const moving = () =>
+    spinner.evaluate((el) => el.getAnimations({ subtree: true }).some((a) => a.playState === 'running'));
+  await poll(moving);
+  const start = await spinner.screenshot();
+  await poll(async () => !start.equals(await spinner.screenshot()), { message: 'Orbit changes visible dots' });
+
+  await orbit.evaluate((el) => { el.style.transform = 'translateY(-100vh)'; });
+  await poll(async () => !(await moving()), { message: 'offscreen spinners stop' });
+  await orbit.evaluate((el) => el.style.removeProperty('transform'));
+  await poll(moving);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert(!(await moving()));
+  const still = await spinner.screenshot();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await poll(moving);
+  await root.evaluate((el) => el.setAttribute('data-no-animations', ''));
+  assert(!(await moving()));
+  assert(still.equals(await spinner.screenshot()), 'both opt-outs keep the same frame');
+
+  if (browser.browserType().name() === 'chromium') {
+    await page.emulateMedia({ forcedColors: 'active' });
+    const button = orbit.getByRole('button', { name: 'Syncing' });
+    for (const indicator of [spinner, button.locator('[data-spinner]')]) {
+      const visible = await indicator.screenshot();
+      await indicator.locator('[data-level="lit"]').evaluate((el) => { el.style.visibility = 'hidden'; });
+      assert(!visible.equals(await indicator.screenshot()), 'forced colors keep the bright dots visible');
+    }
+  }
+  await page.close();
+}
+
 const browser = await launchBrowser();
 try {
-  await step('pressing a tooltip takes precedence over hover in Chromium and WebKit', async () => {
-    await tooltipPresses(browser);
-    const other = await launchBrowser(webkit);
-    try {
-      await tooltipPresses(other);
-    } finally {
-      await other.close();
+  const other = await launchBrowser(webkit);
+  try {
+    for (const engine of [browser, other]) {
+      const name = engine.browserType().name();
+      await step(`gallery links and touch resizing in ${name}`, () => galleryPosition(engine));
+      await step(`Orbit motion and visibility in ${name}`, () => checkOrbit(engine));
+      await step(`pressing a tooltip takes precedence over hover in ${name}`, () => tooltipPresses(engine));
     }
-  });
+  } finally {
+    await other.close();
+  }
   const page = await browser.newPage();
   page.setDefaultTimeout(10_000);
   const errors: string[] = [];
@@ -222,32 +340,69 @@ try {
     if (new URL(socket.url()).pathname.startsWith('/ws')) errors.push('Unexpected app socket');
   });
   await page.goto(`${url}/gallery.html`);
-  const entry = page.getByRole('combobox', { name: 'Entry' });
   const scheme = page.getByRole('combobox', { name: 'Scheme' });
   const phone = page.getByRole('button', { name: 'Phone width' });
   const preview = page.getByTitle('Preview').contentFrame();
   const body = preview.locator('body');
-  const main = preview.locator('#root > main');
-  await preview.getByRole('heading', { name: 'Colors', exact: true }).waitFor();
-  const entries = await entry.getByRole('option').allTextContents();
-  assert.deepEqual(entries.slice(0, 4), ['Colors', 'Type', 'Spacing', 'Radius']);
-  assert(entries.includes('States'));
-  assert(entries.includes('MeterRow'));
-  assert.equal(new Set(entries).size, entries.length, 'each entry needs a distinct preview');
+  const section = (name: string) => preview.locator(`[data-entry="${name}"]`);
+  await section('Colors').waitFor();
+  const entries = await preview.locator('[data-entry]').evaluateAll(all => all.map(el => el.id));
+  const scales = ['Colors', 'Type', 'Spacing', 'Radius'];
+  const discovered = readdirSync(new URL('./src/ui/gallery/', import.meta.url))
+    .filter(file => file.endsWith('.gallery.tsx'))
+    .map(file => file.split('.gallery.tsx')[0])
+    .map(name => scales.includes(name) ? 'Component / ' + name : name);
+  assert.deepEqual(entries.slice(0, 4), scales);
+  assert.deepEqual(entries.slice(4).sort(), discovered.sort());
+  assert.deepEqual(await body.locator('[id]').evaluateAll(all => {
+    const ids = all.map(el => el.id);
+    return ids.filter((id, i) => ids.indexOf(id) !== i);
+  }), []);
+  let main = section('Colors');
   const show = async (name: string) => {
-    await entry.selectOption(name);
-    // A modal example can hide the gallery heading from the accessibility tree.
-    await main.getByRole('heading', { name, exact: true, level: 2, includeHidden: true }).first().waitFor();
+    main = section(name);
+    await page.mouse.move(0, 0);
+    await main.evaluate(el => {
+      el.focus({ preventScroll: true });
+      el.scrollIntoView();
+    });
   };
-  for (const mode of ['dark', 'light']) {
+  const landed = (name: string) =>
+    poll(() => section(name).evaluate(el => Math.abs(el.getBoundingClientRect().top) < 2), { message: 'jump to ' + name });
+  await landed('Colors');
+  assert.equal(await body.evaluate(el => document.activeElement === el), true, 'examples leave focus alone');
+  assert.equal(await body.getByRole('dialog').count(), 0);
+  for (const mode of ['dark', 'light'] as const) {
     await step(`${mode} gallery`, async () => {
       await scheme.selectOption(`oodi-default-${mode}`);
-      if (mode === 'light') await phone.click();
+      if (mode === 'light') {
+        await phone.click();
+        await page.reload();
+      }
       await preview.locator(`html[data-theme="${mode}"]`).waitFor();
       await checkContrast(page.getByRole('banner'), `${mode} toolbar`);
+      // Check each role across all mounted entries in a single browser call.
+      await checkNames(preview.locator('[data-entry]'), mode);
       for (const name of entries) {
         await show(name);
         const context = `${mode} ${name}`;
+        const heading = main.getByRole('heading', { name, exact: true }).first();
+        const link = await heading.getByRole('link').getAttribute('href');
+        assert.equal(new URL(link!, url).searchParams.get('entry'), name);
+        if (name === 'Dialog') {
+          if (process.env.OODI_TEST_SHOTS) {
+            const device = mode === 'dark' ? 'desktop' : 'phone';
+            await page.screenshot({ path: `${process.env.OODI_TEST_SHOTS}/gallery-${device}-${mode}.png` });
+          }
+          await main.getByRole('button', { name: 'Size L', exact: true }).click();
+          const dialog = body.getByRole('dialog', { name: 'A dialog in size L' });
+          await dialog.waitFor();
+          await checkNames(dialog, context);
+          await checkContrast(dialog, context);
+          await dialog.getByRole('button', { name: 'Done' }).click();
+          await dialog.waitFor({ state: 'detached' });
+          await landed(name);
+        }
         const { width, size, overflow } = await main.evaluate((el) => ({
           width: innerWidth,
           size: getComputedStyle(el).fontSize,
@@ -262,20 +417,113 @@ try {
           await page.mouse.move(0, 0);
           await main.getByText('body, hovered', { exact: false }).first().waitFor();
         }
+        if (name === 'RequestCard') {
+          const button = (name: string) => main.getByRole('button', { name, exact: true }).first();
+          const reason = main.getByRole('textbox', { name: 'Reason for denying (optional)' });
+          const selected = button('Browser tests');
+          await selected.press('Space');
+          assert.equal(await selected.getAttribute('aria-pressed'), 'true');
+          for (const forcedColors of ['none', 'active'] as const) {
+            await page.emulateMedia({ forcedColors, colorScheme: mode });
+            const tabTo = async (target: Locator, back = false) => {
+              await page.keyboard.press(tabKey(page, back));
+              await checkChoiceFocus(target, `${context}, forced colors ${forcedColors}`);
+            };
+            await reason.focus();
+            await tabTo(button('Allow once'));
+            await tabTo(button('Always allow'));
+            await tabTo(button('Allow once'), true);
+            await button('Lint').focus();
+            await tabTo(selected);
+            await page.keyboard.press(tabKey(page));
+            await tabTo(selected, true);
+          }
+          await page.emulateMedia({ forcedColors: null, colorScheme: null });
+        }
+        if (name === 'EmptyState') {
+          const eyes = main.locator('[data-terminal-eyes][aria-hidden="true"]');
+          assert.deepEqual(await eyes.evaluateAll((marks) => marks.map((mark) => mark.checkVisibility())), [true, false]);
+          const state = (name: string) => main.getByRole('heading', { name }).locator('../..');
+          assert.equal(await state('No usage received yet').locator(':scope > [aria-live="polite"]').count(), 1);
+          await state('No epics yet').locator(':scope > span[aria-hidden] > svg').waitFor();
+          await main.getByRole('button', { name: 'New epic' }).waitFor();
+          await main.getByRole('button', { name: 'Clear filter' }).waitFor();
+        }
         if (name === 'MeterRow') {
           const meter = (name: string) => main.getByRole('meter', { name, exact: true });
           const lit = (name: string) => meter(name).locator('[data-level="lit"]');
           assert.equal(await lit('Expanded · Empty').getAttribute('d'), '');
           assert.equal(await meter('Expanded · Error').getAttribute('aria-valuenow'), '100');
           assert.equal(await meter('Expanded · Error').locator('[data-level="unlit"]').getAttribute('d'), '');
-          assert.equal(await lit('Expanded · Normal').getAttribute('stroke-opacity'), '1');
-          assert.equal(await lit('Expanded · Stale').getAttribute('stroke-opacity'), '0.35');
+          for (const layout of ['Expanded', 'Collapsed (rail)']) {
+            const levels = (state: string) => meter(`${layout} · ${state}`).locator('[data-level]').evaluateAll((paths) =>
+              paths.map((path) => ({ d: path.getAttribute('d'), opacity: path.getAttribute('stroke-opacity') })),
+            );
+            const live = await levels('Normal');
+            const stale = await levels('Stale');
+            assert.deepEqual(stale.map((p) => p.d), live.map((p) => p.d), 'stale dots hold the last reading');
+            assert.deepEqual(live.map((p) => p.opacity), ['0.13', '0.35', '1']);
+            assert.deepEqual(stale.map((p) => p.opacity), ['0.13', '0.13', '0.35']);
+          }
           const compact = meter('Compact · Stale');
           assert.equal(await compact.getAttribute('aria-valuetext'), 'Stale');
           assert.equal(await compact.locator('[data-dot-plot]').count(), 0);
           await meter('Collapsed (rail) · Warning').locator('[data-dot-plot][width="24"]').waitFor();
           await main.getByRole('img', { name: /^CPU load/ }).locator('[data-dot-plot="cpu"]').waitFor();
           await main.getByRole('img', { name: /^Network upload/ }).locator('[data-dot-plot="network"]').waitFor();
+        }
+        if (name === 'Spinner') {
+          for (const pattern of ['Orbit', 'Sweep', 'Wave', 'Bloom']) {
+            const row = main.getByRole('group', { name: pattern });
+            assert.deepEqual(
+              await row.getByRole('progressbar').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width)),
+              [14, 20, 36],
+            );
+            const button = row.getByRole('button', { name: 'Syncing' });
+            assert.equal(await button.locator('[data-spinner]').getAttribute('aria-hidden'), 'true');
+            assert.equal(
+              await button.locator('[data-level="lit"]').evaluate((el) => getComputedStyle(el).stroke),
+              await button.evaluate((el) => getComputedStyle(el).color),
+            );
+          }
+        }
+        if (name === 'LoadingText') {
+          const statuses = main.getByRole('status');
+          assert.equal(await statuses.count(), 7);
+          assert.equal(await main.getByRole('progressbar').count(), 0);
+          const sizes = await statuses.locator('[data-spinner][aria-hidden="true"]').evaluateAll((els) =>
+            els.map((el) => {
+              const { width, height } = el.getBoundingClientRect();
+              return [width, height];
+            }),
+          );
+          assert.deepEqual(sizes, [14, 14, 20, 14, 36].map((side) => [side, side]));
+          const inline = statuses.getByText('Reconnecting…', { exact: true }).first();
+          const medium = statuses.getByText('Collecting host information…');
+          const error = statuses.getByText('Could not connect');
+          const reserved = statuses.getByText('Checking this browser…');
+          assert.equal((await reserved.boundingBox())!.x, (await medium.boundingBox())!.x);
+          for (const label of [inline, medium, reserved, error]) {
+            const line = await label.evaluate(el => {
+              const block = el.parentElement!.parentElement!;
+              return [block.getBoundingClientRect().height, parseFloat(getComputedStyle(block).lineHeight)];
+            });
+            assert(Math.abs(line[0] - line[1]) < 0.1, `${context} line height ${line}`);
+          }
+          assert.equal((await error.boundingBox())!.x, (await inline.locator('..').boundingBox())!.x);
+          const narrow = statuses.getByText('Reconnecting…', { exact: true }).last();
+          assert(await narrow.evaluate(el => el.clientWidth < el.scrollWidth && getComputedStyle(el).textOverflow === 'ellipsis'));
+          const compact = statuses.getByText('Reconnecting, on a narrow rail');
+          assert((await compact.boundingBox())!.width <= 1);
+          assert.equal(await statuses.filter({ hasText: 'Could not connect' }).locator('[data-spinner]').count(), 0);
+        }
+        if (name === 'StatusIcon') {
+          for (const state of ['pending', 'running', 'done', 'error']) {
+            const icon = main.getByRole(state === 'running' ? 'progressbar' : 'img', { name: state, exact: true });
+            const box = (await icon.boundingBox())!;
+            assert.deepEqual([box.width, box.height], [14, 14]);
+          }
+          assert.equal(await main.locator('[data-spinner]').count(), 1);
         }
         if (name === 'QrCode') {
           const code = main.getByRole('img', { name: 'QR code' });
@@ -325,10 +573,12 @@ try {
           assert.equal(await fields.nth(5).getAttribute('aria-busy'), 'true');
           assert.equal(await fields.nth(6).getAttribute('aria-invalid'), 'true');
         }
-        await checkNames(body, context);
-        await checkContrast(body, context);
+        // Sample the blinking caret in its visible phase.
+        if (name === 'Caret') await page.emulateMedia({ reducedMotion: 'reduce' });
+        await checkContrast(main, context);
+        if (name === 'Caret') await page.emulateMedia({ reducedMotion: null });
         assert.equal(
-          await body.locator(':is(button, a) :is(button, a, input)').count(),
+          await main.locator(':is(button, a) :is(button, a, input)').count(),
           0,
           `${context}: nested controls`,
         );
@@ -345,25 +595,68 @@ try {
     assert.equal(await link.getAttribute('target'), '_blank');
     assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
   });
+  await step('diff counts and shapes survive forced colors', async () => {
+    await show('Diff');
+    await page.emulateMedia({ forcedColors: 'active' });
+    // Sample the center row of each column. Only additions fill all three rows.
+    for (const [name, counts, top, middle] of [
+      ['0 additions, 0 deletions', '+0-0', '', ''],
+      ['1 addition, 0 deletions', '+1', '#########', '#########'],
+      ['0 additions, 9 deletions', '-9', '#########', '.........'],
+      ['1 addition, 1 deletion', '+1-1', '####.####', '####.....'],
+      ['12345 additions, 1 deletion', '+12345-1', '#######.#', '#######..'],
+      ['1 addition, 12345 deletions', '+1-12345', '#.#######', '#........'],
+    ] as const) {
+      const stat = main.getByRole('img', { name, exact: true });
+      assert.equal(await stat.textContent(), counts);
+      const grid = stat.locator('svg[aria-hidden="true"]');
+      const rows = await grid.evaluateAll((plots) => plots.flatMap((plot) => {
+        const paths = [...plot.querySelectorAll('path')];
+        return [1.5, 4.5, 7.5].map((y) => Array.from({ length: 9 }, (_, x) =>
+          paths.some((path) => path.isPointInStroke(new DOMPoint(3 * x + 1.5, y))) ? '#' : '.'
+        ).join(''));
+      }));
+      assert.deepEqual(rows, top ? [top, middle, top] : [], name);
+    }
+    const mixed = main.getByRole('img', { name: '12345 additions, 1 deletion' });
+    const before = await mixed.screenshot();
+    const deletion = mixed.locator('path').last();
+    await deletion.evaluate((path) => { path.style.visibility = 'hidden'; });
+    assert(!before.equals(await mixed.screenshot()), 'the lone deletion is visible');
+    await deletion.evaluate((path) => { path.style.visibility = ''; });
+    await page.emulateMedia({ forcedColors: 'none' });
+  });
   await step('diff signs and lines on every surface', async () => {
     await show('Diff');
     for (const mode of ['dark', 'light']) {
       await scheme.selectOption(`kauz-${mode}`);
       await preview.locator(`html[data-theme="${mode}"]`).waitFor();
-      await checkContrast(body, `kauz-${mode} diff`);
+      await checkContrast(main, `kauz-${mode} diff`);
     }
   });
-  await step('only switching entries resets preview scroll', async () => {
-    await entry.selectOption('Colors');
-    await main.getByRole('heading', { name: 'Colors', exact: true }).waitFor();
-    await main.evaluate(() => window.scrollTo(0, 300));
+  await step('scroll between live examples and keep the reading position across reflows', async () => {
+    await show('States');
+    const field = main.getByRole('textbox').first();
+    await field.fill('still here');
+    await show('Dialog');
+    await main.evaluate(el => scrollBy(0, el.getBoundingClientRect().height / 4));
+    const samePlace = () => poll(() => main.evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      return Math.abs(rect.top + rect.height / 4) < 2;
+    }), { message: 'still a quarter of the way through Dialog' });
     await scheme.selectOption('oodi-default-dark');
     await preview.locator('html[data-theme="dark"]').waitFor();
-    assert.equal(await main.evaluate(() => window.scrollY), 300);
-    await entry.selectOption('States');
-    await main.getByRole('heading', { name: 'States' }).waitFor();
-    assert.equal(await main.evaluate(() => window.scrollY), 0);
+    await samePlace();
+    await phone.click();
+    await poll(() => main.evaluate(() => innerWidth > 768));
+    await samePlace();
+    await phone.click();
+    await poll(() => main.evaluate(() => innerWidth === 384));
+    await samePlace();
     await scheme.selectOption('oodi-default-light');
+    await preview.locator('html[data-theme="light"]').waitFor();
+    await show('States');
+    assert.equal(await field.inputValue(), 'still here');
   });
   await step('a loading button keeps its width, focus and name, and ignores presses', async () => {
     await show('Button');
@@ -466,9 +759,9 @@ try {
     // Screen readers have it already, so it is hidden from them.
     const full = body.locator('[role="tooltip"][aria-hidden="true"]').filter({ hasText: title });
     await full.waitFor();
-    await checkContrast(body, 'a tooltip');
+    await checkContrast(full, 'a tooltip');
     // Among small buttons, one that covers the next lets the pointer through.
-    const [pane, covered] = [1, 3].map((n) => body.getByRole('button', { name: `Pane ${n}`, exact: true }));
+    const [pane, covered] = [1, 3].map((n) => main.getByRole('button', { name: `Pane ${n}`, exact: true }));
     await pane.hover();
     const covering = tooltip.filter({ hasText: 'Switch to pane 1' });
     await covering.waitFor();
@@ -538,7 +831,7 @@ try {
     assert.equal(await pressQuickly(['Escape']), 'Long menu');
     await body.getByRole('menu').waitFor({ state: 'detached' });
     const view = await open('View');
-    await checkNames(body, 'a menu');
+    await checkNames(view, 'a menu');
     await checkContrast(view, 'a menu with groups');
     const closedTasks = view.getByRole('menuitemcheckbox', { name: 'Show closed tasks' });
     await closedTasks.click();
@@ -572,9 +865,10 @@ try {
     const branch = field('Base branch');
     await branch.focus();
     await page.keyboard.press('ArrowDown');
-    const list = body.getByRole('listbox');
+    const portal = body.locator(':scope > :not(#root)');
+    const list = portal.getByRole('listbox');
     await list.waitFor();
-    assert.equal(await body.getByRole('listbox', { name: 'Base branch' }).count(), 1);
+    assert.equal(await portal.getByRole('listbox', { name: 'Base branch' }).count(), 1);
     await focused(list.getByRole('option', { name: 'main' }));
     await checkContrast(list, 'options');
     // The current one counts as a pick, too.
@@ -603,7 +897,7 @@ try {
     assert.match(await branch.innerText(), /main/);
     const repository = field('Repository');
     await repository.click();
-    const search = body.getByRole('searchbox', { name: 'Find a repository' });
+    const search = portal.getByRole('searchbox', { name: 'Find a repository' });
     await focused(search);
     await page.keyboard.type('repo-42');
     await list.getByRole('option', { name: 'repo-41' }).waitFor({ state: 'detached' });
@@ -627,11 +921,11 @@ try {
     assert.match(await repository.innerText(), /repo-42/);
     await search.fill('');
     await page.keyboard.type('nothing like it');
-    await body.getByText('Nothing found').waitFor();
+    await portal.getByText('Nothing found').waitFor();
     await page.keyboard.press('Escape');
     await search.waitFor({ state: 'hidden' });
     await field('Tags').click();
-    await body.getByText('No tags yet').waitFor();
+    await portal.getByText('No tags yet').waitFor();
     await page.keyboard.press('Escape');
     // A disabled one doesn't hold up its form.
     const profile = field('Profile');
@@ -703,6 +997,68 @@ try {
     assert.equal(await invalid.getAttribute('aria-invalid'), 'true');
     assert.equal(await messageOf(invalid), 'Choose a smaller size.');
   });
+  for (const colorScheme of ['light', 'dark'] as const) {
+    for (const theme of ['dark', 'light']) {
+      await step(`Switch and Slider in forced ${colorScheme} with oodi ${theme}`, async () => {
+        await page.emulateMedia({ forcedColors: 'active', colorScheme, reducedMotion: 'reduce' });
+        await scheme.selectOption(`oodi-default-${theme}`);
+        await preview.locator(`html[data-theme="${theme}"]`).waitFor();
+        const cue = (ink: string, fill: string, name: string) =>
+          assert(contrastRatio(ink, fill) >= 3, `${name}: ${ink} on ${fill}`);
+
+        await page.reload();
+        await show('Switch');
+        const toggle = main.getByRole('switch', { name: 'Wrap lines, rest' });
+        await main.getByRole('switch', { name: 'Include document, rest' }).press('Tab');
+        await focused(toggle);
+        // The two positions are 16px apart. Space must move the visible thumb as well as the state.
+        for (const dx of [-8, 8]) {
+          assert.equal(await toggle.isChecked(), dx > 0);
+          const pixel = await controlPixels(toggle);
+          assert.equal(pixel(-dx), pixel(0), 'the opposite position is empty');
+          cue(pixel(dx), pixel(-dx), 'switch thumb');
+          cue(pixel(0, -14), pixel(0, -12), 'switch focus');
+          await toggle.press('Space');
+        }
+        for (const state of ['disabled', 'loading']) {
+          for (const [label, dx] of [['Include document', 8], ['Wrap lines', -8]] as const) {
+            const control = main.getByRole('switch', { name: `${label}, ${state}` });
+            assert(await control.isDisabled());
+            await control.press('Space');
+            assert(await hasFocus(control));
+            assert.equal(await control.isChecked(), dx > 0);
+            const pixel = await controlPixels(control);
+            assert.equal(pixel(-dx), pixel(0), 'the opposite position is empty');
+            if (state === 'loading') {
+              assert.equal(await control.getAttribute('aria-busy'), 'true');
+              // The still Orbit has a bright dot at the right and a dim center.
+              cue(pixel(dx + 5), pixel(dx), 'loading arc');
+              cue(pixel(dx + 5), pixel(-dx), 'loading position');
+            } else {
+              cue(pixel(dx), pixel(-dx), 'disabled switch thumb');
+            }
+          }
+        }
+
+        await show('Slider');
+        const slider = main.getByRole('slider', { name: 'Layer opacity' });
+        await slider.press('ArrowRight');
+        assert.equal(await slider.getAttribute('aria-valuenow'), '0.61');
+        assert.equal(await slider.getAttribute('aria-valuetext'), '61%');
+        const enabled = await controlPixels(slider.locator('..'));
+        cue(enabled(0), enabled(18), 'solid slider thumb');
+        cue(enabled(0, -12), enabled(0, -10), 'slider focus');
+        const disabled = main.getByRole('slider', { name: 'Font size, disabled' });
+        assert(await disabled.isDisabled());
+        await disabled.locator('../..').locator('[data-slider-track]').click();
+        assert.equal(await disabled.getAttribute('aria-valuenow'), '14');
+        const hollow = await controlPixels(disabled.locator('..'));
+        assert.equal(hollow(0), hollow(18), 'disabled thumb has a hollow center');
+        cue(hollow(0, -8), hollow(0), 'disabled slider edge');
+      });
+    }
+  }
+  await page.emulateMedia({ forcedColors: null, colorScheme: null, reducedMotion: null });
   await step('number fields step, clamp and clear', async () => {
     await show('NumberInput');
     const count = main.getByRole('textbox', { name: 'Recent windows, rest' });
@@ -765,6 +1121,13 @@ try {
     const items = steps.getByRole('listitem');
     assert.equal(await items.count(), 3);
     assert.equal(await items.filter({ hasText: 'Implement' }).getAttribute('aria-current'), 'step');
+    for (const [shape, name] of Object.entries({
+      pending: 'Planned', working: 'In progress', attention: 'Needs you', ready: 'Ready', error: 'Failed', done: 'Done',
+    })) {
+      const mark = main.getByRole('img', { name, exact: true });
+      assert.equal(await mark.getAttribute('data-state-shape'), shape);
+      assert.equal(await mark.evaluate(el => el.getAnimations({ subtree: true }).length), 0);
+    }
     await steps.getByRole('button', { name: 'Remove review' }).press('Enter');
     assert.equal(await items.count(), 2);
   });
@@ -774,6 +1137,27 @@ try {
     assert.equal(await usage.getAttribute('aria-valuenow'), '24.5');
     assert.equal(await usage.getAttribute('aria-valuetext'), '24.5% used');
     assert.equal(await main.getByRole('progressbar', { name: 'Indexing' }).getAttribute('aria-valuenow'), '75');
+    for (const [name, value] of [['Uploading', '0'], ['Starting', '0.1'], ['Finishing', '99.99'], ['Disk', '100']]) {
+      const bar = main.getByRole('progressbar', { name, exact: true });
+      assert.equal(await bar.getAttribute('aria-valuenow'), value);
+      assert.equal(await bar.getAttribute('aria-valuetext'), `${value}%`);
+      const plot = bar.locator('svg[aria-hidden="true"]');
+      assert.equal(!!(await plot.locator('[data-level="lit"]').getAttribute('d')), value !== '0');
+      assert.equal(!!(await plot.locator('[data-level="unlit"]').getAttribute('d')), value !== '100');
+    }
+    await page.emulateMedia({ forcedColors: 'active' });
+    const plot = usage.locator('svg');
+    const filled = await plot.screenshot();
+    await plot.locator('[data-level="lit"]').evaluate((el) => { el.style.visibility = 'hidden'; });
+    assert(!filled.equals(await plot.screenshot()), 'forced colors show progress');
+    await show('EpicProgress');
+    const large = main.getByText(/999,997 of 1,000,000 finished/).locator('..');
+    const groups = large.locator('svg[aria-hidden="true"] path');
+    assert.deepEqual(await groups.evaluateAll((paths) => paths.map((p) => p.dataset.group)), ['finished', 'running', 'needs', 'remaining']);
+    const before = await large.screenshot();
+    await groups.nth(2).evaluate((el) => { el.style.visibility = 'hidden'; });
+    assert(!before.equals(await large.screenshot()), 'one decision is visible even in forced colors');
+    await page.emulateMedia({ forcedColors: 'none' });
   });
   await step('text fields: names, descriptions, and errors', async () => {
     await show('TextInput');
@@ -1040,13 +1424,43 @@ try {
     assert(!(await isWithin(full)), 'Tab skips the full title');
     await page.mouse.move(0, 0);
     await show('Banner');
-    await main.getByRole('button', { name: 'Dismiss' }).click();
+    const dismiss = main.getByRole('button', { name: 'Dismiss', exact: true });
+    assert.equal(await dismiss.locator('[data-state-shape]').count(), 0);
+    await dismiss.press('Enter');
     await main.getByText('It can be dismissed').waitFor({ state: 'detached' });
+  });
+  await step('messages use one mark per level, named only on the toast', async () => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await show('Banner');
+    const marks = new Map<string, string>();
+    for (const status of ['info', 'success', 'error', 'warning']) {
+      const shape = status === 'warning' ? 'attention' : status;
+      const mark = main.locator(`[data-status="${status}"]`).first().locator('[data-state-shape]');
+      assert.equal(await mark.getAttribute('data-state-shape'), shape);
+      assert.equal(await mark.getAttribute('aria-hidden'), 'true');
+      marks.set(shape, await mark.innerHTML());
+    }
+    assert.equal(new Set(marks.values()).size, 4);
+    await show('Toast');
+    for (const [shape, paths] of marks) {
+      const toast = main.locator(`[data-toast="${shape}"]`);
+      const mark = toast.getByRole('img');
+      assert.equal(await mark.innerHTML(), paths);
+      assert.equal(await mark.getAttribute('aria-label'), shape === 'attention' ? 'Needs you' : shape[0].toUpperCase() + shape.slice(1));
+    }
+    await show('ProblemCard');
+    for (const [name, shape] of [[/Checks failed/, 'error'], [/The agent stopped/, 'attention']] as const) {
+      const mark = main.getByRole('region', { name }).locator('[data-state-shape]');
+      assert.equal(await mark.getAttribute('aria-hidden'), 'true');
+      assert.equal(await mark.innerHTML(), marks.get(shape));
+    }
+    await page.emulateMedia({ forcedColors: null });
   });
   await step('dialogs: names, contrast, and focus', async () => {
     await show('Dialog');
     for (const size of ['S', 'M', 'L', 'XL']) {
       const opener = main.getByRole('button', { name: `Size ${size}`, exact: true });
+      const before = await main.evaluate(() => scrollY);
       await opener.click();
       const dialog = body.getByRole('dialog', { name: `A dialog in size ${size}` });
       await dialog.waitFor();
@@ -1062,6 +1476,7 @@ try {
       await dialog.getByRole('button', { name: 'Done' }).click();
       await dialog.waitFor({ state: 'detached' });
       await focused(opener);
+      assert.equal(await main.evaluate(() => scrollY), before);
     }
     // A confirmation over a form gives the focus back to it, or closes both and gives it to the form's button.
     const opener = main.getByRole('button', { name: 'New task', exact: true });
@@ -1363,7 +1778,7 @@ try {
     await main.getByRole('button', { name: 'Copy src/owner.rs' }).click();
     await main.getByText('Copied', { exact: true }).waitFor();
     // Reading needs the focus in this document, not in the preview's.
-    await entry.focus();
+    await scheme.focus();
     const code = await copied();
     assert(code.startsWith("/// A pane's owner") && code.endsWith('}\n}'), code);
     // Without the API, as over plain HTTP.
@@ -1372,7 +1787,7 @@ try {
     await copy.click();
     await main.getByText('Copied', { exact: true }).last().waitFor();
     assert(await hasFocus(copy), 'copying gives the focus back');
-    await entry.focus();
+    await scheme.focus();
     assert.match(await copied(), /^ export function save\(\) \{\n- {2}write\(draft\);\n\+/);
     await main.evaluate(() => Reflect.deleteProperty(navigator, 'clipboard'));
     // Selected by hand, an empty line of a diff has nothing hidden in it.
@@ -1400,10 +1815,15 @@ try {
   await step('code: copies without HTTPS in WebKit, which needs a selection for it', async () => {
     const other = await launchBrowser(webkit);
     try {
-      const page = await other.newPage();
+      const page = await other.newPage({ viewport: { width: 768, height: 800 } });
       page.setDefaultTimeout(10_000);
       await page.goto(`${url}/gallery.html?entry=CodeBlock`);
-      const main = page.getByTitle('Preview').contentFrame().locator('#root > main');
+      const main = page.getByTitle('Preview').contentFrame().locator('#CodeBlock');
+      await poll(() => main.evaluate(async el => {
+        await document.fonts.ready;
+        await new Promise(requestAnimationFrame);
+        return Math.abs(el.getBoundingClientRect().top) < 2;
+      }), { message: 'WebKit keeps the anchor through font loading' });
       const copy = main.getByRole('button', { name: 'Copy frontend/src/lib/drafts.ts' });
       await copy.waitFor();
       const copied = main.evaluate((el) => {
@@ -1436,7 +1856,19 @@ try {
     assert.equal(await path.getByRole('button', { name: 'repos' }).count(), 0);
   });
   await step('tokens and thumbnails can be removed', async () => {
-    await show('Token');
+    for (const entry of ['Badge', 'Token']) {
+      await show(entry);
+      if (entry === 'Badge') {
+        const count = main.getByRole('link', { name: '2 need you', exact: true });
+        await count.waitFor();
+        assert.equal(await count.locator('[data-state-shape]').count(), 0);
+      }
+      for (const [label, shape] of [['Needs you', 'attention'], ['Failed', 'error']]) {
+        const mark = main.getByText(label, { exact: true }).first().locator('..').locator('[data-state-shape]');
+        assert.equal(await mark.getAttribute('data-state-shape'), shape);
+        assert.equal(await mark.getAttribute('aria-hidden'), 'true');
+      }
+    }
     await main.getByRole('button', { name: 'Remove This session' }).click();
     await main.getByText('All sessions').waitFor();
     await main.getByRole('link', { name: 'PR 647, rest (opens in a new tab)' }).waitFor();
@@ -1465,6 +1897,7 @@ try {
     assert.equal(await main.locator('[data-member-avatar="Edsger"]').innerText(), 'E');
     assert.equal(await member('Edsger').locator('img').count(), 0);
     await page.clock.install();
+    await page.reload();
     await show('Timestamp');
     const now = main.locator('time').first();
     assert.equal(await now.innerText(), 'now');
@@ -1499,39 +1932,56 @@ try {
     await show('Heading');
     assert.deepEqual(await look('feature/login'), { family: mono, weight: '700' });
   });
-  await step('only animations stop with animations = false or reduced motion', async () => {
-    const root = preview.locator('html');
-    const animation = (selector: string) =>
-      main
-        .locator(selector)
-        .first()
-        .evaluate((el) => {
-          const { animationName, animationDuration } = getComputedStyle(el);
-          return animationName === 'none' ? null : animationDuration;
-        });
-    for (const [name, selector, reduced] of [
-      ['Spinner', '[role="progressbar"] svg', '3s'],
-      ['StateDot', '[role="img"][data-state-shape="attention"]', null],
-    ] as const) {
-      await show(name);
-      assert(await animation(selector), name);
-      await page.emulateMedia({ reducedMotion: 'reduce' });
-      assert.equal(await animation(selector), reduced, name);
-      await page.emulateMedia({ reducedMotion: null });
-      await root.evaluate((el) => el.setAttribute('data-no-animations', ''));
-      assert.equal(await animation(selector), null, name);
-      await root.evaluate((el) => el.removeAttribute('data-no-animations'));
+  await step('state silhouettes stay distinct on selected rows and in forced colors', async () => {
+    await show('StateDot');
+    await main.getByRole('img', { name: 'Agent blocked' }).waitFor();
+    await main.getByRole('img', { name: 'Task failed' }).waitFor();
+    for (const forcedColors of ['none', 'active'] as const) {
+      await page.emulateMedia({ forcedColors });
+      const dots = main.locator('[data-state-shape][aria-hidden="true"]');
+      const marks = await dots.evaluateAll(all => all.map(dot => {
+        const { width, height } = dot.getBoundingClientRect();
+        if (width !== 8 || height !== 8 || dot.getAnimations({ subtree: true }).length)
+          throw new Error(dot.outerHTML);
+        return dot.innerHTML;
+      }));
+      assert.equal(marks.length, 16);
+      assert.equal(new Set(marks).size, 7, 'work and info share a disc');
+      assert.deepEqual(marks.slice(0, 8), marks.slice(8));
+      const info = main.getByRole('img', { name: 'Update available' });
+      assert.notEqual(await info.innerHTML(), await main.getByRole('img', { name: 'Success' }).innerHTML());
     }
+    await page.emulateMedia({ forcedColors: null });
   });
   await step('gallery links survive reload and reject unknown choices', async () => {
-    await entry.selectOption('States');
+    await page.goto(`${url}/gallery.html?entry=States&scheme=oodi-default-light&phone=1`);
+    await landed('States');
     await page.reload();
-    await preview.getByRole('heading', { name: 'States' }).waitFor();
-    assert.equal(await entry.inputValue(), 'States');
+    await landed('States');
+    const index = page.getByRole('navigation', { name: 'Gallery sections' });
+    await index.getByRole('link', { name: 'Overlays' }).press('Enter');
+    await landed('Dialog');
+    await focused(section('Dialog'));
+    await section('Dialog').getByRole('button', { name: 'Size L', exact: true }).click();
+    const dialog = body.getByRole('dialog', { name: 'A dialog in size L' });
+    await dialog.waitFor();
+    await page.goBack();
+    await dialog.waitFor({ state: 'detached' });
+    await landed('States');
+    await focused(section('States'));
+    await page.goForward();
+    await landed('Dialog');
+    await section('Menu').getByRole('button', { name: 'View', exact: true }).click();
+    const menu = body.getByRole('menu', { name: 'View' });
+    await menu.waitFor();
+    await index.getByRole('link', { name: 'Forms' }).click();
+    await menu.waitFor({ state: 'detached' });
+    await landed('States');
+    await focused(section('States'));
     assert.equal(await scheme.inputValue(), 'oodi-default-light');
     assert.equal(await phone.getAttribute('aria-pressed'), 'true');
     await page.goto(`${url}/gallery.html?entry=constructor&scheme=unknown&phone=no`);
-    await preview.getByRole('heading', { name: 'Colors', exact: true }).waitFor();
+    await landed('Colors');
     assert.equal(await scheme.inputValue(), 'oodi-default-dark');
     assert.equal(await phone.getAttribute('aria-pressed'), 'false');
   });
@@ -1560,27 +2010,34 @@ try {
       await probe.evaluate((el, html) => {
         el.innerHTML = html;
       }, html);
-      await assert.rejects(checkContrast(body, 'portal'), /"Faded"/);
+      await assert.rejects(checkContrast(probe, 'portal'), /"Faded"/);
     }
     await probe.evaluate((el) => el.remove());
   });
   await step('bundled palettes and touch type on a narrow device', async () => {
     const touch = await browser.newPage({ hasTouch: true, viewport: { width: 360, height: 720 } });
-    await touch.goto(`${url}/gallery.html`);
-    const frame = touch.getByTitle('Preview').contentFrame();
+    await touch.goto(`${url}/gallery.html?entry=Slider`);
+    const catalog = touch.getByTitle('Preview').contentFrame();
+    let frame = catalog.locator('#Slider');
+    const visit = async (name: string) => {
+      frame = catalog.locator('#' + name);
+      await frame.evaluate(el => el.scrollIntoView());
+    };
     const schemes = touch.getByRole('combobox', { name: 'Scheme' });
-    await touch.getByRole('combobox', { name: 'Entry' }).selectOption('Slider');
+    await poll(() => frame.evaluate(el => Math.abs(el.getBoundingClientRect().top) < 2));
+    assert(await touch.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    if (process.env.OODI_TEST_SHOTS) {
+      await touch.screenshot({ path: `${process.env.OODI_TEST_SHOTS}/gallery-touch-dark.png` });
+    }
     const opacity = frame.getByRole('slider', { name: 'Layer opacity' });
     await opacity.waitFor();
     for (const name of ['kauz-light', 'kauz-dark']) {
       await schemes.selectOption(name);
-      await frame.locator(`html[data-theme="${name.split('-')[1]}"]`).waitFor();
-      const value = await frame
-        .getByRole('main')
-        .evaluate((el) => getComputedStyle(el).getPropertyValue('--color-background-body').trim());
+      await catalog.locator(`html[data-theme="${name.split('-')[1]}"]`).waitFor();
+      const value = await frame.evaluate(el => getComputedStyle(el).getPropertyValue('--color-background-body').trim());
       assert.equal(value, name === 'kauz-dark' ? '#0e333e' : '#ffffff');
       // In kauz-light the ordinary accent falls below 3:1 on this track.
-      await sliderContrast(frame.getByRole('main'), name);
+      await sliderContrast(frame, name);
     }
     await frame
       .locator('[data-slider-track]')
@@ -1636,13 +2093,13 @@ try {
     assert.equal(await size.getAttribute('aria-valuenow'), '14');
     await session.detach();
 
-    await touch.getByRole('combobox', { name: 'Entry' }).selectOption('Stepper');
+    await visit('Stepper');
     const steps = frame.getByRole('list', { name: 'Task T435 steps' });
-    const middle = async (item: Locator) => {
-      const rect = await item.boundingBox();
-      assert(rect);
-      return rect.y + rect.height / 2;
-    };
+    // Measure in document coordinates while the swipe is still coasting.
+    const middle = (item: Locator) => item.evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      return scrollY + rect.y + rect.height / 2;
+    });
     for (const [label, end] of [
       ['Plan', steps.getByText('2m')],
       ['Review', steps.getByRole('button', { name: 'Remove review' })],
@@ -1655,11 +2112,11 @@ try {
       assert(Math.abs(line - (await middle(end))) <= 1, label);
       assert(Math.abs(line - (await middle(dot))) <= 1, label);
     }
-    await touch.getByRole('combobox', { name: 'Entry' }).selectOption('Type');
+    await visit('Type');
     const bodyType = frame.getByText('type-body', { exact: true });
     assert.equal(await bodyType.evaluate((el) => el.nextElementSibling!.textContent), '1rem · 400');
     // Small buttons take presses beyond their edge, and rows are as high as a finger needs.
-    await touch.getByRole('combobox', { name: 'Entry' }).selectOption('Button');
+    await visit('Button');
     const small = frame.getByRole('button', { name: 'Cancel', exact: true }).first();
     const reach = await small.evaluate((el) => {
       el.scrollIntoView({ block: 'center' });
@@ -1668,7 +2125,7 @@ try {
       return { height, inside: hit(-21) && hit(21), outside: hit(-24) || hit(24) };
     });
     assert.deepEqual(reach, { height: 28, inside: true, outside: false });
-    await touch.getByRole('combobox', { name: 'Entry' }).selectOption('ListRow');
+    await visit('ListRow');
     const row = frame.getByRole('list', { name: 'Rows that open' }).getByRole('button').first();
     assert((await row.boundingBox())!.height >= 44);
     const denseRow = frame.getByRole('list', { name: 'Changed files' }).getByRole('button').first();
@@ -1680,7 +2137,7 @@ try {
       ['Access tokens', 2, 1200, '14px'],
     ] as const) {
       await touch.setViewportSize({ width, height: 720 });
-      await frame.getByRole('main').evaluate(async (el, type) => {
+      await frame.evaluate(async (el, type) => {
         while (getComputedStyle(el).fontSize !== type) await new Promise(requestAnimationFrame);
       }, type);
       const buttons = frame.getByRole('list', { name: list }).getByRole('button');
@@ -1696,7 +2153,7 @@ try {
       assert.deepEqual(misses, [], list);
     }
     // Nor to the row below a table's header, or the next row's button.
-    await touch.getByRole('combobox', { name: 'Entry' }).selectOption('Table');
+    await visit('Table');
     const ports = frame.getByRole('table', { name: 'Ports', exact: true });
     await ports.waitFor();
     const taken = await ports.evaluate((el) => {
@@ -1717,7 +2174,7 @@ try {
     assert.deepEqual(taken, []);
     // Nor to the crumbs on the line above or below.
     await touch.setViewportSize({ width: 360, height: 720 });
-    await touch.getByRole('combobox', { name: 'Entry' }).selectOption('Breadcrumbs');
+    await visit('Breadcrumbs');
     const crumbs = frame.getByRole('navigation', { name: 'Current directory', exact: true }).getByRole('button');
     await crumbs.first().waitFor();
     const reached = await crumbs.evaluateAll((all) => {

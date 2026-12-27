@@ -53,17 +53,27 @@ this page separately from the app. It needs no backend, sign-in or session.
 The production build starts at `index.html` and its Tailwind scan excludes
 `src/ui/gallery/`. Keep examples there.
 
-**Entry** starts on Colors. Each sample shows the fill with the lowest
-contrast. Expand it for the ratios on each fill. **Scheme** switches between
-the bundled palettes. **Phone width** limits the preview iframe to 24rem
-(384px by default) and applies the touch type scale. Media queries, dialogs
-and portals see that viewport. The pointer still belongs to the actual device.
-Copy the URL to share a preview or reload it with the same entry, scheme
-and width. For example, [States on a phone](http://localhost:5173/gallery.html?entry=States&scheme=oodi-default-light&phone=1)
-opens the native field in the light scheme.
+The whole catalog lives in one scrolling preview. Use browser Find across
+examples, or Tab to a section link above the preview and press Enter. The
+first scale, Colors, shows the lowest contrast for each sample. Expand a
+sample for ratios on every fill.
+
+**Scheme** switches between the bundled palettes. **Phone width** limits
+the iframe to 24rem (384px by default) and applies the touch type scale.
+Media queries, dialogs and portals see that viewport. The pointer still
+belongs to the actual device. Both controls keep the examples mounted and
+preserve the position within the entry at the top of the preview.
+
+Copy an entry heading's link to share it with the current scheme and width.
+For example, [States on a phone](http://localhost:5173/gallery.html?entry=States&scheme=oodi-default-light&phone=1)
+opens at the native field in the light scheme. Jump links support Back and
+Forward. Scrolling alone leaves history alone.
 
 To add a component, default-export its examples from
-`src/ui/gallery/Name.gallery.tsx`. Its filename supplies the menu entry.
+`src/ui/gallery/Name.gallery.tsx`. The filename supplies its heading and
+`entry` parameter. New files appear under Other until you add the name to
+a group in `src/ui/gallery/main.tsx`. Keep shortcuts local to the example.
+Open popups, move focus and start timed announcements only on interaction.
 Use local data, give controls accessible names and show all variants and
 applicable states. For example, for a button that supports a disabled prop,
 
@@ -140,7 +150,7 @@ Components read tokens through the utilities of `theme.css`:
 | Elevation | `shadow-sm`, `shadow-md`, `shadow-lg` |
 | Focus | `focus-ring`; `focus-ring-inset` where the container clips it, as in rows; `focus-ring-field` on the box around an input |
 | Touch | `touch-target` on a `relative` control: 44px of height for a finger, without taking the space. `touch-target-wide` adds 44px of width on phones |
-| Motion | `duration-fast`, `duration-medium`, `duration-layout`; `ease-standard`, `ease-exit`; `animate-turn` for a spinner, `animate-attention` for what needs the user now |
+| Motion | `duration-fast`, `duration-medium`, `duration-layout`; `ease-standard`, `ease-exit`; `animate-dots` for Spinner, `animate-caret` for the text caret. State marks stay still |
 
 `text-accent` is a readable text color and `bg-accent-bg` the fill. Don't use
 `bg-accent`: a Tailwind color applies to every property, so it is the text color
@@ -208,7 +218,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Stepper`, `Step` | The steps in a process, with details, times, and actions |
 | `MeterRow`, `MeterPlot`, `DotPlot` | An icon and reading with a dot-matrix level or custom plot. Put the accessible name and value on the enclosing meter, image or link |
 | `ProgressBar` | A percentage of work completed or capacity used |
-| `EpicProgress` | An epic's finished, running and waiting-for-you tasks as shares of its total |
+| `EpicProgress` | An epic's finished, running, undecided and remaining tasks as shares of its total |
 | `SegmentedControl` | One of two to four options with short labels, all in view |
 | `SectionNav` | Vertical navigation beside a section, or on its own |
 | `Tabs`, `TabList`, `Tab`, `TabPanel` | Views in one place |
@@ -394,6 +404,8 @@ A `Switch` takes `checked`, `onChange`, and `tip` like a `Checkbox`. Use it for 
 immediate change such as including a document. While `loading` or `disabled` it
 keeps focus and ignores presses. Use a checkbox when a button applies the
 change, including **Planner may start tasks** in both forms.
+Keep the recess solid. In forced colors, both thumb positions use
+`ButtonText`. While loading, Orbit uses `ButtonText` on `ButtonFace`.
 
 For search, give `TextInput` a `type="search"`, an `icon`, and `clearable`.
 For typeahead on a list of choices use `Selector` with `search`, and to search
@@ -405,7 +417,10 @@ and label with the text. The **TextInput** gallery entry shows both uses.
 Page Down by ten, and Home and End go to the bounds. `formatValue` supplies
 the visible and spoken value. Keep `bg-thumb` against `bg-track` on both sides.
 The tokens check 3:1 contrast on every bundled scheme and the gallery test
-checks the rendered colors. With touch and pen, a tap on the track applies
+checks the rendered colors. Keep the track continuous. In forced colors,
+fill only the enabled thumb's interior with `CanvasText`. The disabled thumb
+stays hollow and the browser controls the focus outline on both components.
+With touch and pen, a tap on the track applies
 on release and a horizontal drag updates live. Leave vertical swipes and
 pinch zoom to the browser. Keep Base UI on pointer events here, as its native touch listener
 keeps changing the value after the browser cancels a pointer to scroll.
@@ -423,18 +438,50 @@ children. Space or Enter toggles it. Use `defaultOpen` for the initial state,
 or `open` and `onOpenChange` when the page also controls it. If focus is
 inside a panel when it closes, it returns to the trigger.
 
+`StateDot` keeps seven silhouettes at 8px, including on selected rows and in
+forced colors. Use a dashed ring for waiting, a half-filled disc for ready
+and a ring for done or idle. Information and work in progress share a filled
+disc, so name the state in text. A check means success.
+An amber exclamation mark signals a request for input. A red cross
+signals a failure. Keep the shape and label still.
+
+On phones, show a check for completed actions such as accepting a report.
+Use the information disc when work has only started, such as a requested merge.
+Once the forge confirms the merge, remove “Asked to merge.” and its disc.
+The task already shows the result. Avoid a second announcement.
+
+Use `StateDot size="md"` for the 14px mark beside a title. It shares the check
+and cross with `StatusIcon`. Keep the exclamation mark's stem continuous
+so it doesn't look like a menu. On a tint, inherit the label's ink.
+Keep the button's solid X for dismissal.
+
 `Stepper` is an ordered list with a label. Each `Step` takes a `status`
-(`pending`, `working`, `done`, `attention`, or `error`) and shows a `StateDot`.
-Set `current` for the active step if its status differs from `working`.
-Put a time or action in `end` and details in the children.
+(`pending`, `working`, `ready`, `done`, `attention`, or `error`) and shows
+a named `StateDot`. Set `current` for the active step if its status differs
+from `working`. Put a time or action in `end` and details in the children.
 
-`ProgressBar` takes a percentage. Use `formatValue` to say what it measures,
-or `hideLabel` where the surrounding text already gives the label and value.
-A named `Spinner` covers work with no known percentage.
+`ProgressBar` takes a percentage and fills two rows of dots in half-column
+steps. A partial reading always leaves at least one lit and one unlit column.
+Pass the unrounded value. The bar clamps it to 0–100 before drawing it or
+calling `formatValue`. The numeric `aria-valuenow` stays exact. The default
+text uses up to two decimal places and keeps partial readings distinct from
+0% and 100%. A custom formatter supplies both visible and spoken text.
+Use `aria-valuetext` for a more detailed spoken reading, as in Usage.
+`hideLabel` keeps the accessible name and value. Use a named `Spinner` for
+an unknown percentage.
 
-`EpicProgress` takes counts (`finished`, `running`, `needs`, `total`). Leave
-the remaining part empty. Always include the counts in nearby text since
-the bar is decorative.
+`EpicProgress` takes disjoint counts (`finished`, `running`, `needs`) and
+`total`. Finished tasks fill three rows, running tasks the bottom two,
+and tasks needing a decision the outer two. The remaining tasks are dim.
+A gap separates tasks while each fits in at least two columns. At smaller
+widths only groups have gaps, and each nonempty group keeps at least one
+column. Zero tasks draw nothing. Put the exact counts in visible text once,
+as in [the phone summaries](frontend.md#phones). The SVG is decorative.
+
+Both plots are still. `ProgressPlot` in `ui/dotPaths.tsx` measures their
+width with a ResizeObserver and limits them to 512 columns. Use `dotPath`
+and `dotStroke` from `ui/dots.ts` for the same round caps as the meters.
+`dotPaths` groups dots by brightness for meters, progress and Orbit.
 
 **Tabs.** `TabList` needs a `label`. Arrows, Home, and End move the focus, and
 Enter or Space opens the tab, as opening one can load or move things. Tab leaves
@@ -451,7 +498,8 @@ the section. Search clears the current marker and can show counts in `meta`.
 
 **Banners.** `error` and `warning` are for what the user should act on or know.
 Pass `role="alert"` for one that appears after an action. `actions` go below the
-text where there is no room.
+text where there is no room. A warning gets the attention mark. A failure
+gets the cross. Keep the mark decorative so the alert reads the text once.
 
 **Links.** `to` is a page of oodi and `href` another site, which opens in a new
 tab and says so. Links are underlined on hover, and always in a `Banner`.
@@ -469,6 +517,10 @@ shorter, as with costs. The pointer and Left and Right move through time.
 for counts. A `Token` is a square label for a fact. Its colors are categories, as
 in a forge's states, and amber (`yellow`) is still only for what needs the user.
 It can be a link (`to`, `href`) or have `onRemove`, not both.
+Pass `shape` when the token names a state. Warning and error badges include
+their mark by default. On `Badge` and `BadgeLink`, pass `icon={null}` for
+a count or when the same mark already appears on that row. Leave categories
+and action icons alone.
 
 **Cards** over a terminal take an `elevation`, and `glass` follows `popup-opacity`
 and `popup-blur`. A `CopyButton`'s `text` can be a function for a value made on each
@@ -533,7 +585,18 @@ A `Thumbnail` in the attachments slot takes the image's `name`, `src`,
 `onAnswer`, and optionally `disabled` and `canExplainDenial`. Permissions use
 the muted warning color and questions use the muted accent. Only text and
 buttons use the matching text colors. Inputs keep their own surface and
-text colors. The card keeps the choices and write-ins.
+text colors. The card keeps the choices and write-ins. Put one attention
+mark on the permission title, both inline and on the phone page. Leave
+the command, choices and ordinary questions unmarked.
+
+Keep keyboard focus inside inline choices so scrolling won't clip it.
+On the primary permission choice and selected answers, use the label color
+for the 2px outline. A −3px offset leaves 1px of fill outside the ring and
+keeps it clear of the label even with 4px compact padding. Secondary choices
+and forced colors keep the standard inset ring. In the gallery, Tab from
+the denial reason through the choices and Shift+Tab back. Select a check
+with Space and tab back to it to see focus alongside selection.
+
 For a separate answer box, pass `writeIn={{ text, read }}` to the active
 card. This hides the card's own write-in for a single question. Both
 the card's Answer button and `read.current()` use that text with the
@@ -551,11 +614,18 @@ asks. A command wraps instead of scrolling in a box, choices are full-width butt
 **Answer in words** opens a field below them. Both forms answer through `requestAnswers.ts`.
 `ProblemCard` has the same shape for a failure: a title, the error, `choices` with at most
 one `primary`, and optionally `onWords`, whose text stays until the card goes. Say in
-`wordsNote` if it didn't arrive.
+`wordsNote` if it didn't arrive. Set `failed` to show a cross. Otherwise the
+card asks for action and shows the attention mark.
 
 Use `Message` inside the list and `MessageNotice` for an entry without a sender.
+Pass `shape` for a failed turn or an informational usage limit notice. The log
+announces it. Keep the current pause or request in the chat header.
 `ToolCalls` takes a stable key per call and `openPath` for its file links. A
-pending call waits with a still clock. See [Chat](chat.md#transcript-rows).
+pending call waits with a still clock. A check means complete and a cross
+means failed. These marks use fixed paths on Orbit's five-column grid via
+`dotPaths`. Keep the clock hands solid. Only a running call uses Orbit.
+Keep every `StatusIcon` in the same 14px square and name the state once
+in the summary, including when folded. See [Chat](chat.md#transcript-rows).
 Use `MarkdownBody` in `AgentMarkdown` for chat and task reports. Its compact
 spacing leaves code controls and KaTeX to their own renderers. Use `Prose`
 for a Markdown file preview and `Prose dense` for documentation in an editor
@@ -577,7 +647,11 @@ come, such as an expiry. Hovering shows the time in full.
 **Viewers.** Pass the terminal's `fontSize` to the outer `ViewerPanel`. Use
 `plain` inside it for controls at the regular UI scale. A `ViewerRow` with
 `selection="current"` sets `aria-current` and the solid accent fill. Its text
-and icons must inherit the foreground. Use `inactive` when another panel has
+and icons must inherit the foreground. In forced colors, only the current row
+gets a 2px inset `CanvasText` outline. Keep it inside the scroll edges and
+leave focus rings on the controls. Use `Canvas` and `CanvasText` on the
+history graph too, since oodi's theme can differ from the system palette.
+Use `inactive` when another panel has
 the keyboard. The viewer handles row navigation and provides keyboard
 shortcuts for its hints. Give a `ResizeHandle` a label and the pointer handler
 from `useSidebarResize`.
@@ -598,11 +672,30 @@ syntax colors. An identifier in text is `Text` with `mono`, not `Code`.
 **Git diffs.** Pass the sign and text separately to `DiffLine`. Both inherit
 the line color and only the text is selectable. The fill uses the same color
 at the opacity checked in `tokens.ts`. Pass `selected` to `DiffStat` on a
-solid accent row so the counts inherit its ink and the bar uses shapes.
+solid accent row so the counts and grid inherit its ink. Additions fill
+three rows and deletions the outer two, also in forced colors. A mixed
+change leaves one of nine columns blank between the groups and reserves at
+least one for each. The signed counts and accessible name give exact totals.
+Use `showZeroes` for section totals. Two zeroes have no grid.
 
-**Loading.** Use `LoadingText` where there are words: `sm` in toolbars, `md` in a
-page, and `lg`, with the spinner above, for a pane or dialog that loads as a
-whole. `Spinner` with a `label` is for places without room for them.
+**Loading.** Use `LoadingText` with `sm` (14px) in toolbars, `md` (20px)
+beside a page message and `lg` (36px) above the text on a pane or dialog
+cover. `compact` always uses 14px and keeps the full text for screen readers.
+Use `truncate` to shorten only the visible label. `loading={false}` shows
+text alone. Add `reserveSpinner` when the same inline label stays in place
+while another control shows the spinner, as in Health and the connection
+dialog. Leave it off for errors and retries that start with plain text.
+
+Use `announce={false}` inside an existing status or log. Give a standalone
+`Spinner` a `label`. A submitting `Button` keeps its content in the layout
+and centers a decorative spinner in the button’s ink over it. Use
+`color="inherit"` for a spinner on a fill.
+
+Orbit lights a short arc on the meter grid, five dots across at 14px and
+seven at 20px and 36px. The gallery compares Sweep, Wave and Bloom at the
+same sizes. Use Orbit for a short wait and a still `StateDot` for ongoing work.
+Both reduced motion and `animations = false` show Orbit's first frame with
+the same bright arc and dim trail. Keep the label meaningful without movement.
 
 **Tooltips** don't show on touchscreens, except with `onPress`, for an element that
 does nothing else when pressed. A click, tap, Enter or Space toggles that tooltip.
@@ -630,6 +723,10 @@ other items in view.
 
 **Empty states** announce their title and description, politely, when they
 appear or change. One in a hidden page stays silent. `flex-1` centers one in a column.
+Keep the caller's `icon` when it identifies the page. Without an icon, a
+full empty state shows decorative terminal eyes in the spare space above
+the title when that space is at least 15rem wide and 4rem tall. The mark
+never moves the text or actions. Compact states skip it.
 Don't add `min-h-0` or a fixed height: in a short window it would cover what is
 above it instead of scrolling.
 

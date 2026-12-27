@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { BaseButton, Button } from './Button';
 import { cardFrame } from './Card';
 import { TextArea } from './Field';
+import { StateDot } from './StateDot';
 import { Text } from './Text';
 
 type Kind = 'warning' | 'question' | 'error';
@@ -105,6 +106,20 @@ export function Words({ kind, label, send, open: initial = false, disabled, note
   );
 }
 
+/** One mark on the decision or failure, outside its command and choices. */
+export function RequestTitle({ kind, title }: { kind: Kind; title: string }) {
+  return (
+    <Text weight="semibold" className="flex shrink-0 gap-1.5 whitespace-pre-wrap">
+      {kind !== 'question' && (
+        <span className="flex h-lh shrink-0 items-center">
+          <StateDot shape={kind === 'error' ? 'error' : 'attention'} size="md" className="text-inherit" />
+        </span>
+      )}
+      <span className="min-w-0">{title}</span>
+    </Text>
+  );
+}
+
 export function Head({
   kind,
   from,
@@ -119,9 +134,9 @@ export function Head({
   return (
     <div className={`flex flex-col gap-1 ${TINT[kind]}`}>
       {from != null && <Text variant="supporting">{from}</Text>}
-      <Text weight="semibold" className="whitespace-pre-wrap" data-request-text>
-        {title}
-      </Text>
+      <div data-request-text>
+        <RequestTitle kind={kind} title={title} />
+      </div>
       {children}
     </div>
   );

@@ -1,6 +1,6 @@
 /** The chat's scroller on a desktop and a phone, in light and dark: leaving a reply amid its text, and coming back. */
 import assert from 'node:assert/strict';
-import { chromium, type BrowserType, type Page } from 'playwright';
+import { chromium, type BrowserType, type Locator, type Page } from 'playwright';
 import {
   checkContrast,
   engines,
@@ -449,22 +449,69 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
     const group = tools.getByRole('button', { name: '2 tool calls', expanded: true });
     await group.waitFor();
     assert(await hasFocus(build));
-    const update = { type: 'tool_update', id: 'two', status: 'pending', title: null, output: null, edits: [] };
-    await send(update);
-    const test = tools.getByRole('button', { name: 'Pending Test just test' });
-    await test.locator('[data-status="pending"]').waitFor();
+    // Read all three boxes in the same frame while the transcript follows.
+    const geometry = async (button: Locator, title = 'Test') => {
+      const { row, mark, label, hidden } = await button.getByText(title, { exact: true }).evaluate((text) => {
+        const button = text.closest('button')!;
+        const icon = button.querySelector('[data-status], [data-spinner]')!;
+        if (icon.hasAttribute('data-status')) {
+          if (icon.getAnimations({ subtree: true }).length || !icon.querySelector('[data-level="lit"]'))
+            throw new Error(icon.outerHTML);
+        }
+        return {
+          row: button.getBoundingClientRect().toJSON(),
+          mark: icon.getBoundingClientRect().toJSON(),
+          label: text.getBoundingClientRect().toJSON(),
+          hidden: icon.getAttribute('aria-hidden'),
+        };
+      });
+      assert.equal(hidden, 'true');
+      assert.deepEqual([mark.width, mark.height], [14, 14]);
+      assert(Math.abs(mark.y + 7 - row.y - row.height / 2) < 1);
+      return [row.width, row.height, mark.x - row.x, label.x - row.x, label.width];
+    };
+    const running = tools.getByRole('button', { name: 'Running Test just test', exact: true });
     await atBottom('after the second call');
+    const original = await geometry(running);
+    const building = await geometry(build, 'Build');
+    assert.equal(await tools.locator('[data-spinner]:visible').count(), 2);
+    assert.equal(await tools.getByRole('progressbar').count(), 0);
+    const update = { type: 'tool_update', id: 'two', status: 'pending', title: null, output: null, edits: [] };
+    await send({ type: 'permission', request_id: 'check', title: 'Run the tests?', detail: null, tool_call_id: 'two', options });
+    const permission = chat.getByRole('region', { name: 'Permission', exact: true });
+    await permission.locator('[data-state-shape="attention"][aria-hidden="true"]').waitFor();
+    const test = tools.getByRole('button', { name: 'Pending Test just test', exact: true });
+    await test.locator('[data-status="pending"]').waitFor();
+    assert.deepEqual(await geometry(test), original);
+    assert.equal(await tools.locator('[data-state-shape]').count(), 0);
+    await send(update);
+    await send({ type: 'request_done', request_id: 'check', outcome: 'Allowed' });
+    await permission.waitFor({ state: 'detached' });
+    await test.locator('[data-status="pending"]').waitFor();
+    assert.equal(await tools.locator('[data-spinner]:visible').count(), 1);
     if (phone) {
       for (const button of [build, test, group]) assert((await button.boundingBox())!.height >= 44);
       await group.tap();
     } else await group.press('Space');
-    const summary = tools.getByRole('button', { name: 'Pending Test just test 2', expanded: false });
+    const summary = tools.getByRole('button', { name: 'Pending Test just test 2', exact: true, expanded: false });
     await summary.locator('[data-status="pending"]').waitFor();
     assert.equal(await tools.getByRole('button').count(), 1);
     assert.equal(await summary.locator('[data-spinner]').count(), 0);
+    const folded = await geometry(summary);
+    assert.equal(await tools.locator('[data-spinner]:visible').count(), 0);
+    await send({ ...update, status: 'running' });
+    const active = tools.getByRole('button', { name: 'Running Test just test 2', exact: true });
+    assert.deepEqual(await geometry(active), folded);
+    assert.equal(await tools.locator('[data-spinner]:visible').count(), 1);
     await send({ ...update, status: 'failed', output: 'No tests' });
-    const failed = tools.getByRole('button', { name: 'Error: No tests Test just test 2' });
+    const failed = tools.getByRole('button', { name: 'Error: No tests Test just test 2', exact: true });
+    assert.deepEqual(await geometry(failed), folded);
     await failed.press('Enter');
+    assert.deepEqual(await geometry(tools.getByRole('button', { name: 'Error: No tests Test just test', exact: true })), original);
+    await send({ ...update, id: 'one', status: 'completed' });
+    const completed = tools.getByRole('button', { name: 'Complete Build just build', exact: true });
+    assert.deepEqual(await geometry(completed, 'Build'), building);
+    assert.equal(await tools.locator('[data-spinner]').count(), 0);
     await tools.getByRole('group', { name: 'Code' }).waitFor();
     assert(await hasFocus(group));
     await checkContrast(tools, name);

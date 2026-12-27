@@ -5,7 +5,7 @@
 // The command palette and Go to, in both color schemes, in Chromium on a desktop and WebKit on a tablet. Phones have neither.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { webkit, type Locator } from 'playwright';
@@ -105,23 +105,84 @@ try {
         const options = dialog.getByRole('option');
         const closed = () => dialog.waitFor({ state: 'hidden' });
         /** The option the field points to, which is the one that looks and says so. */
-        const highlighted = async () => {
+        const highlighted = async (forced = false) => {
           const found = await field.evaluate((input) => {
-            const rows = [...document.querySelectorAll('dialog[open] [role="option"]')];
+            const dialog = input.closest('dialog')!;
+            const rows = [...dialog.querySelectorAll('[role="option"]')];
             const active = input.getAttribute('aria-activedescendant');
+            const styles = rows.map((row) => getComputedStyle(row));
+            const surface = getComputedStyle(dialog).backgroundColor;
+            const transparent = 'rgba(0, 0, 0, 0)';
             return {
+              index: rows.findIndex((row) => row.id === active),
+              selected: rows.flatMap((row, i) => row.matches('[aria-selected="true"]') ? [i] : []),
+              marked: rows.flatMap((row, i) => row.matches('[data-highlighted]') ? [i] : []),
+              filled: styles.flatMap((style, i) =>
+                style.backgroundColor !== transparent && style.backgroundColor !== surface ? [i] : []),
+              outlined: styles.flatMap((style, i) =>
+                style.outlineStyle === 'solid' && style.outlineWidth === '2px' && style.outlineOffset === '-2px' &&
+                style.outlineColor !== transparent && style.outlineColor !== style.backgroundColor ? [i] : []),
+              shadows: styles.filter((style) => style.boxShadow !== 'none').length,
               count: rows.length,
-              ways: [
-                rows.findIndex((row) => row.id === active),
-                rows.findIndex((row) => row.getAttribute('aria-selected') === 'true'),
-                rows.findIndex((row) => getComputedStyle(row).boxShadow.includes('3px 0px 0px 0px inset')),
-              ],
-              marked: rows.filter((row) => row.matches('[data-highlighted]')).length,
             };
           });
-          assert.equal(new Set(found.ways).size, 1, JSON.stringify(found));
-          assert.equal(found.marked, found.count ? 1 : 0, JSON.stringify(found));
-          return found.ways[0];
+          const expected = found.count ? [found.index] : [];
+          assert.deepEqual(found.selected, expected);
+          assert.deepEqual(found.marked, expected);
+          assert.deepEqual(found.outlined, forced ? expected : []);
+          if (!forced) {
+            assert.deepEqual(found.filled, expected);
+            assert.equal(found.shadows, 0);
+          }
+          return found.index;
+        };
+        // Hover paints a gradient on a child. Sample the rendered leading padding, clear of text and corners.
+        const checkPixels = async (outlineAt = -1) => {
+          const png = await dialog.screenshot({ scale: 'css', animations: 'disabled' });
+          const samples = await dialog.evaluate(async (el, data) => {
+            const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+            const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+            ctx.drawImage(bitmap, 0, 0);
+            const origin = el.getBoundingClientRect();
+            return [...el.querySelectorAll('[role="option"]')].slice(0, 3).map((row) => {
+              const box = row.getBoundingClientRect();
+              const x = Math.round(box.left - origin.left);
+              const y = Math.round(box.top + box.height / 2 - origin.top);
+              const pixel = (dx: number) => Array.from(ctx.getImageData(x + dx, y, 1, 1).data);
+              return { edge: pixel(1), fill: pixel(5) };
+            });
+          }, png.toString('base64'));
+          // Allow for dithering in the hover gradient.
+          const distinct = (a: number[], b: number[]) => a.some((value, i) => Math.abs(value - b[i]) >= 8);
+          if (outlineAt < 0) {
+            const [plain, active, hovered] = samples;
+            assert(distinct(active.fill, plain.fill), 'selection differs from the adjacent row');
+            assert(distinct(active.fill, hovered.fill), 'selection differs from hover');
+          }
+          assert.deepEqual(samples.map(({ edge, fill }) => distinct(edge, fill)), [0, 1, 2].map((i) => i === outlineAt));
+          return png;
+        };
+        const keyboardSelection = async (name: string) => {
+          if (phone) return;
+          await options.nth(2).hover();
+          await poll(async () => (await highlighted()) === 2);
+          await page.keyboard.press('ArrowUp');
+          await settled(page);
+          assert.equal(await highlighted(), 1);
+          assert(await options.nth(2).evaluate((row) => row.matches(':hover')));
+          const png = await checkPixels();
+          if (shots) writeFileSync(`${shots}-${scheme}-${name}-keyboard.png`, png);
+          await page.emulateMedia({ forcedColors: 'active' });
+          await settled(page);
+          assert.equal(await highlighted(true), 1);
+          await checkPixels(1);
+          await page.keyboard.press('ArrowUp');
+          await settled(page);
+          assert.equal(await highlighted(true), 0);
+          await checkPixels(0);
+          await page.emulateMedia({ forcedColors: 'none' });
+          await settled(page);
+          assert.equal(await highlighted(), 0);
         };
         /** All in one task, before React can show the first: typing is an input event, and other names are keys. */
         const burst = (...events: (string | { type: string })[]) =>
@@ -142,6 +203,7 @@ try {
           await dialog.getByRole('listbox', { name: 'Commands', exact: true }).waitFor();
           assert.equal(await field.getAttribute('aria-autocomplete'), 'list');
           await capture('commands', dialog);
+          await keyboardSelection('commands');
           await field.fill('window');
           await capture('commands-query', dialog);
           await field.fill('zzz');
@@ -155,6 +217,7 @@ try {
           await capture('go-to', dialog);
           await field.fill('navigation');
           await capture('go-to-query', dialog);
+          await keyboardSelection('go-to');
           await dialog.getByRole('button', { name: 'ctrl+/: Filter by type' }).click();
           await capture('go-to-help', dialog);
           await field.fill('zzz');

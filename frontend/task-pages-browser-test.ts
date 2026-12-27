@@ -380,6 +380,40 @@ try {
         await show(page, '/usage');
       }));
 
+    await step(`${scheme} ${device.name}: individual requests and failures in Needs you`, () => onTablet(async () => {
+      await show(page, '/tasks/2');
+      await page.evaluate(async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const { tasks } = useStore.getState();
+        const draft = {
+          ...tasks[0], id: 3, phase: 'ready', readiness: 'draft',
+          pr: { forge: 'github', number: 3, status: 'draft', checks: 'success', failed: [] },
+        };
+        useStore.setState({ tasks: [
+          ...tasks.map((task: { id: number }) => ({
+            ...task, attention: { reason: task.id === 1 ? 'question' : 'error', since: Date.now() / 1000 },
+          })),
+          draft,
+        ] });
+      });
+      const group = page.locator('[data-task-group="attention"]');
+      const draft = group.getByRole('button', { name: /Pull request is a draft/ });
+      await draft.locator('[data-state-shape="attention"]').waitFor();
+      assert.equal(await draft.locator('svg').count(), 1, 'the state replaces the stage icon');
+      for (const [id, text, shape] of [[2, 'Error', 'error'], [1, 'Waiting for an answer', 'attention']] as const) {
+        const row = group.locator(`[data-task-row="${id}"]`);
+        await row.getByRole('button', { name: new RegExp(text) }).waitFor();
+        assert.equal(await row.locator('[data-state-shape]').getAttribute('data-state-shape'), shape);
+        await press(row.getByText(text, { exact: true }));
+        const banner = page.locator(`[data-task-detail="${id}"] [data-status="${shape === 'error' ? 'error' : 'warning'}"]`);
+        const mark = banner.locator('[data-state-shape]');
+        assert.equal(await mark.getAttribute('data-state-shape'), shape);
+        assert.equal(await mark.getAttribute('aria-hidden'), 'true');
+        const current = page.locator(`[data-task-detail="${id}"] [aria-current="step"]`);
+        await current.getByRole('img', { name: shape === 'error' ? 'Failed' : 'Needs you' }).waitFor();
+      }
+    }));
+
     await step(`${scheme} ${device.name}: a task's list and links`, () => onTablet(async () => {
       await show(page, '/tasks');
       const row = page.locator('[data-task-row="2"]');

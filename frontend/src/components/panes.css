@@ -1,3 +1,9 @@
+/* Recent windows covers the stage. A chat or editor can cover just its terminal. */
+[data-panes-stage][inert],
+[data-pane-id][inert] {
+  --spinner-play-state: paused;
+}
+
 /* Recent windows. The gaps shrink with each split in the preview. */
 [data-thumbnail-pane] {
   position: absolute;

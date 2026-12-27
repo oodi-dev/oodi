@@ -163,6 +163,9 @@ try {
       await go(page, `/epics/${epic}`);
       await page.locator(`[data-phone-task="${reviewed}"]`).getByRole('button').tap();
       await at(page, `/tasks/${reviewed}`);
+      const mark = permission.locator('[data-state-shape]');
+      assert.equal(await mark.getAttribute('data-state-shape'), 'attention');
+      assert.equal(await mark.getAttribute('aria-hidden'), 'true');
       await permission.getByRole('button', { name: 'Allow once' }).tap();
       await place(page).getByText('Needs you').waitFor();
       // The reviewer asks as well.
@@ -170,6 +173,7 @@ try {
       await permission.getByRole('button', { name: 'Deny', exact: true }).tap();
       await stop.waitFor();
 
+      assert.equal(await stop.locator('[data-state-shape]').getAttribute('data-state-shape'), 'attention');
       chat = 'refuse';
       await words(`Refused ${name}`);
       await stop.getByText('It didn’t reach the agent. Send it again.').waitFor();

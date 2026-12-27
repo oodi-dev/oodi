@@ -1,6 +1,7 @@
 // Adapted from shadcn/ui's slider. See third-party/shadcn-ui/NOTICE.
 import { Slider as Base } from '@base-ui/react/slider';
 import { useRef } from 'react';
+import { cn } from './cn';
 import { Field, type FieldProps } from './Field';
 
 export interface SliderProps extends FieldProps {
@@ -85,7 +86,12 @@ export function Slider({ min, max, step = 1, value, onChange, formatValue = Stri
           <Base.Thumb
             data-slider-thumb
             aria-valuetext={text.trim()}
-            className="size-4 rounded-full bg-thumb focus-ring-field data-disabled:after:absolute data-disabled:after:inset-0.5 data-disabled:after:rounded-full data-disabled:after:bg-track not-data-disabled:hover:shadow-md not-data-disabled:active:shadow-sm pointer-coarse:size-5 forced-colors:border"
+            className={cn(
+              'size-4 rounded-full bg-thumb focus-ring-field pointer-coarse:size-5 forced-colors:border',
+              'not-data-disabled:hover:shadow-md not-data-disabled:active:shadow-sm',
+              'after:absolute after:rounded-full data-disabled:after:inset-0.5 data-disabled:after:bg-track',
+              'forced-colors:not-data-disabled:after:inset-0 forced-colors:not-data-disabled:after:bg-[CanvasText]',
+            )}
           />
         </Base.Control>
         <span aria-hidden className="min-w-12 text-end type-body text-primary tabular-nums">

@@ -54,6 +54,7 @@ export function progressLine(
   since: string,
 ) {
   if (!total) return plannerAsks ? 'Planner needs you' : 'No tasks';
+  const remaining = total - finished - running - needs;
   return [
     total === 1 && finished
       ? '1 finished'
@@ -63,6 +64,7 @@ export function progressLine(
     news && `${news} since ${since}`,
     running ? `${running} running` : !needs && !afterMerge && !plannerAsks && finished < total && 'nothing running',
     needs && `${needs} ${needs === 1 ? 'needs' : 'need'} you`,
+    remaining > 0 && `${remaining} remaining`,
     afterMerge && `${afterMerge} ${afterMerge === 1 ? 'needs' : 'need'} you after merging`,
     plannerAsks && 'planner needs you',
   ]

@@ -21,6 +21,7 @@ import {
   touchMisses,
   waitForAsync,
 } from './browser-test-utils';
+import type { ChatSnapshot } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const shots = process.env.OODI_PAGES_SCREENSHOTS;
@@ -85,6 +86,7 @@ type Task = {
   phase: string;
   readiness: string | null;
   accepted: boolean;
+  workspace: number;
   implementer_pane: string | null;
   merge_requested_at: number | null;
 };
@@ -101,6 +103,14 @@ const paneOf = (id: number) =>
 const bar = (page: Page) => page.locator('[data-screen-bar]:visible');
 const place = (page: Page) => page.locator('[data-place]:visible');
 const card = (page: Page) => page.locator('[data-request-card]:visible');
+async function checkOutcome(page: Page, title: string, shape: 'success' | 'info', region = page.getByRole('status')) {
+  const outcome = region.filter({ hasText: title });
+  await outcome.waitFor();
+  assert.equal(await outcome.innerText(), title);
+  const mark = outcome.locator('[data-state-shape]');
+  assert.equal(await mark.getAttribute('data-state-shape'), shape);
+  assert.equal(await mark.getAttribute('aria-hidden'), 'true');
+}
 const press = (page: Page, name: string | RegExp) =>
   page.locator('[data-phone-page]').getByRole('button', { name, exact: true }).tap();
 const action = (page: Page, name: string | RegExp) => bar(page).getByRole('button', { name, exact: true });
@@ -247,6 +257,27 @@ try {
     page.setDefaultTimeout(10_000);
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
+    // Let live updates overtake the merge or retry reply.
+    let holdReply: Promise<void> | null = null;
+    await page.routeWebSocket(/\/ws\/control/, (socket) => {
+      const server = socket.connectToServer();
+      let heldId: string | undefined;
+      socket.onMessage((message) => {
+        if (!holdReply) return server.send(message);
+        const { type, action, request_id } = JSON.parse(String(message));
+        if (type === 'task_action' && ['merge', 'retry'].includes(action.type)) heldId = request_id;
+        server.send(message);
+      });
+      server.onMessage(async (message) => {
+        if (!heldId) return socket.send(message);
+        const { type, request_id } = JSON.parse(String(message));
+        if (type === 'command_result' && request_id === heldId) {
+          heldId = undefined;
+          await holdReply;
+        }
+        socket.send(message);
+      });
+    });
     await signIn(page, `${url}/`);
     // WebKit's scrollbar takes presses at the edge, which an iPhone's doesn't. A toast shows if a merge takes longer.
     await page.addStyleTag({ content: '::-webkit-scrollbar, [data-toast-id] { display: none }' });
@@ -262,7 +293,7 @@ try {
         await needs.evaluateAll((all) => all.map((el) => Number((el as HTMLElement).dataset.phoneTask))),
         [asking, denied, merging, reported],
       );
-      await page.locator('[data-phone-progress]').getByText('5 of 17 tasks finished · 4 need you').waitFor();
+      await page.locator('[data-phone-progress]').getByText('5 of 17 tasks finished · 4 need you · 8 remaining').waitFor();
       await look(page, 'epic', name);
     });
 
@@ -307,7 +338,7 @@ try {
       await look(page, 'permission', name);
       await card(page).getByRole('button', { name: 'Allow once' }).tap();
       await card(page).waitFor({ state: 'hidden' });
-      await page.getByText('Answered.', { exact: true }).waitFor();
+      await checkOutcome(page, 'Answered.', 'success');
       await look(page, 'answered', name);
     });
 
@@ -329,6 +360,7 @@ try {
       await confirm.getByRole('button', { name: 'Accept' }).tap();
       await action(page, `Next: T${merging}`).tap();
       await at(page, `/tasks/${merging}`);
+      await page.locator('[data-phone-step="merge"]').getByRole('img', { name: 'Ready', exact: true }).waitFor();
       await look(page, 'merge', name);
     });
 
@@ -345,7 +377,44 @@ try {
       await at(page, `/tasks/${merging}`);
     });
 
-    await step(`${name}: merging asks first`, async () => {
+    const queue = path.join(gh, 'pr', 'queue');
+    const mergeStep = page.locator('[data-phone-step="merge"]');
+    const checkMergeStep = async (text: string, shape: 'done' | 'error') => {
+      await mergeStep.getByText(text, { exact: true }).waitFor({ timeout: 30_000 });
+      const mark = mergeStep.getByRole('img', { name: shape === 'done' ? 'Done' : 'Failed', exact: true });
+      await mark.waitFor();
+      assert.equal(await mark.getAttribute('data-state-shape'), shape);
+    };
+    const retry = async () => {
+      await card(page).getByRole('button', { name: 'Retry' }).tap();
+      await confirm.getByRole('button', { name: 'Retry' }).tap();
+    };
+    const blockCleanup = async (id: number) => {
+      const { worktree } = await get<{ worktree: string }>(`/workspaces/${(await taskOf(id)).workspace}`);
+      const notes = path.join(worktree, 'notes.txt');
+      writeFileSync(notes, 'mine');
+      return { notes, worktree };
+    };
+    const completeQueuedMerge = async (id: number) => {
+      writeFileSync(path.join(gh, 'pr', 'state'), 'MERGED\n');
+      await poll(async () => (await taskOf(id)).phase === 'done', { timeout: 30_000, message: `T${id} didn't finish` });
+      rmSync(path.join(gh, 'pr', 'queued'));
+      rmSync(queue);
+    };
+    const confirmMerge = async () => {
+      await action(page, 'Merge').tap();
+      await confirm.getByRole('button', { name: 'Merge' }).tap();
+    };
+    const checkMerged = async (id: number, changes = false) => {
+      const result = changes
+        ? page.getByRole('heading', { name: 'No changes to show' })
+        : place(page).getByText('Merged', { exact: true });
+      await result.waitFor({ timeout: 30_000 });
+      await at(page, `/tasks/${id}${changes ? '?changes' : ''}`);
+      assert.equal(await page.getByText('Asked to merge.').count(), 0);
+      assert.equal(await page.locator('[data-phone-outcome], [data-phone-page] [data-status="info"]').count(), 0);
+    };
+    await step(`${name}: merging asks first and retires the receipt when the queue clears`, async () => {
       // The next one asks once more after its report.
       const reportedPane = await paneOf(reported);
       await post(`/panes/${reportedPane}/prompt`, { prompt: 'four choices', wait: false });
@@ -354,8 +423,64 @@ try {
       await confirm.getByText('Asks GitHub to merge it').waitFor();
       await confirm.getByRole('button', { name: 'Back' }).tap();
       assert.equal((await taskOf(merging)).merge_requested_at, null);
-      await action(page, 'Merge').tap();
-      await confirm.getByRole('button', { name: 'Merge' }).tap();
+      writeFileSync(queue, '');
+      await confirmMerge();
+      await place(page).getByText('Merging', { exact: true }).waitFor();
+      await page.locator('[data-phone-step="merge"]').getByText(/^Requested ·/).waitFor();
+      await checkOutcome(page, 'Asked to merge.', 'info');
+      await look(page, 'task-queued', name);
+      rmSync(path.join(gh, 'pr', 'queued'));
+      await card(page).getByText(/GitHub dropped the merge/).waitFor({ timeout: 30_000 });
+      const retryReply = Promise.withResolvers<void>();
+      holdReply = retryReply.promise;
+      await retry();
+      await readiness(merging, 'mergeable');
+      const checkManualMerge = async () => {
+        await action(page, 'Merge').waitFor();
+        await mergeStep.getByText('Waiting for you to merge').waitFor();
+        await at(page, `/tasks/${merging}`);
+        assert.equal(await page.getByText(/Retrying/).count(), 0);
+      };
+      await checkManualMerge();
+      assert.equal(await page.locator('[data-phone-outcome]').count(), 0, 'the dropped request stays gone');
+      retryReply.resolve();
+      holdReply = null;
+      await checkManualMerge();
+      await page.locator('[data-phone-step="implement"]').getByRole('button').tap();
+      await action(page, `Back to T${merging}`).tap();
+      await checkManualMerge();
+      const mergeReply = Promise.withResolvers<void>();
+      holdReply = mergeReply.promise;
+      await confirmMerge();
+      await mergeStep.getByText(/^Requested ·/).waitFor();
+      await at(page, `/tasks/${merging}`);
+      assert.equal(await page.locator('[data-phone-outcome]').count(), 0, 'a new merge cannot revive Retry');
+      mergeReply.resolve();
+      holdReply = null;
+      await checkOutcome(page, 'Asked to merge.', 'info');
+      const { notes, worktree } = await blockCleanup(merging);
+      writeFileSync(path.join(gh, 'pr', 'state'), 'MERGED\n');
+      await checkMergeStep('Merged · cleanup blocked', 'done');
+      await card(page).getByText(/uncommitted changes/).waitFor();
+      await page.getByText(worktree, { exact: true }).waitFor();
+      assert.equal(await page.getByText('Asked to merge.').count(), 0);
+      await look(page, 'cleanup-blocked', name);
+      rmSync(path.join(gh, 'pr', 'queued'));
+      rmSync(queue);
+      rmSync(notes);
+      const release = Promise.withResolvers<void>();
+      holdReply = release.promise;
+      await retry();
+      await checkMergeStep('Merged', 'done');
+      await card(page).waitFor({ state: 'hidden' });
+      release.resolve();
+      await action(page, `Next: T${reported}`).waitFor();
+      holdReply = null;
+      await checkMerged(merging);
+      await page.locator('[data-phone-step="implement"]').getByRole('button').tap();
+      await action(page, `Back to T${merging}`).tap();
+      await checkMerged(merging);
+      await look(page, 'task-merged', name);
       await action(page, `Next: T${reported}`).tap();
       await at(page, `/tasks/${reported}`);
     });
@@ -376,7 +501,7 @@ try {
       await look(page, 'report', name);
       await action(page, 'Accept').tap();
       await confirm.getByRole('button', { name: 'Accept' }).tap();
-      await page.getByText('Accepted. Nothing else needs you.').waitFor();
+      await checkOutcome(page, 'Accepted. Nothing else needs you.', 'success');
       // The round has replaced its own places.
       await action(page, `Back to T${reported}`).tap();
       await action(page, `Back to E${epic}`).tap();
@@ -387,7 +512,8 @@ try {
       await go(page, `/tasks/${asking}`);
       await page.locator('[data-phone-shell]').getByText('$').waitFor();
       await action(page, 'Message agent').tap();
-      await page.locator('[data-chat-pane]:visible').waitFor();
+      await page.locator(`[data-chat-pane="${askingPane}"]:visible`).waitFor();
+      await settled(page);
       await action(page, `Back to T${asking}`).tap();
       await page.locator('[data-phone-shell]').getByRole('button').tap();
       await page.locator('[data-pane-terminal]:visible').waitFor();
@@ -476,6 +602,20 @@ try {
       const words = page.locator('[data-phone-planner]');
       await words.waitFor({ timeout: 30_000 });
       const pane = await poll(async () => (await get<{ planner_pane: string | null }>(`/epics/${planned}`)).planner_pane);
+      // The pane can appear before its chat host attaches. Wait for the planner's first turn.
+      await poll(
+        async () => {
+          const response = await fetch(`${url}/api/panes/${pane}/chat`, { headers });
+          if (response.status === 409) return false;
+          assert(response.ok, `E${planned} planner chat: HTTP ${response.status}`);
+          const { live, state } = (await response.json()) as ChatSnapshot;
+          assert(!state.start_failure, state.start_failure?.message);
+          if (!state.last_turn) return false;
+          assert.equal(state.last_turn.reason, 'done', state.last_turn.message ?? undefined);
+          return live && !state.running;
+        },
+        { timeout: 30_000, message: `E${planned} planner chat in ${pane} never became ready` },
+      );
       await post(`/panes/${pane}/prompt`, { prompt: 'Say something', wait: false });
       await words.getByText('Say something').waitFor();
       await look(page, 'planner', name);
@@ -489,7 +629,62 @@ try {
       await look(page, 'planner-asks', name);
       await card(page).getByRole('button', { name: 'Patch the existing one' }).tap();
       await words.getByText('You picked Patch the existing one.').waitFor();
-      await page.getByText('Answered. Nothing else needs you.').waitFor();
+      await checkOutcome(page, 'Answered. Nothing else needs you.', 'success');
+    });
+
+    rmSync(path.join(agents, 'hold-implementer'), { force: true });
+    const { id: next } = await task('Review the new fields', report);
+    await readiness(next, 'report');
+    await step(`${name}: Changes clears the queued banner and keeps Next`, async () => {
+      const { id } = await task('Update the notification fields', pullRequest);
+      await readiness(id, 'mergeable');
+      await go(page, `/tasks/${id}?changes`);
+      await page.getByText('1 file changed').waitFor();
+      writeFileSync(queue, '');
+      await confirmMerge();
+      await checkOutcome(page, 'Asked to merge.', 'info', page.locator('[data-phone-page] [data-status="info"]'));
+      await look(page, 'changes-queued', name);
+      await completeQueuedMerge(id);
+      await checkMerged(id, true);
+      await action(page, `Next: T${next}`).waitFor();
+      await look(page, 'changes-merged', name);
+    });
+
+    for (const changes of [false, true]) {
+      await step(`${name}: a late reply after an immediate merge on ${changes ? 'Changes' : 'Task'}`, async () => {
+        const { id } = await task('Save the new fields', pullRequest);
+        await readiness(id, 'mergeable');
+        await go(page, `/tasks/${id}${changes ? '?changes' : ''}`);
+        const release = Promise.withResolvers<void>();
+        holdReply = release.promise;
+        await confirmMerge();
+        await checkMerged(id, changes);
+        assert.equal(await action(page, `Next: T${next}`).count(), 0);
+        release.resolve();
+        await action(page, `Next: T${next}`).waitFor();
+        holdReply = null;
+        await checkMerged(id, changes);
+      });
+    }
+    await post(`/tasks/${next}/action`, { type: 'accept', force: true });
+    await step(`${name}: a refused merge fails, then cleanup retry finishes without a receipt`, async () => {
+      const refusal = path.join(gh, 'pr', 'refuse');
+      writeFileSync(refusal, '');
+      const { id } = await task('Finish the settings', { epic, outcome: { type: 'pull_request', merge: 'auto_unchecked' } });
+      await readiness(id, 'merge_failed');
+      await go(page, `/tasks/${id}`);
+      await checkMergeStep('Waiting for you', 'error');
+      await card(page).getByText(/base branch policy prohibits/).waitFor();
+      const { notes } = await blockCleanup(id);
+      rmSync(refusal);
+      await retry();
+      await checkMergeStep('Merged · cleanup blocked', 'done');
+      assert.equal(await page.getByText(/Retrying/).count(), 0);
+      rmSync(notes);
+      await retry();
+      await checkMergeStep('Merged', 'done');
+      await checkMerged(id);
+      assert.equal(await page.getByText(/Retrying/).count(), 0);
     });
     await page.close();
     assert.deepEqual(errors, []);

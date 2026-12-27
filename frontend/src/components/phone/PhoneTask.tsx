@@ -5,7 +5,7 @@ import { useKept } from '../../hooks/useKept';
 import { formatSince } from '../../lib/agentGroups';
 import { lastWords } from '../../lib/chat/lastWords';
 import { FORGES, changeRef } from '../../lib/forges';
-import { subpage, subpagePath, taskPlace, type PlaceText } from '../../lib/phonePlaces';
+import { agentState, subpage, subpagePath, taskPlace, type PlaceText } from '../../lib/phonePlaces';
 import { plain } from '../../lib/plain';
 import {
   ACCEPT_OPTIONS,
@@ -21,6 +21,8 @@ import {
   rowTiming,
   stepAgent,
   stepLabel,
+  stepShape,
+  taskFailed,
   taskOutcome,
   taskRef,
   taskRows,
@@ -41,6 +43,7 @@ import { ListRow } from '../../ui/ListRow';
 import { MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../../ui/Menu';
 import { ProblemCard } from '../../ui/ProblemCard';
 import { StateDot, type StateShape } from '../../ui/StateDot';
+import { STEP_LABELS } from '../../ui/Stepper';
 import { Text } from '../../ui/Text';
 import { AgentMarkdown } from '../AgentMarkdown';
 import { BranchChanges } from '../files/GitCommitDiffPreview';
@@ -48,7 +51,7 @@ import { attentionDescription, attentionTitle, isFinished } from '../tasks/taskA
 import { useNow } from '../tasks/TasksView';
 import { AgentAsk } from './AgentAsk';
 import { usePhoneBar } from './PhoneBar';
-import { Fact, PhonePage, PhoneSection } from './PhonePage';
+import { Fact, OutcomeLine, PhonePage, PhoneSection } from './PhonePage';
 import { stepReport, taskFixes, taskSince } from './taskPage';
 import { MoreActions } from './usePageActions';
 import { useLastLine } from './useLastLine';
@@ -80,8 +83,6 @@ export function Gone({ id, title }: { id: string; title: string }) {
   );
 }
 
-const PROGRESS: Record<RowProgress, StateShape> = { done: 'done', active: 'working', planned: 'pending' };
-const PROBLEMS = ['error', 'agent_error', 'checks_failed', 'conflicts', 'agent_exited', 'pane_closed', 'missing'];
 /** How many of a long task's steps show at first: the last ones. */
 const STEPS_SHOWN = 5;
 
@@ -134,7 +135,7 @@ function TaskPage({ task, request }: { task: Task; request: ControlRequest }) {
           chat={chat}
           role={role(pending[0].id)}
           others={pending.length - 1}
-          onAnswered={() => view.settle('Answered.')}
+          onAnswered={view.onAnswered}
         />
       )}
       {problem && (
@@ -143,7 +144,7 @@ function TaskPage({ task, request }: { task: Task; request: ControlRequest }) {
           key={`${stop}-${told === 'arrived'}`}
           title={task.attention ? attentionTitle(task) : taskStatus(task)}
           disabled={told !== null && prompt.settling}
-          failed={!!task.attention && PROBLEMS.includes(task.attention.reason)}
+          failed={taskFailed(task)}
           choices={fixes.map((fix, i) => {
             const variant = i ? 'secondary' : 'primary';
             if (fix === 'pull_request')
@@ -170,11 +171,7 @@ function TaskPage({ task, request }: { task: Task; request: ControlRequest }) {
           {why ?? (stopped ? stuckWords : null)}
         </ProblemCard>
       )}
-      {view.outcome && (
-        <Text role="status" color="secondary" className="px-1" data-phone-outcome>
-          {view.outcome}
-        </Text>
-      )}
+      {view.outcome && <OutcomeLine {...view.outcome} className="px-1" />}
       {doing && doing !== place.state?.label && (
         <Text color="secondary" className="px-1 wrap-anywhere" data-phone-status>
           {doing}
@@ -273,8 +270,7 @@ function Agents({ task, view, words }: { task: Task; view: ReturnType<typeof use
     <PhoneSection title="Now">
       {agents.map((pane) => {
         const { role } = paneRole(task, workspace, pane.id);
-        const { state: status } = pane.agent_status;
-        const shape = status === 'blocked' ? 'attention' : status === 'working' ? 'working' : 'done';
+        const { shape, label } = agentState(pane.agent_status.state);
         const said = pane.id === agent?.id && pane.chat ? (chat.loaded ? words : null) : null;
         return (
           <ListRow
@@ -284,11 +280,7 @@ function Agents({ task, view, words }: { task: Task; view: ReturnType<typeof use
             title={
               <span className="wrap-anywhere">{`${pane.chat ? 'Chat' : 'Terminal'} with the ${role.toLowerCase()}`}</span>
             }
-            description={
-              <span className="line-clamp-3 wrap-anywhere">
-                {said ?? (status === 'blocked' ? 'Waiting for an answer' : status === 'working' ? 'Working' : 'Idle')}
-              </span>
-            }
+            description={<span className="line-clamp-3 wrap-anywhere">{said ?? label}</span>}
             data-phone-agent={pane.id}
             onClick={() => open(pane.id)}
           />
@@ -313,7 +305,7 @@ function Agents({ task, view, words }: { task: Task; view: ReturnType<typeof use
 }
 
 function stepView(task: Task, row: StepRow, progress: RowProgress): { label: string; text: string; shape: StateShape } {
-  const shape = progress === 'active' && task.attention ? 'attention' : PROGRESS[progress];
+  const shape = stepShape(task, row, progress);
   switch (row.type) {
     case 'step': {
       const agent = stepAgent(task, row.step);
@@ -328,7 +320,7 @@ function stepView(task: Task, row: StepRow, progress: RowProgress): { label: str
       return {
         label: 'Checks',
         text: progress === 'planned' ? 'On the pull request' : checksSummary(row.round, waitsForChecks(task)),
-        shape: row.round?.state === 'failed' ? 'error' : shape,
+        shape,
       };
     case 'merge':
       return { label: 'Merge', text: mergeSummary(task), shape };
@@ -355,7 +347,7 @@ function Steps({ task, now }: { task: Task; now: number }) {
             <ListRow
               key={hidden + i}
               align="start"
-              media={<StateDot shape={shape} />}
+              media={<StateDot shape={shape} label={progress === 'planned' ? undefined : STEP_LABELS[shape]} />}
               title={<span className="wrap-anywhere">{label}</span>}
               description={
                 <span className="wrap-anywhere">
@@ -449,6 +441,11 @@ function Details({ task, view, described }: { task: Task; view: ReturnType<typeo
         </li>
       )}
       {window && <Fact name="Window" mono>{`${window.session.name} › ${window.win.name}`}</Fact>}
+      {task.phase === 'merged' && workspace?.worktree && (
+        <Fact name="Worktree" mono>
+          {workspace.worktree}
+        </Fact>
+      )}
       {workspace?.branch ? (
         <Fact name="Branch" mono>
           {workspace.branch + (base ? ` from ${base}` : '')}
@@ -528,7 +525,7 @@ function ReportPage({ task, request, step }: { task: Task; request: ControlReque
     context: task.title,
     title: at ? `Report: ${stepLabel(at, task.outcome.type === 'report')}` : 'Report',
   };
-  const decides = view.own === 'merge' || view.own === 'accept' || view.outcome !== null;
+  const decides = view.own === 'merge' || view.own === 'accept' || view.settledHere;
   return (
     <PhonePage
       place={{
@@ -542,11 +539,7 @@ function ReportPage({ task, request, step }: { task: Task; request: ControlReque
       bar={last && decides ? view.bar : back}
     >
       {view.dialogs}
-      {view.outcome && (
-        <Text role="status" color="secondary" data-phone-outcome>
-          {view.outcome}
-        </Text>
-      )}
+      {view.outcome && <OutcomeLine {...view.outcome} />}
       {shown ? (
         <>
           <div data-phone-report-text>
@@ -576,10 +569,10 @@ function ChangesPage({ task, request }: { task: Task; request: ControlRequest })
     <PhonePage
       flush={!!changes}
       place={{ id: taskRef(task.id), context: task.title, title: 'Changes' }}
-      bar={view.own === 'merge' || view.outcome !== null ? view.bar : back}
+      bar={view.own === 'merge' || view.settledHere ? view.bar : back}
     >
       {view.dialogs}
-      {view.outcome && <Banner status="info" title={view.outcome} />}
+      {view.outcome && <Banner {...view.outcome} />}
       {changes?.worktree ? (
         <BranchChanges cwd={changes.worktree} context={3} onMissingDefault={ignore} />
       ) : (

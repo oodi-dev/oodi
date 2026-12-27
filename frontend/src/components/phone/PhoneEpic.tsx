@@ -12,7 +12,7 @@ import { PLANNER_STATE_LABELS, epicTasks } from '../../lib/epics';
 import { nextNeed } from '../../lib/phoneNext';
 import { canStart, finishedAt, phoneDelivered } from '../../lib/phoneOverview';
 import { phoneNeeds } from '../../lib/phoneNeeds';
-import { epicPlace, subpage, subpagePath } from '../../lib/phonePlaces';
+import { agentState, epicPlace, subpage, subpagePath } from '../../lib/phonePlaces';
 import { FINISHED_BATCH, endedUnmerged, taskGroup, waitingSummary } from '../../lib/tasks';
 import { epicPath } from '../../lib/views';
 import type { ControlRequest } from '../../protocol/messages';
@@ -32,7 +32,7 @@ import { useNow } from '../tasks/TasksView';
 import { AgentAsk } from './AgentAsk';
 import { NextButton } from './NextButton';
 import { usePhoneBar } from './PhoneBar';
-import { PhonePage, PhoneSection } from './PhonePage';
+import { OutcomeLine, PhonePage, PhoneSection } from './PhonePage';
 import { Gone } from './PhoneTask';
 import { TaskRow } from './TaskRow';
 import { startable } from './startable';
@@ -85,9 +85,10 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
   const { pane } = planner;
   const running = planner.state === 'running' && pane;
   const chat = useChat(running && pane.chat ? pane.id : null);
+  const agent = running && agentState(pane.agent_status.state);
   const asks = running && pane.agent_status.state === 'blocked';
   const words = chat.view && lastWords(chat.view);
-  const [settled, settle] = useKept<string | null>('settled', null);
+  const [answered, setAnswered] = useKept('answered', false);
   useLevel('planner', actions.closePlannerDialog, actions.plannerDialogOpen);
   const [starting, setStarting] = useState<ReadonlySet<number>>(new Set());
 
@@ -155,7 +156,7 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
     },
   });
 
-  const next = settled !== null && !asks ? nextNeed(state, epicPath(epic.id)) : null;
+  const next = answered && !asks ? nextNeed(state, epicPath(epic.id)) : null;
   const button = next ? (
     <NextButton next={next} />
   ) : asks ? null : running ? (
@@ -179,10 +180,15 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
   const finished = mine.filter(phoneDelivered).length;
   // One that was delivered and still needs the user, as for its cleanup, fills the bar once.
   const undecided = needs.filter((task) => !phoneDelivered(task) && !endedUnmerged(task)).length;
+  const remaining = total - finished - lists.running.length - undecided;
+  const afterMerge = needs.filter(phoneDelivered).length;
+  const cleanup = afterMerge === needs.length ? ' after merging' : ` (${afterMerge} after merging)`;
   const counts = [
     total ? `${finished} of ${total} ${total === 1 ? 'task' : 'tasks'} finished` : 'No tasks',
     lists.running.length > 0 && `${lists.running.length} running`,
-    needs.length > 0 && `${needs.length} ${needs.length === 1 ? 'needs' : 'need'} you`,
+    needs.length > 0 && `${needs.length} ${needs.length === 1 ? 'needs' : 'need'} you${afterMerge ? cleanup : ''}`,
+    remaining > 0 && `${remaining} remaining`,
+    asks && 'planner needs you',
   ].filter(Boolean);
   const place = epicPlace(epic.id, state);
   const list = (title: string, tasks: Task[], shown: number, row: (task: Task) => ReactNode) =>
@@ -196,9 +202,7 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
         state: needs.length || asks ? { shape: 'attention', label: 'Needs you' } : place.state,
         children: (
           <span className="flex flex-col gap-1.5 pt-1" data-phone-progress>
-            {total > 0 && (
-              <EpicProgress total={total} finished={finished} running={lists.running.length} needs={undecided} />
-            )}
+            <EpicProgress total={total} finished={finished} running={lists.running.length} needs={undecided} />
             <Text variant="supporting">{counts.join(' · ')}</Text>
           </span>
         ),
@@ -207,23 +211,25 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
     >
       {page.dialog}
       {actions.plannerDialogOpen && <PlannerDialog epic={epic} actions={actions} />}
-      {asks && <AgentAsk pane={pane} chat={chat} role="Planner" onAnswered={() => settle('Answered.')} />}
-      {settled !== null && !asks && (
-        <Text role="status" color="secondary" className="px-1" data-phone-outcome>
-          {`${settled}${next ? '' : ' Nothing else needs you.'}`}
-        </Text>
+      {asks && <AgentAsk pane={pane} chat={chat} role="Planner" onAnswered={() => setAnswered(true)} />}
+      {answered && !asks && (
+        <OutcomeLine
+          status="success"
+          title={next ? 'Answered.' : 'Answered. Nothing else needs you.'}
+          className="px-1"
+        />
       )}
-      {!asks && running && (
+      {!asks && agent && (
         <PhoneSection title="Planner">
           <ListRow
             align="start"
-            media={<StateDot shape={pane.agent_status.state === 'working' ? 'working' : 'done'} />}
+            media={<StateDot shape={agent.shape} />}
             title={
               <span className="line-clamp-6 wrap-anywhere">
                 {words ?? (pane.chat && !chat.loaded ? 'Loading…' : 'No words yet')}
               </span>
             }
-            description={pane.agent_status.state === 'working' ? 'Working' : 'Idle'}
+            description={agent.label}
             actionLabel={pane.chat ? 'Open the planner’s chat' : 'Open the planner’s terminal'}
             data-phone-planner
             onClick={() => useStore.getState().navigateToPane(pane.id)}

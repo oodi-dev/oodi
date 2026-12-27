@@ -19,8 +19,13 @@ export default function Diffs() {
         <div className="flex flex-wrap items-center gap-3 p-2">
           <DiffStat additions={1} deletions={0} />
           <DiffStat additions={0} deletions={9} />
+          <DiffStat additions={1} deletions={1} />
           <DiffStat additions={0} deletions={0} showZeroes />
         </div>
+        <ViewerRow selection="current" className="flex flex-wrap items-center gap-3 p-2">
+          <DiffStat additions={12345} deletions={1} selected />
+          <DiffStat additions={1} deletions={12345} selected />
+        </ViewerRow>
       </div>
       {Object.entries(fills).map(([fill, background]) => (
         <div key={fill} className={background}>

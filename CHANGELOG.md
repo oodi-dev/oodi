@@ -8,6 +8,63 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Changed
+
+- Go to and Commands highlight the active result with a rounded background
+  alone. Forced colors keep the outline
+  ([#717](https://github.com/oodi-dev/oodi/pull/717)).
+
+- Notifications, banners and chat requests now distinguish information,
+  success, decisions and failures by shape, even without color
+  ([#708](https://github.com/oodi-dev/oodi/pull/708)).
+
+- Task and agent states stay still. An exclamation mark identifies a request
+  and a cross marks an error, even without color. In chat, only running tool
+  calls spin
+  ([#706](https://github.com/oodi-dev/oodi/pull/706)).
+
+- Progress bars fill rows of dots. On phones, epic summaries group finished,
+  running and remaining tasks and highlight decisions, including requests
+  from the planner and cleanup after a merge
+  ([#705](https://github.com/oodi-dev/oodi/pull/705)).
+
+- Git summaries keep even a single addition or deletion visible in the dot
+  grid. On phones, the Live agents page shows oodi's terminal eyes when
+  there's room
+  ([#707](https://github.com/oodi-dev/oodi/pull/707)).
+
+- Loading indicators now light up dots in a circle. They stay still when you
+  turn off animations in oodi or request reduced motion on your device
+  ([#703](https://github.com/oodi-dev/oodi/pull/703)).
+
+### Fixed
+
+- The Merge step stays complete when worktree cleanup needs help. Phones
+  clear “Retrying.” as soon as the retried operation ends and keep Next available
+  ([#715](https://github.com/oodi-dev/oodi/pull/715)).
+
+- On phones, Task and Changes clear “Asked to merge.” as soon as the forge
+  confirms the merge, even while cleanup is running
+  ([#713](https://github.com/oodi-dev/oodi/pull/713)).
+
+- Keyboard focus is visible on the primary permission choice and selected
+  answers in chat
+  ([#712](https://github.com/oodi-dev/oodi/pull/712)).
+
+- In forced colors, an outline follows the current row in Git, Files and
+  Processes
+  ([#709](https://github.com/oodi-dev/oodi/pull/709)).
+
+- In forced colors, switches show both positions and the loading indicator
+  more clearly. Sliders have a solid thumb when enabled and a hollow one
+  when disabled
+  ([#711](https://github.com/oodi-dev/oodi/pull/711)).
+
+- Loading labels stay in place when a button or the main view takes over.
+  Reconnecting panes show a larger indicator above the message so it stays
+  readable over terminal output
+  ([#704](https://github.com/oodi-dev/oodi/pull/704)).
+
 ## [0.0.265] - 2026-12-26
 
 ### Added

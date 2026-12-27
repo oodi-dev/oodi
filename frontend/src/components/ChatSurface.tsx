@@ -43,6 +43,7 @@ import { ChatRows, requestTitle } from './ChatRows';
 import { ChatScroller, CommitGuard, type ChatScrollRef } from './ChatScroller';
 import { contextDetail, shortCount } from '../lib/chat/context';
 import { loadedRenderTex, loadRenderTex } from '../lib/katexLoad';
+import { CONNECTION_STATE_LABEL } from '../lib/connectionState';
 import { backgroundSummary, type ChatView, type RequestRow } from '../lib/chat/model';
 import { usePaneMotion } from '../lib/paneMotion';
 import { isTouchPrimary, PHONE_QUERY } from '../lib/touch';
@@ -284,7 +285,7 @@ export function ChatSurface({
         {titleBar}
         {phoneWindow ? (
           <div role="status" className="sr-only" data-chat-header>
-            <StateToken view={view} connected={connected} />
+            {connected ? <StateToken view={view} connected /> : CONNECTION_STATE_LABEL.reconnecting}
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-1 shrink-0 px-2 py-1" data-chat-header data-loading-header>
@@ -478,6 +479,7 @@ function StartFailureNotice({ failure }: { failure: NonNullable<ChatView['startF
       data-chat-start-failure
     >
       <Text variant="supporting" weight="semibold" color="error">
+        <StateDot shape="error" className="me-1.5 align-middle" />
         The agent couldn’t start
       </Text>
       <Text variant="supporting" color="primary" className="whitespace-pre-wrap wrap-anywhere">
@@ -712,31 +714,46 @@ function useEfforts(view: ChatView | null): { effort: string | null; efforts: st
 const effortLabel = (effort: string | null) => (effort ? `${effort} effort` : 'Default effort');
 
 function StateToken({ view, connected }: { view: ChatView | null; connected: boolean }) {
-  if (!connected) return <LoadingText truncate>Reconnecting…</LoadingText>;
+  if (!connected) return <LoadingText truncate>{CONNECTION_STATE_LABEL.reconnecting}</LoadingText>;
   if (!view) return null;
-  if (!view.live && view.startFailure) return <Token color="red">Couldn’t start</Token>;
-  if (!view.live) return <Token>Ended</Token>;
+  if (!view.live && view.startFailure)
+    return (
+      <Token color="red" shape="error">
+        Couldn’t start
+      </Token>
+    );
+  if (!view.live) return <Token shape="done">Ended</Token>;
   if (view.pending.length)
     return (
-      <Token color="yellow" meta={<StateDot shape="attention" pulse />}>
+      <Token color="yellow" shape="attention">
         Needs you
       </Token>
     );
-  if (view.running) return <Token meta={<StateDot shape="working" />}>Working</Token>;
+  if (view.running) return <Token shape="working">Working</Token>;
   const background = backgroundSummary(view.background);
   if (background) {
     const tasks = view.background.map((task) => task.description).filter(Boolean);
     return (
       <Tooltip content={tasks.join(' · ') || undefined}>
-        <Token meta={<StateDot shape="pending" />} data-chat-waiting>{`Waiting on ${background}`}</Token>
+        <Token shape="pending" data-chat-waiting>{`Waiting on ${background}`}</Token>
       </Tooltip>
     );
   }
   const last = view.lastTurn?.reason;
-  if (view.pause) return <Token color="yellow">Paused</Token>;
-  if (last === 'usage_limit') return <Token color="yellow">Usage limit</Token>;
-  if (last === 'error' || last === 'limit') return <Token color="red">Failed</Token>;
-  return <Token meta={<StateDot shape="done" />}>Ready</Token>;
+  if (view.pause) return <Token shape="pending">Paused</Token>;
+  if (last === 'usage_limit')
+    return (
+      <Token color="yellow" shape="attention">
+        Usage limit
+      </Token>
+    );
+  if (last === 'error' || last === 'limit')
+    return (
+      <Token color="red" shape="error">
+        Failed
+      </Token>
+    );
+  return <Token shape="done">Ready</Token>;
 }
 
 function PlanCard({ entries, scroll }: { entries: { content: string; status: string }[]; scroll: ChatScrollRef }) {

@@ -2,11 +2,13 @@ import { StateDot, type DotShape } from '../StateDot';
 import { Heading, Text } from '../Text';
 
 const STATES: [DotShape, string][] = [
-  ['attention', 'Needs you'],
+  ['pending', 'Draft or queued'],
   ['working', 'Working'],
   ['ready', 'Ready to merge or accept'],
-  ['done', 'Done, or idle'],
-  ['pending', 'Draft, or waits on something else'],
+  ['done', 'Done or idle'],
+  ['info', 'Information'],
+  ['success', 'Success'],
+  ['attention', 'Needs you'],
   ['error', 'Failed'],
 ];
 
@@ -28,7 +30,8 @@ export default function StateDots() {
       ))}
       <Heading level={3}>Alone, it names the state</Heading>
       <div className="flex items-center gap-3">
-        <StateDot shape="attention" label="Agent blocked" pulse />
+        <StateDot shape="attention" label="Agent blocked" />
+        <StateDot shape="error" label="Task failed" />
         <StateDot shape="info" label="Update available" />
         <StateDot shape="success" label="Success" />
       </div>

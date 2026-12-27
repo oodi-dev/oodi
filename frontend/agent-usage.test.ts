@@ -238,6 +238,10 @@ describe('plan limits', () => {
     expect(formatLimitReset(now + 24 * 3600, now)).not.toContain(' in ');
   });
   test('percentages and staleness', () => {
+    expect(formatLimitPercent(0)).toBe('0% used');
+    expect(formatLimitPercent(0.1)).toBe('<1% used');
+    expect(formatLimitPercent(99.9)).toBe('>99% used');
+    expect(formatLimitPercent(100)).toBe('100% used');
     expect(formatLimitPercent(11.4)).toBe('11% used');
     expect(limitsAreStale(now - 180, now)).toBe(false);
     expect(limitsAreStale(now - 181, now)).toBe(true);

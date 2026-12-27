@@ -67,9 +67,11 @@ there and to `tokens.test.ts`, which checks all bundled schemes:
 
 ## Windows and navigation
 
-Go to marks the highlighted option (the input's active descendant) and
-`oodi pick` marks the current list row with a 3px inset line.
-Forced colors use an inset outline. Hover leaves the marker in place.
+Go to and Commands highlight the field's active descendant with a rounded
+tinted background. A stationary pointer leaves a separate hover treatment
+on the row under it as the keyboard moves the highlight.
+`oodi pick` keeps a 3px inset line on the current row.
+Both palettes and the picker use an inset outline in forced colors.
 In multi-pick, checkmarks still show which values Enter returns.
 Recent windows keeps the shortcut outside the `session:window` label and
 truncates the two names independently.
@@ -142,20 +144,36 @@ to the status only when the focused action disappears. The config error
 dialog uses `serverConfig` for the diagnostic and loads the optional file
 path from authenticated `GET /api/info`.
 
-Loading and reconnecting show a small spinner beside still text, as
-`LoadingText` draws it: the text is the `status` and the spinner is hidden from
-screen readers, so it is announced once. An error in its place has no spinner
-(`loading={false}`), and the nav's rail has only the spinner (`compact`).
-Show one spinner per view: a `data-loading-header` drops its own while the body
-below it shows one (`index.css`), and `SysStatBar` while the frame reconnects.
+`LoadingText` announces the text once and hides the spinner from screen
+readers. An error in its place has no spinner (`loading={false}`), and the
+nav's rail has only the spinner (`compact`). Session and task terminals
+share `TerminalCover`. After a second it shows the large indicator above
+the message on a backdrop over the last screen. Errors appear immediately.
+
+Show one spinner per wait. A `data-loading-header` hides and pauses its
+spinner in place while a body spinner intersects the viewport
+(`data-in-view` in `index.css`). Until the first observation, give the
+body the spinner so two don't flash together. Folding a group or scrolling
+the last running call out of view brings the header spinner back.
+`SysStatBar` defers to the frame while it reconnects.
 While Files or Git loads its list, the preview beside it is empty; it has the
 spinner only where it hides the list. Until the process viewer's first snapshot,
 its list says "Loading processes" and the header has no count. That spinner sits
 below the list's scroll area: inside it, WebKit stopped taking taps in the viewer
 later on (`mobile-browser-test.ts`).
 Other loading indicators use `Spinner` with a `label`.
-`animate-turn` and `animate-attention` respect `data-no-animations` on
-the root. `OodiTheme` sets it when animations are off.
+Spinner's `animate-dots` and the text caret's `animate-caret` stop for reduced motion and for
+`data-no-animations` on the root, set by `OodiTheme` when animations are off.
+Spinner draws one frame per dot around the ring with the meter's paths,
+then steps one grid at a time inside a clipped SVG. An intersection observer
+stops offscreen spinners. The browser handles background tabs.
+
+A hidden pane can still intersect the viewport. Use `surfaceStyle` for new
+pane surfaces so hiding one also sets `--spinner-play-state: paused` for
+its descendants. `components/panes.css` does the same for a covered terminal
+and for the pane stage behind Recent windows. Keep this scoped to hidden
+containers. A visible form can be inert while submitting.
+
 A `Spinner` is only for loading, fetching, and submitting. The Health tab has
 one for all its checks, whose rows say "Checking…".
 
@@ -163,7 +181,10 @@ one for all its checks, whose rows say "Checking…".
 
 `SidebarLimits` sits directly above the system stats. It shares
 [plan limits](agents.md#plan-limits) with Usage. Each agent links to Usage
-and shows only limits that round to at least 1%. Empty groups take no space.
+and shows every limit with positive usage. A partial meter keeps at least
+one step from either endpoint, a column when expanded and half a dot on the
+rail. Short labels use `<1%` and `>99%` when rounding would imply zero or
+full usage. Empty groups take no space.
 The worst visible severity sets the agent icon and corner sign. Each type
 icon and percentage uses its own severity. The tooltip includes unused
 limits and resets. It shows the last read time after seven minutes to
@@ -227,29 +248,34 @@ The mark's SVG masters are in `extras/brand` (`favicon.svg`,
 The light app icon is the default. The dark one is only for uploads: it renders
 to `app-icon-dark.png` and, without its background, `mark-white.png`.
 
-States of tasks, epics, and agents are gray shapes, not hues
-(`ui/StateDot.tsx`): filled while working, half filled when ready to merge
-or accept, a ring when done (merged, finished, an idle or closed epic, a
-finished or idle agent), and a dashed ring for drafts and what waits on
-something else (blocked on a dependency, an agent waiting on background work).
-`taskState` names a task's and makes a merged one a ring, though its group is
-Merging. A task's steps take the same shapes, as the `status` of their `Step`:
-filled under way, a ring when done, dashed when still to come.
-Amber is only for what needs the user (Needs you, a blocked agent, the Needs
-you count), and errors stay red. `StateDot` draws the shape alone when text
-beside it names the state, else its `label` does. The nav's Recent rows show no dot (no colored dots
-there) and end their names with the state instead. Agent
-status tokens and chat surfaces' state tokens are gray, yellow while they
-need the user, with the shape as `meta`;
-Draft and Blocked badges take the dashed ring as their `icon`; epics show
-theirs beside their status. Notification dots keep their levels.
+Task, epic and agent states use the [still shapes](design-system.md#components)
+in `ui/StateDot.tsx`. Keep both the marks and their labels still, including
+blocked agents, window alerts and the Needs you heading. Use Orbit for an
+individual running operation. A finished or idle agent has a ring. Background
+work that resumes on its own has a dashed ring. A blocked agent has an
+amber exclamation mark. Agent and chat tokens pass `shape`. A chat paused until
+automatic resumption uses the dashed ring. A call awaiting permission
+keeps its clock. The request card carries the exclamation mark.
 
-Motion: only what needs the user now pulses: a blocked agent, a task in the
-Needs you group, an error alert. Ongoing work is a steady dot, without a
-spinner; the text shimmer on agents' "working" labels and tasks' statuses is its
-only motion. A finished turn and a task ready to merge or accept are news, so
-they stay still too. Pulse with `StateDot`'s `pulse`, which stops with
-reduced motion, and only if `getAnimations(config)`.
+Keep `taskGroup` for sorting and counting. `taskState` gives an individual
+failure a red cross and its own label while the group stays Needs you.
+Use `taskFailed` for the mark, banner and phone problem card. Failures are
+`error`, `agent_error`, `checks_failed`, `conflicts`, `agent_exited`,
+`pane_closed` and `missing`, plus `merge_failed` readiness when there is no
+attention reason. Other Needs you rows show the exclamation mark. Omit
+the stage icon throughout this group, including for draft pull requests.
+A merged task has a ring during cleanup unless it needs attention.
+On phones, `taskRowState` prioritizes a live agent request. The finished
+entry in Overview still shows delivery. Both step lists use `stepShape`
+for current work, planned steps and past results. A failed check keeps its
+cross through a retry. Once the forge confirms a merge, its step stays
+Done. The step distinguishes cleanup in progress from blocked cleanup.
+Keep the error and retry action on the task and the worktree path in Details.
+
+Use the dot's `label` only when the accompanying text doesn't name the
+state. Recent rows in the nav end their names with the state and omit
+the dot. Draft and Blocked badges use the dashed ring as their `icon`.
+Epics show their mark beside the status.
 
 A choice that a button applies later is a `Checkbox`, as in **Start planner**.
 Use a `Switch` for what applies at once. Two options with short labels are a
@@ -359,7 +385,11 @@ tasks only and omits those that ended without delivery. Checks, automatic
 acceptance and pending merges still run. `phoneDelivered` counts a merge
 as soon as the forge reports it, even before dependencies are released.
 If cleanup stalls, the merge stays in Finished and the problem appears
-in Needs you. The bar counts the task once, as finished.
+in Needs you. The bar counts the task once, as finished. The overview names
+these requests separately. The epic header keeps the full Needs you task
+count and says how many are after merging. Both name planner requests in
+text only. Remaining tasks exclude only the three groups on the plot.
+The visible summary supplies the counts to screen readers.
 
 With nothing running, offer **Start** on drafts whose dependencies are met,
 profile exists and epic is open, or which have no epic and otherwise qualify.
@@ -408,6 +438,14 @@ is an address of its own (`subpagePath`): `?docs` and `?doc=<path>`, `?changes`,
   `lib/phoneNext.ts` finds, in the order of `phoneNeeds`. A merge or acceptance the
   same task still waits for comes before it. Next replaces the entry, so Back leaves
   the round, also from an agent's window. What was settled is kept per entry.
+  Keep **Next** when `phoneDelivered` confirms a merge. Task and Changes drop
+  “Asked to merge.” when the request leaves the queue or the forge confirms
+  delivery, even during cleanup or if the action reply arrives late.
+  Capture the phase and step when Retry is confirmed. Show “Retrying.” only
+  while that work is pending. A launch ends when the agent starts, a merge
+  retry ends on delivery or a new decision, and cleanup has its own retry.
+  Remember expiry so a later attempt cannot revive the old message. Next
+  follows the decision saved for the history entry, including on Back.
 - An epic's rows hold still through a press (`useStill`), as **Start** sits in them. What
   acts goes by the live tasks: a question closes once it is about others than it named.
 - A reply can come after the user left. `useShown` and `useLeave` compare the place, and a
@@ -551,6 +589,12 @@ pointer-transparent. The active number has a double border and reverses
 the theme’s accent text and body colors for contrast in either scheme.
 
 ## Notification toasts
+
+Use `levelShape` to choose the mark independently of priority. Neutral
+attention news keeps the info disc in a toast and the success mark when
+unread. A blocked agent takes precedence in the tab. The toast names the
+original level for readers exploring the card. Only the live region
+announces its arrival.
 
 `NotificationToasts` keeps the queue and mounts `Toast` cards only for the
 visible slice. Each pauses its timer on blur, hover and focus. Queued

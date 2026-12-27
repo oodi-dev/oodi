@@ -69,9 +69,25 @@ export const GROUP_SHAPE: Record<TaskGroup, StateShape> = {
   finished: 'done',
 };
 
+const FAILURES = new Set<AttentionReason>([
+  'error',
+  'agent_error',
+  'checks_failed',
+  'conflicts',
+  'agent_exited',
+  'pane_closed',
+  'missing',
+]);
+
+/** Whether a task in Needs you stopped on a failure. */
+export function taskFailed(task: Task): boolean {
+  return task.attention ? FAILURES.has(task.attention.reason) : task.readiness === 'merge_failed';
+}
+
 /** A task's state shape and what it's called, for one task rather than a group. */
 export function taskState(task: Task): { shape: StateShape; label: string } {
   const group = taskGroup(task);
+  if (group === 'attention' && taskFailed(task)) return { shape: 'error', label: taskStatus(task) };
   // Merged is done, though oodi still cleans up after it.
   if (group === 'merging' && (task.phase === 'merged' || task.readiness === 'merged'))
     return { shape: 'done', label: 'Merged' };
@@ -559,6 +575,13 @@ export type TaskRow =
 
 export type RowProgress = 'done' | 'active' | 'planned';
 
+/** An active step shares the task state. A check keeps its result through retries. */
+export function stepShape(task: Task, row: TaskRow, progress: RowProgress): StateShape {
+  if (row.type === 'checks' && row.round?.state === 'failed') return 'error';
+  if (progress === 'active') return taskState(task).shape;
+  return progress === 'done' ? 'done' : 'pending';
+}
+
 export const rowStage = (row: TaskRow, report = false): TaskStage =>
   row.type === 'step' ? stepStage(row.step.kind, report) : 'merge';
 
@@ -593,16 +616,16 @@ export function taskRows(task: Task): { row: TaskRow; progress: RowProgress }[] 
   if (!task.pr) return rows;
   const merged = task.pr.status === 'merged';
   const finished = task.phase === 'done' || task.phase === 'canceled';
-  if (finished || task.pr.status === 'closed') {
+  if (merged || finished || task.pr.status === 'closed') {
     if (merged) rows.push({ row: { type: 'merge' }, progress: 'done' });
     return rows;
   }
   // Planned, or about to be recorded for a task just ready.
-  if (!current && !merged) {
+  if (!current) {
     const ready = waits ? 'active' : 'done';
     rows.push({ row: { type: 'checks', round: null }, progress: task.phase === 'ready' ? ready : 'planned' });
   }
-  const merging = merged || (task.phase === 'ready' && !task.pr.conflicts && (!waits || checksPassed(task)));
+  const merging = task.phase === 'ready' && !task.pr.conflicts && (!waits || checksPassed(task));
   rows.push({ row: { type: 'merge' }, progress: merging ? 'active' : 'planned' });
   return rows;
 }
@@ -719,8 +742,10 @@ export function checksSummary(round: ChecksRound | null, waits = true): string {
 
 /** Where the pull request's merge stands, in a few words. */
 export function mergeSummary(task: Task): string {
-  if (task.pr?.status === 'merged')
-    return task.phase === 'done' || task.phase === 'canceled' ? 'Merged' : 'Merged · cleaning up';
+  if (task.pr?.status === 'merged') {
+    if (task.phase === 'done' || task.phase === 'canceled') return 'Merged';
+    return task.attention ? 'Merged · cleanup blocked' : 'Merged · cleaning up';
+  }
   if (task.pr?.conflicts) return 'After conflicts are resolved';
   if (mergeRequested(task)) return `Requested · ${FORGES[task.pr?.forge ?? 'github'].name} merges it once it can`;
   const mode = task.outcome.type === 'pull_request' ? task.outcome.merge : 'manual';

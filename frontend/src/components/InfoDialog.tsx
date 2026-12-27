@@ -111,10 +111,17 @@ export function InfoDialog({ initialTab = 'about', onClose }: { initialTab?: Inf
     return () => controller.abort();
   }, [attempt, showUpdate]);
 
+  const canRetry = checkFailed(update);
+  const retrying = checking && attempt > 0;
   const updateFeedback = (
     <div ref={updateLine} tabIndex={-1} className="flex flex-col items-start gap-1">
       <div role="status">
-        {checking && attempt > 0 ? (
+        {retrying && canRetry ? (
+          // The retry button already announces the wait.
+          <Text variant="supporting" color="secondary" aria-hidden>
+            Checking for updates…
+          </Text>
+        ) : retrying ? (
           <LoadingText announce={false}>Checking for updates…</LoadingText>
         ) : update?.state === 'disabled' && attempt > 0 ? (
           <Text>Update checks are disabled.</Text>
@@ -122,7 +129,7 @@ export function InfoDialog({ initialTab = 'about', onClose }: { initialTab?: Inf
           <UpdateLine update={update} />
         )}
       </div>
-      {checkFailed(update) && (
+      {canRetry && (
         <Button
           size="sm"
           loading={checking}
@@ -221,7 +228,7 @@ function VersionDot({ update }: { update: UpdateResult | null }) {
   // Decorative: the line below says the same.
   return (
     <span className="flex" data-update-state={update.state}>
-      <StateDot shape={update.state === 'current' ? 'success' : 'attention'} />
+      <StateDot shape={update.state === 'current' ? 'success' : 'info'} />
     </span>
   );
 }
@@ -247,12 +254,16 @@ function UpdateLine({ update }: { update: UpdateResult | null }) {
     case 'unreachable':
       return (
         <Text color="secondary">
+          <StateDot shape="error" className="me-1.5 align-middle" />
           oodi did not return an update status. Check your connection to the server and try again.
         </Text>
       );
     case 'error':
       return (
-        <Text color="secondary">oodi could not check GitHub for updates. Try again later or check the server log.</Text>
+        <Text color="secondary">
+          <StateDot shape="error" className="me-1.5 align-middle" />
+          oodi could not check GitHub for updates. Try again later or check the server log.
+        </Text>
       );
   }
 }
