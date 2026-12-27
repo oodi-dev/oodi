@@ -216,8 +216,6 @@ pub struct Epics {
     changes: tokio_watch::Sender<()>,
     /// Held while Git runs in a folder, so commits don't race.
     pub(crate) git: tokio::sync::Mutex<()>,
-    /// Edits the watcher saw, by epic, with when the last came.
-    pub(crate) edits: Mutex<HashMap<EpicId, std::time::Instant>>,
     /// Held while a compaction starts, advances, or ends, so they don't
     /// race; taken before `git`.
     pub(crate) compacting: tokio::sync::Mutex<()>,
@@ -233,7 +231,6 @@ impl Epics {
             sending: Mutex::default(),
             changes: tokio_watch::Sender::default(),
             git: tokio::sync::Mutex::new(()),
-            edits: Mutex::default(),
             compacting: tokio::sync::Mutex::new(()),
         }
     }
