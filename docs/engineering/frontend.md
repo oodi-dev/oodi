@@ -974,8 +974,22 @@ again to keep the distinguishing part, as in `…api-logs` and `…web-logs`.
 Epics, tasks and workspaces retain aligned IDs and titles. Nav rows include
 the state in their accessible name and have no state dot.
 
-Recent and Go to open rows through `lib/openPlace.ts`. A window's URL alone
-doesn't switch a shown session's window. Pages keep their own key table
+Recent and Go to open rows through `lib/openPlace.ts`. They send the window
+switch before any pane selection, then push the address. On desktop and
+phone, Back and Forward restore the window named by the history entry,
+even within the same session. `SessionView` checks the place key once per
+arrival. If the name is gone, it keeps the active window and replaces the
+address. Later server selections and renames also replace the address.
+
+Back can arrive before the previous switch reaches the tab, even after
+a visit to a page unmounts `SessionView`. `useControlSocket` tracks this
+tab's latest unanswered switch per session in `pendingWindowSwitches`.
+A matching command is enough. A different pending command needs a return
+switch even if the last snapshot still shows the destination. The command
+result follows its broadcasts, so an earlier selection cannot overwrite
+the requested address. Selection itself stays in `SessionManager`.
+
+Pages keep their own key table
 (`page_binds`, `[page-keys]`) and windows theirs (`[keys]`); `prefix + a`
 (`toggle-page`) toggles between the last page and the last window
 (`lastPagePath`, `lastWindowPath`), and `return-to-window` only goes back.

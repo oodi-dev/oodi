@@ -53,6 +53,26 @@ function findPane(sessions: SessionSnapshot[], paneId: string): PaneSnapshot | u
   return undefined;
 }
 
+// A page can unmount SessionView before a switch arrives. The reply follows
+// its broadcasts, and only the latest switch can finish the wait.
+function trackWindowSwitch(requestId: string, sessionId: string, index: number) {
+  const { allSessions, pendingWindowSwitches } = useStore.getState();
+  const windowId = allSessions.find((s) => s.id === sessionId)?.windows[index]?.id;
+  if (!windowId) return;
+  const pending = { windowId };
+  useStore.setState({ pendingWindowSwitches: new Map(pendingWindowSwitches).set(sessionId, pending) });
+  pendingRequests.set(requestId, {
+    inlineError: false,
+    resolve: () => {
+      const current = useStore.getState().pendingWindowSwitches;
+      if (current.get(sessionId) !== pending) return;
+      const next = new Map(current);
+      next.delete(sessionId);
+      useStore.setState({ pendingWindowSwitches: next });
+    },
+  });
+}
+
 const sameAlert = (a: PaneAlert | null, b: PaneAlert | null) =>
   a?.neutral === b?.neutral && a?.level === b?.level && a?.title === b?.title && a?.body === b?.body;
 
@@ -498,7 +518,9 @@ export function useControlSocket() {
 
   const send = useCallback((msg: ClientMessage) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ ...msg, request_id: String(++nextRequestId) }));
+      const id = String(++nextRequestId);
+      wsRef.current.send(JSON.stringify({ ...msg, request_id: id }));
+      if (msg.type === 'switch_window') trackWindowSwitch(id, msg.session_id, msg.index);
     } else {
       useStore.getState().showToast(notSent(), 'error');
     }
