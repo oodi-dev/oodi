@@ -8,7 +8,7 @@ import type { Locator, Page } from 'playwright';
 import { pageHints, expectActionKeys, expectPageHints, expectEpicScrollClear, expectSectionRing, focusMatches, focusName, hasFocus, launchBrowser, poll, pressKey, setColorScheme, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
 import { checkChipTravel, checkTallTip, checkFoldAndReorder, checkTaps, expectNoTip, expectTip, numberContrast, rowLayout } from './epic-chip-checks';
 import { checkPendingDelete, checkTrashRefusal, deletionFixture, expectMoved } from './epic-delete-checks';
-import type { EpicView, SessionSnapshot, TaskView } from './src/generated/protocol';
+import type { EpicView, SessionSnapshot, TaskView, Workspace } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -705,7 +705,9 @@ try {
     const windowTip = `Open workspace W${where.ws} — ${windowName}`;
     await chip.hover();
     await expectTip(page, chip, windowTip);
+    assert.notEqual(await chip.evaluate((el) => getComputedStyle(el).backgroundImage), 'none');
     await shellChip.hover();
+    assert.equal(await chip.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
     await expectTip(page, shellChip, 'Switch to pane 0 — Shell');
     // The workspace stays reachable.
     await chip.hover();
@@ -717,6 +719,8 @@ try {
     await setAgent('working');
     await paneChip.hover();
     await expectTip(page, paneChip, paneNames('working'));
+    assert.equal(await paneChip.locator('[data-epic-chip-state]').innerText(), '');
+    await paneChip.locator('[data-state-shape="working"]').waitFor();
     await setAgent('waiting');
     await expectTip(page, paneChip, paneNames('waiting'));
     const progress = page1.getByRole('group', { name: 'Epic progress' });
@@ -775,6 +779,7 @@ try {
     await pressOn(page, 'ArrowRight');
     assert(await focusMatches(page, `[data-epic-chip="W${where.ws}"]`), 'right focuses the window chip');
     await expectTip(page, chip, windowTip);
+    assert(await chip.evaluate((el) => parseFloat(getComputedStyle(el).outlineWidth) > 0));
     let keys = await hintsOn(page);
     assert(keys.includes('enter: go there') && !keys.includes('enter: open task'), `${keys}`);
     await expectActionKeys(page);
@@ -863,6 +868,12 @@ try {
       assert(ownBox.width >= 150 && name.width >= 80, `${width}px: button width ${ownBox.width}, title width ${name.width}`);
       const layout = wrapped ? 'below' : 'beside';
       assert.equal(chips.top >= name.bottom, wrapped, `${width}px: expected chips ${layout} title, chips at ${chips.top}, title ends ${name.bottom}`);
+      const workspace = buttons[0].at;
+      if (wrapped) assert(Math.abs(workspace.left - box.left) <= 1);
+      else {
+        assert(Math.abs(workspace.top + workspace.bottom - name.top - name.bottom) <= 4);
+        assert.equal(workspace.right, chips.right);
+      }
       // The age ends its title's line, as in a row without chips.
       const ages = [{ box, name, age }, plain].map((r) => [r.box.right - r.age.right, r.age.top - r.name.top]);
       assert(
@@ -878,7 +889,7 @@ try {
         if (!wrapped)
           assert(at.left >= ownBox.right - 0.5, `${width}px: ${label} starts at ${at.left}, button ends ${ownBox.right}`);
         if (number)
-          assert(number.at.width >= 16 && number.at.left >= at.left && number.at.right < at.right, `${width}px: ${label}'s number is cut`);
+          assert(number.at.width > 0 && number.at.left >= at.left && number.at.right < at.right, `${width}px: ${label}'s number is cut`);
         for (const { label: other, at: b } of buttons.slice(i + 1))
           assert(
             at.right <= b.left + 0.5 || b.right <= at.left + 0.5 || at.bottom <= b.top + 0.5 || b.bottom <= at.top + 0.5,
@@ -888,11 +899,31 @@ try {
       const contrast = await numberContrast(row);
       assert(contrast.length === 3 && contrast.every((c) => c >= 4.5), `${scheme}: pane number contrast ${contrast}`);
     }
+    // At 320px, stack two live workspaces under the same task.
+    const original = await page.evaluate(async ({ from, to }) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const { workspaces, setWorkspaces } = useStore.getState();
+      setWorkspaces(workspaces.map((w: Workspace) => w.owner && 'task' in w.owner && w.owner.task === from
+        ? { ...w, owner: { task: to } } : w));
+      return workspaces as Workspace[];
+    }, { from: stuckId, to: running.id });
+    await settled(page);
+    const stacked = await rowLayout(row, draftId);
+    const windows = stacked.buttons.filter((b) => !b.number);
+    assert.equal(windows.length, 2);
+    assert.equal(windows[0].at.left, windows[1].at.left);
+    for (const { at } of stacked.buttons)
+      assert(at.left >= stacked.box.left && at.right <= stacked.box.right && at.bottom <= stacked.box.bottom);
+    await page.evaluate(async (workspaces) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().setWorkspaces(workspaces);
+    }, original);
+    await settled(page);
     const shell = await windowOf(running.id, 'shell_pane');
     for (const zoom of [1, 2]) {
-      await checkChipTravel(page, row, chip, longPane, zoom === 1 ? shellChip : paneChip, zoom);
+      await checkChipTravel(page, row, chip, longPane, zoom);
       await page.waitForURL(windowUrl(longWindow));
-      const expected = zoom === 1 ? shell.pane : where.pane;
+      const expected = zoom === 1 ? shell.pane : splitPane;
       await poll(async () => (await activePane(where.window)) === expected, { message: `wrong pane at ${zoom}x` });
       await page.mouse.move(0, 0);
       await go(page, '/epics/1');

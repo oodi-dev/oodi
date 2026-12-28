@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Changed
+
+- In an epic's Tasks tab, workspace links line up beside task titles, with
+  pane links underneath. On narrow screens both move below the task
+  ([#729](https://github.com/oodi-dev/oodi/pull/729)).
+
 ## [0.0.268] - 2026-12-28
 
 ### Added

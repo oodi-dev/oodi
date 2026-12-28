@@ -25,7 +25,6 @@ import {
 import { Button, ButtonLink } from '../../ui/Button';
 import { StateDot } from '../../ui/StateDot';
 import { Text } from '../../ui/Text';
-import { Token } from '../../ui/Token';
 import { TaskListRow } from './TasksView';
 
 /** Its chips' own action, which Enter presses; left and right move between a row's. */
@@ -69,7 +68,7 @@ function TaskChips({ chips, onGoToPane }: { chips: TaskChipsData; onGoToPane: (p
     // its start. Buttons truncate within either.
     <div
       className={cn(
-        'flex max-w-80 min-w-0 flex-col items-end gap-1 narrow-row:max-w-full narrow-row:items-start pointer-coarse:gap-4',
+        'flex max-w-80 min-w-0 flex-col items-end gap-1 narrow-row:-ms-2 narrow-row:max-w-full narrow-row:items-start pointer-coarse:gap-4',
         // Keep the gaps above the row button while crossing to the tooltip.
         active && 'z-20',
       )}
@@ -96,10 +95,11 @@ function TaskChips({ chips, onGoToPane }: { chips: TaskChipsData; onGoToPane: (p
       {chips.workspaces.map(({ step, panes }) => (
         <div
           key={step.label}
-          className="flex max-w-full min-w-0 flex-col items-end gap-1 narrow-row:items-start pointer-coarse:gap-4"
+          className="flex max-w-full min-w-0 flex-col items-end narrow-row:items-start pointer-coarse:gap-4"
         >
           <ButtonLink
             to={step.route}
+            variant="ghost"
             size="sm"
             aria-label={workspaceChipLabel(step)}
             data-chip-id={step.place.id}
@@ -107,7 +107,9 @@ function TaskChips({ chips, onGoToPane }: { chips: TaskChipsData; onGoToPane: (p
             data-epic-chip={step.label}
           >
             <Text variant="inherit" mono className="block truncate">
-              {step.label}
+              <Text variant="inherit" color="secondary">
+                {step.label}
+              </Text>
               {step.windowName && ` ${step.windowName}`}
             </Text>
           </ButtonLink>
@@ -132,6 +134,7 @@ function TaskChips({ chips, onGoToPane }: { chips: TaskChipsData; onGoToPane: (p
 function PaneButton({ pane, onGoToPane }: { pane: PaneChip; onGoToPane: (paneId: string) => void }) {
   return (
     <Button
+      variant="ghost"
       size="sm"
       aria-label={paneChipLabel(pane)}
       data-chip-id={pane.step.place.id}
@@ -141,19 +144,19 @@ function PaneButton({ pane, onGoToPane }: { pane: PaneChip; onGoToPane: (paneId:
       onClick={() => onGoToPane(pane.step.place.id as string)}
     >
       {/* Only the name truncates. */}
-      <span className="flex min-w-0 items-center gap-1.5">
-        <span className="flex shrink-0" data-epic-chip-number>
-          <Token>{String(pane.index)}</Token>
-        </span>
+      <Text variant="supporting" className="flex min-w-0 items-center gap-1.5">
+        <Text variant="inherit" mono className="shrink-0" data-epic-chip-number>
+          {pane.index}
+        </Text>
         <span className="min-w-0 truncate">{pane.name}</span>
         {pane.agent && (
           <span className="flex shrink-0 items-center gap-1" data-epic-chip-state>
             {/* Gray shapes; amber only while it needs you. */}
             <StateDot shape={AGENT_SHAPE[pane.agent]} />
-            {AGENT_GROUP_LABELS[pane.agent].toLowerCase()}
+            {pane.agent !== 'working' && AGENT_GROUP_LABELS[pane.agent].toLowerCase()}
           </span>
         )}
-      </span>
+      </Text>
     </Button>
   );
 }

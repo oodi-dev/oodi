@@ -1182,9 +1182,9 @@ ladder's children). Each live workspace the task owns gets a mono chip
 (`W281 oodi:task-264`) that opens its window, or its Workspaces page while it
 has no window. The selected task (whether or not its section has focus, so a
 click never moves a chip under the pointer) and each running one also list
-the window's panes in layout order: the number as the title bar's `PaneNumber`
-badge (always gray), the task's role for the pane (else its title), and an
-agent's state (`AGENT_SHAPE`). Only the name truncates. A pane chip selects
+the window's panes in layout order. Each shows a muted monospace number,
+the task's role for the pane (else its title), and an agent's state
+(`AGENT_SHAPE`). Working uses the shape alone. Only the name truncates. A pane chip selects
 the pane (`onGoToPane`). `workspaceChipLabel` and `paneChipLabel` give each
 chip its accessible name and tooltip, such as “Switch to pane 1 — Implementer
 (working)”. `ChipTips` shares one tooltip across the Tasks panel. Keyboard
@@ -1197,9 +1197,10 @@ side, so even a long pane title scrolls clear of the buttons. It uses
 
 A task without a live workspace has no
 chips. The row drops its repository and branch when a chip's window name
-already says them. Its age ends the title's line, as in rows without chips. The age is in the row's `end`, so it
-stays there when the chips take the next line. In
-the tasks section, Left and Right move focus along the selected row (its own
+already says them. Each workspace and its panes form a right-aligned
+group of ghost buttons beside the title. The row's `end` reserves space for
+elapsed time so the groups line up. In narrow rows the groups start below
+the task, flush left, and the age stays beside the title. In the tasks section, Left and Right move focus along the selected row (its own
 button, then its chips), and Enter on a chip presses it (`epic-task-chip`).
 
 Rows link to related pages with `tasks/References.tsx`: a task's epic, a
