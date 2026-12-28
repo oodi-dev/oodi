@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
-import { command, expectPageHints, focusMatches, hasFocus, isPagePath, launchBrowser, poll, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
+import { command, expectPageHints, focusMatches, hasFocus, isPagePath, launchBrowser, poll, setColorScheme, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
 import type { SessionSnapshot, Workspace } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -232,25 +232,52 @@ try {
     await windowTabs(page).getByRole('button', { name: /logs/ }).click();
     await page.waitForURL(/\/s\/alpha\/w\/logs$/);
     await expectWindow(page, 'alpha', []);
-    // Both windows' underlines clear the active pane's line, which stays along the pane's top.
+    const positions = () => windowTabs(page).getByRole('button').evaluateAll((tabs) =>
+      tabs.map((tab) => [tab.getBoundingClientRect().x, tab.getBoundingClientRect().width]),
+    );
+    const before = await positions();
     for (const name of [/dev/, /logs/]) {
       const tab = windowTabs(page).getByRole('button', { name });
       await tab.click();
       await poll(async () => (await tab.getAttribute('aria-current')) === 'true');
       await settled(page);
-      const underline = (await tab.locator('[data-tab-line]').boundingBox())!;
+      assert.deepEqual(await positions(), before);
+      assert.equal(await windowTabs(page).locator('[data-tab-line]').count(), 0);
+      const fill = tab.locator('[data-tab-fill]');
+      const rect = (await fill.boundingBox())!;
       const button = (await tab.boundingBox())!;
       const line = (await page.locator('[data-pane-line]:visible').boundingBox())!;
       const pane = (await page.locator('[data-pane-id]:visible').boundingBox())!;
-      const at = JSON.stringify({ underline, button, line, pane });
-      assert.deepEqual([line.y, line.width, line.height], [pane.y, pane.width, 2], at);
-      assert.equal(underline.height, 2, at);
-      // 2px above the tab's end, clear of the bar's line.
-      assert.equal(underline.y + underline.height, button.y + button.height - 2, at);
-      assert(line.y - underline.y - underline.height >= 3, `the underline meets the pane's line: ${at}`);
+      assert.deepEqual([line.y, line.width, line.height], [pane.y, pane.width, 2]);
+      assert.equal(button.height, 28);
+      assert.equal(rect.height, 22);
+      assert.equal(rect.y, button.y + 3);
+      assert.deepEqual(await fill.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return [style.borderRadius, style.paddingLeft, style.paddingRight, style.fontWeight];
+      }), ['4px', '9px', '9px', '600']);
     }
-    await shot(page, 'tab-underline');
+    await shot(page, 'tab-fill');
+    await page.emulateMedia({ forcedColors: 'active' });
+    const fill = windowTabs(page).locator('[data-tab-fill]');
+    assert.equal(await fill.evaluate((el) => getComputedStyle(el).outlineWidth), '2px');
+    await page.emulateMedia({ forcedColors: 'none' });
   });
+
+  const checkPaneFocus = async (count: number) => {
+    assert.equal(await windowTabs(page).getByRole('button').count(), count);
+    for (const scheme of ['dark', 'light'] as const) {
+      await setColorScheme(page, scheme);
+      for (const pane of await page.locator('[data-pane-id]:visible').all()) {
+        await pane.click();
+        const line = pane.locator('[data-pane-line]');
+        await line.waitFor();
+        assert.equal((await line.boundingBox())!.height, 2);
+        assert.equal(await windowTabs(page).locator('[aria-current="true"] [data-tab-fill]').innerText(), '0 · dev');
+      }
+      await shot(page, `windows-${count}-${scheme}`);
+    }
+  };
 
   await step('prefix > focuses the session filter, even with multiple panes', async () => {
     await page.goto(`${url}/s/alpha/w/dev`);
@@ -258,6 +285,7 @@ try {
     const dev = alpha.windows.find((w) => w.name === 'dev')!;
     await command(page, { type: 'split', session_id: alpha.id, pane_id: dev.panes[0].id, direction: 'v' });
     await page.locator('[data-pane-id]:visible').nth(1).waitFor();
+    await checkPaneFocus(2);
     await page.locator('[data-pane-id]:visible').first().click();
     await prefix(page, '>');
     const menu = page.getByRole('menu');
@@ -267,6 +295,7 @@ try {
     const other = split.panes.find((p) => p.id !== split.panes[split.active_pane].id)!;
     await command(page, { type: 'select_pane', session_id: alpha.id, pane_id: other.id });
     await settled(page);
+    assert.equal(await windowTabs(page).locator('[aria-current="true"] [data-tab-fill]').innerText(), '0 · dev');
     assert(await hasFocus(filterSessions(page)), 'a pane change took focus from the session menu');
     await shot(page, 'session-menu');
     const selected = menu.getByRole('menuitemradio', { checked: true });
@@ -577,7 +606,7 @@ try {
     await bar(page).waitFor({ state: 'detached' });
     await page.getByRole('toolbar', { name: 'Terminal controls' }).getByRole('button', { name: /dev/ }).waitFor();
     assert.equal(await page.locator('[data-status-bar]').count(), 1);
-    // Only the location bar raises the underline.
+    // The status bar keeps its underline.
     const current = page.locator('[data-status-bar] [aria-current="true"]');
     const [tab, line] = await Promise.all([current.boundingBox(), current.locator('[data-tab-line]').boundingBox()]);
     assert.equal(line!.y + line!.height, tab!.y + tab!.height);
@@ -897,6 +926,12 @@ try {
 
   await step('the bar keeps one line: many tabs, long names, either nav, and the prefix', async () => {
     for (let i = 0; i < 6; i++) {
+      if (i === 4) {
+        await resize(1440);
+        await page.goto(`${url}/s/alpha/w/dev`);
+        await page.locator('[data-pane-id]:visible').nth(1).waitFor();
+        await checkPaneFocus(6);
+      }
       await command(page, { type: 'create_window', session_id: alpha.id });
       await command(page, { type: 'rename_window', session_id: alpha.id, name: `a-window-with-a-long-name-${i}` });
     }

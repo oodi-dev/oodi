@@ -77,6 +77,7 @@ export function checks(palette: Theme, base?: BaseTheme): Check[] {
   const check = (name: string, color: string, fills: Fills, minimum = 4.5) =>
     list.push({ name, color, fills, minimum });
   check('primary', token('text-primary'), { ...rows, ...states(neutral) });
+  check('bright', token('text-bright'), states(neutral));
   check('secondary', token('text-secondary'), { ...states(surfaces), ...neutral });
   check('gray', token('text-gray'), { ...surfaces, tint: token('background-gray') });
   for (const name of ['accent', 'success', 'warning', 'error']) check(name, token(`text-${name}`), rows);
