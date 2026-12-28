@@ -17,7 +17,7 @@ and pick up where you left off.
 [First steps](https://oodi-dev.github.io/oodi/start/first-steps/) ·
 [Changelog](https://oodi-dev.github.io/oodi/project/changelog/)
 
-<https://github.com/user-attachments/assets/36f35b0c-d70f-4bf5-b0dd-b8609383c50e>
+<https://github.com/user-attachments/assets/aca255cf-31b5-4b37-b23d-93536983ed82>
 
 ## Terminals and tools
 

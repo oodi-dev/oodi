@@ -6,7 +6,7 @@ sidebar:
 
 oodi opens with one session, one window, and one pane running your shell.
 
-<oodi-demo name="panes" label="Demo: splitting panes, resizing, zooming, layouts, windows, recent windows, and the session picker"></oodi-demo>
+<oodi-demo name="panes" label="Demo: splitting panes, resizing, zooming, layouts, Recent windows, and switching sessions with Go to"></oodi-demo>
 
 ## Split your first pane
 

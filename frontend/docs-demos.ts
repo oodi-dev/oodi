@@ -358,8 +358,7 @@ async function warmEditor(page: Page) {
 }
 
 const scripts: Record<Demo, () => Promise<void>> = {
-  // Splits, resizing, zoom, layouts, windows, the recent windows view, the session
-  // picker, and the key bindings.
+  // Splits, resizing, zoom, layouts, windows, Recent windows, Go to, and key bindings.
   async panes() {
     await line('echo "hello from oodi"');
     await pace(1);
@@ -411,11 +410,13 @@ const scripts: Record<Demo, () => Promise<void>> = {
     await press('l', 1, 1);
     await page.keyboard.press('Enter');
     await pace(1.5);
-    // The session picker, over to the website session.
+    // Find the website session in Go to.
     await prefix('s');
     await pace(1.5);
-    await press('j', 1, 1);
+    await type('web');
+    await pace(1);
     await page.keyboard.press('Enter');
+    await page.waitForURL('**/s/website/**');
     await pace(1.2);
     await line('cat notes.md');
     await pace(1.5);
@@ -804,6 +805,8 @@ json = json.replace(/\/\*# sourceMappingURL=data:[^*]*\*\//g, '');
 // Attributes (tooltips, tab values) skip the text scrub.
 for (const dir of [...new Set([home, playground.home])].sort((a, b) => b.length - a.length))
   json = json.replaceAll(dir, '~');
+// Breadcrumbs split paths into separate nodes. Keep both themes in sync.
+json = json.replaceAll(path.basename(home), 'oodi-demo');
 
 for (const [secret, what] of [
   [token, 'the access token'],
