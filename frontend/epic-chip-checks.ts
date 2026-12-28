@@ -147,12 +147,16 @@ export async function checkFoldAndReorder(
   for (let i = 0; i < 6 && !(await hasFocus(target)); i++) await pressKey(page, 'ArrowRight');
   const name = (await target.getAttribute('aria-label'))!;
   await expectTip(page, target, name);
-  await replace((t) => (t.id === second ? { ...running(t), created_at: t.created_at - 23 * 3600 - 45 * 60 } : t));
+  const elapsed = (1234 * 24 + 23) * 3600;
+  await replace((t) => (t.id === second ? { ...running(t), created_at: t.created_at - elapsed } : t));
   const ages = detail.locator('[data-task-group="running"] [data-task-age]');
-  const durations = await ages.allTextContents();
-  assert.notEqual(durations[0], durations[1]);
+  assert.match(await ages.last().innerText(), /^1234d 23h$/);
+  // At the tablet font size a four-digit day count needs more than 64px.
+  const scale = await page.addStyleTag({ content: '[data-task-age] { font-size: 14px }' });
   const right = (id: number) => chips(id).first().evaluate((el) => el.getBoundingClientRect().right);
   assert.equal(await right(first), await right(second), 'workspace alignment across different durations');
+  assert(await ages.last().evaluate((el) => el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight) + 1));
+  await scale.evaluate((el) => el.remove());
   assert.deepEqual(await order(), [first, second]);
   assert(await hasFocus(target), 'the button keeps focus as a row joins ahead');
   await expectTip(page, target, name);

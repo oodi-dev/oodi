@@ -1863,7 +1863,7 @@ export function TaskListRow({
           <Text
             variant="supporting"
             tabular
-            className={chips ? 'min-w-16 text-end narrow-row:min-w-0' : undefined}
+            className={chips ? 'w-[5.5em] text-end narrow-row:w-auto' : undefined}
             data-task-age
           >
             {formatSince(task.attention?.since ?? task.created_at, now)}
