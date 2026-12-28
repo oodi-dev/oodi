@@ -1,4 +1,18 @@
-import type { ComponentProps } from 'react';
+import {
+  createContext,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from 'react';
+import { cn } from '../../ui/cn';
+import { movesFocus, POPOVER_RESET } from '../../ui/layers';
+import { usePopup } from '../../ui/popup';
+import { tip } from '../../ui/surface';
+import { TOOLTIP_DELAY } from '../../ui/Tooltip';
 import { useStore } from '../../state/store';
 import { AGENT_GROUP_LABELS, AGENT_SHAPE } from '../../lib/agentGroups';
 import {
@@ -44,12 +58,40 @@ export function EpicTaskRow({
  * opens its window, and one per pane of that window that selects it.
  */
 function TaskChips({ chips, onGoToPane }: { chips: TaskChipsData; onGoToPane: (paneId: string) => void }) {
+  const { current, close, hover, focus } = useContext(Tips)!;
+  const group = useId();
+  const active = current?.group === group ? current : null;
+  const workspace = active && chips.workspaces.find(({ step }) => String(step.place.id) === active.id);
+  const pane = active && chips.workspaces.flatMap((w) => w.panes).find((p) => String(p.step.place.id) === active.id);
+  const label = workspace ? workspaceChipLabel(workspace.step) : pane && paneChipLabel(pane);
   return (
     // Beside the name, at most 20rem; on a line of their own (`narrow-row`), the row's width, from
     // its start. Buttons truncate within either.
     <div
-      className="flex max-w-80 min-w-0 flex-col items-end gap-1 narrow-row:max-w-full narrow-row:items-start pointer-coarse:gap-4"
-      data-epic-chips
+      className={cn(
+        'flex max-w-80 min-w-0 flex-col items-end gap-1 narrow-row:max-w-full narrow-row:items-start pointer-coarse:gap-4',
+        // Keep the gaps above the row button while crossing to the tooltip.
+        active && 'z-20',
+      )}
+      data-epic-chips={group}
+      style={active ? { anchorName: '--epic-chips' } : undefined}
+      onFocus={(e) => {
+        const chip = e.target.closest<HTMLElement>(CHIP);
+        if (chip && movesFocus()) focus(group, chip);
+      }}
+      onBlur={(e) => {
+        if (active?.chip === e.target) close();
+      }}
+      onPointerMove={(e) => {
+        if (e.pointerType !== 'touch' && !e.buttons) hover(group, (e.target as Element).closest<HTMLElement>(CHIP));
+      }}
+      onPointerLeave={() => {
+        hover(group, null);
+        if (active && !active.keyboard) close();
+      }}
+      onPointerDown={(e) => {
+        if ((e.target as Element).closest(CHIP)) close();
+      }}
     >
       {chips.workspaces.map(({ step, panes }) => (
         <div
@@ -60,12 +102,11 @@ function TaskChips({ chips, onGoToPane }: { chips: TaskChipsData; onGoToPane: (p
             to={step.route}
             size="sm"
             aria-label={workspaceChipLabel(step)}
-            tooltip={workspaceChipLabel(step)}
-            tooltipProps={{ passThrough: true }}
+            data-chip-id={step.place.id}
             data-page-action="epic-task-chip"
             data-epic-chip={step.label}
           >
-            <Text variant="inherit" mono>
+            <Text variant="inherit" mono className="block truncate">
               {step.label}
               {step.windowName && ` ${step.windowName}`}
             </Text>
@@ -82,6 +123,7 @@ function TaskChips({ chips, onGoToPane }: { chips: TaskChipsData; onGoToPane: (p
           )}
         </div>
       ))}
+      {active && label && <ChipTip key={active.id} chip={active.chip} close={close} label={label} />}
     </div>
   );
 }
@@ -92,9 +134,7 @@ function PaneButton({ pane, onGoToPane }: { pane: PaneChip; onGoToPane: (paneId:
     <Button
       size="sm"
       aria-label={paneChipLabel(pane)}
-      tooltip={paneChipLabel(pane)}
-      // The workspace's button is above, and the next pane's may be below.
-      tooltipProps={{ side: 'bottom', passThrough: true }}
+      data-chip-id={pane.step.place.id}
       data-page-action="epic-task-chip"
       data-epic-chip={pane.step.label}
       data-epic-chip-agent={pane.agent ?? undefined}
@@ -115,5 +155,66 @@ function PaneButton({ pane, onGoToPane }: { pane: PaneChip; onGoToPane: (paneId:
         )}
       </span>
     </Button>
+  );
+}
+
+type Current = { group: string; id: string; chip: HTMLElement; keyboard: boolean };
+const Tips = createContext<{
+  current: Current | null;
+  close: () => void;
+  focus: (group: string, chip: HTMLElement) => void;
+  hover: (group: string, chip: HTMLElement | null) => void;
+} | null>(null);
+
+/** One tooltip across all rows. Only movement can take over from keyboard focus. */
+export function ChipTips({ children }: { children: ReactNode }) {
+  const [current, setCurrent] = useState<Current | null>(null);
+  const timer = useRef(0);
+  const cancel = () => window.clearTimeout(timer.current);
+  useLayoutEffect(() => cancel, []);
+  const close = () => {
+    cancel();
+    setCurrent(null);
+  };
+  const focus = (group: string, chip: HTMLElement) => {
+    cancel();
+    setCurrent({ group, id: chip.dataset.chipId!, chip, keyboard: true });
+  };
+  const hover = (group: string, chip: HTMLElement | null) => {
+    cancel();
+    if (!chip || chip === current?.chip) return;
+    timer.current = window.setTimeout(() => {
+      if (chip.isConnected && chip.matches(':hover'))
+        setCurrent({ group, id: chip.dataset.chipId!, chip, keyboard: false });
+    }, TOOLTIP_DELAY);
+  };
+  return (
+    <Tips value={{ current, close, focus, hover }}>
+      <div className="flex flex-col gap-3">{children}</div>
+    </Tips>
+  );
+}
+
+/** Meet the edge of the entire group, clear of the other buttons. */
+function ChipTip({ chip, close, label }: { chip: HTMLElement; close: () => void; label: string }) {
+  const popup = usePopup({ open: true, anchor: chip, onOpenChange: close });
+  return (
+    <div
+      role="tooltip"
+      aria-hidden
+      popover="manual"
+      ref={popup.positioner.ref}
+      tabIndex={-1}
+      className={cn(POPOVER_RESET, tip, 'max-h-full')}
+      style={{
+        positionAnchor: '--epic-chips',
+        positionArea: 'bottom span-all',
+        positionTryOrder: 'most-height',
+        positionTryFallbacks: 'flip-block',
+        justifySelf: 'anchor-center',
+      }}
+    >
+      <span>{label}</span>
+    </div>
   );
 }

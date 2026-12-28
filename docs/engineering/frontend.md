@@ -1187,10 +1187,15 @@ badge (always gray), the task's role for the pane (else its title), and an
 agent's state (`AGENT_SHAPE`). Only the name truncates. A pane chip selects
 the pane (`onGoToPane`). `workspaceChipLabel` and `paneChipLabel` give each
 chip its accessible name and tooltip, such as “Switch to pane 1 — Implementer
-(working)”. Pane tooltips open below, clear of the workspace's chip. Chips
-wrap, so a tooltip can cover the next one: these ignore the pointer
-(`passThrough`).
-Taps go there without a tooltip. A task without a live workspace has no
+(working)”. `ChipTips` shares one tooltip across the Tasks panel. Keyboard
+focus cancels pending hover. Moving the pointer over a chip starts the hover
+delay again, so the pointer can cross other chips on its way to the text.
+The tooltip touches the edge of the row's entire chip group, on whichever
+side has more height. Its maximum height is the available space on that
+side, so even a long pane title scrolls clear of the buttons. It uses
+`usePopup` for Escape. A first tap goes straight to the window or pane.
+
+A task without a live workspace has no
 chips. The row drops its repository and branch when a chip's window name
 already says them. Its age ends the title's line, as in rows without chips. The age is in the row's `end`, so it
 stays there when the chips take the next line. In
