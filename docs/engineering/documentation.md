@@ -31,6 +31,13 @@ hides itself without a recording. Recordings live in the `media` prerelease, not
 Git: `just docs-demos-upload` publishes `docs/public/demos`, and the docs
 workflow downloads it.
 
+Run `just readme-video` to combine the local demos into
+`target/readme-video.mp4` with ffmpeg. Review it, then run
+`just readme-video-upload` with `gh` signed in to GitHub. This uploads the
+existing MP4 as a GitHub attachment and updates the link in `README.md`.
+Commit the README change to publish the new video there. Each upload creates
+a new attachment.
+
 `CHANGELOG.md` at the repo root is the changelog's only source: the docs'
 Changelog page is generated from it when the site loads its config. A change a
 user would notice adds a line under `## [Unreleased]` (Added, Changed, Fixed),

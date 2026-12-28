@@ -344,6 +344,10 @@ readme-video:
     cd docs && bun install
     cd frontend && bunx playwright install chromium && bun readme-video.ts
 
+# Upload target/readme-video.mp4 to GitHub and update the video link in README.md
+readme-video-upload:
+    bun docs/scripts/readme-video-upload.mjs
+
 # Download the demos from the "media" release into docs/public/demos
 docs-demos-fetch:
     mkdir -p docs/public/demos
