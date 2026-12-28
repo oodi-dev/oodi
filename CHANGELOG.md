@@ -8,6 +8,8 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+## [0.0.268] - 2026-12-28
+
 ### Added
 
 - `[tasks] max-active` limits how many tasks work at once across the server.
