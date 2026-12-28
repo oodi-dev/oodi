@@ -79,7 +79,7 @@ try {
     await page.locator(`[data-editor-pane="${id}"]`).waitFor();
   };
 
-  const zoomColor = await step('the active pane and window tab share the gray line', async () => {
+  const zoomColor = await step('the active pane keeps its gray line below the neutral window fill', async () => {
     const colors = await page.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       const { activeLineColor } = await import('/src/ui/tokens.ts' as string);
@@ -98,12 +98,13 @@ try {
         blue: css(theme.blue),
         zoom: css(theme.magenta),
         line: background('[data-pane-line]'),
-        tab: background('[data-location-bar] [data-tab-line]'),
+        neutral: css('var(--color-neutral)'),
+        tab: background('[data-location-bar] [data-tab-fill]'),
       };
     });
     assert.notEqual(colors.expected, colors.blue);
     assert.equal(colors.line, colors.expected, 'the active pane line');
-    assert.equal(colors.tab, colors.expected, 'the current window tab');
+    assert.equal(colors.tab, colors.neutral, 'the current window tab');
     assert.notEqual(colors.zoom, colors.expected);
     return colors.zoom;
   });

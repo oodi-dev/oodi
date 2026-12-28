@@ -732,6 +732,8 @@ icons, as for a count that then needs a `CornerCount`. `NavItem`'s `details` are
 name and of the rail's tooltip, so `meta` doesn't need a label. `Tabs` switch
 panels in one place. A `TabStrip` goes to other places and marks where the user is with
 `aria-current`: arrows move the focus and only Enter or Space opens.
+The default indicator is an underline. Use `soft` beside a pane focus line
+to put bright text (`text-bright`) on a neutral fill inside the full target.
 
 **A menu that filters** its items takes `filter`. Its field has the focus from the
 start, Down goes to its `target` and Enter picks that, and Tab moves between both.

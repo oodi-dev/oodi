@@ -47,14 +47,13 @@ export function WindowTabs({
   session,
   send,
   className,
-  raised,
+  soft,
   maxWidth,
 }: {
   session: SessionSnapshot;
   send: (message: ClientMessage) => void;
   className?: string;
-  /** Keeps the current window's line apart from the active pane's below. */
-  raised?: boolean;
+  soft?: boolean;
   /** Narrower, the tabs scroll. */
   maxWidth?: number;
 }) {
@@ -81,7 +80,7 @@ export function WindowTabs({
         send({ type: 'switch_window', session_id: session.id, index });
         navigate(`/s/${encodeURIComponent(session.name)}/w/${encodeURIComponent(session.windows[index].name)}`);
       }}
-      raised={raised}
+      soft={soft}
       maxWidth={maxWidth}
       className={className}
     >

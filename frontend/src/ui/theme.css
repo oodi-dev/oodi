@@ -15,6 +15,7 @@
 
   /* Text */
   --color-primary: var(--color-text-primary);
+  --text-color-bright: var(--color-text-bright);
   --color-secondary: var(--color-text-secondary);
   --color-disabled: var(--color-text-disabled);
   --color-accent: var(--color-text-accent);

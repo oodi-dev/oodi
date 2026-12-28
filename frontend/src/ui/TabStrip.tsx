@@ -16,7 +16,7 @@ import { moveFocus } from './roving';
 interface State {
   value: string | null;
   onChange: (value: string) => void;
-  raised: boolean;
+  soft: boolean;
   /** The one that Tab reaches. */
   stop: string | null;
 }
@@ -31,8 +31,8 @@ export interface TabStripProps extends Omit<ComponentProps<'div'>, 'onChange' | 
   value: string | null;
   /** Called for the current one too. */
   onChange: (value: string) => void;
-  /** Lifts the current one's line, away from one below the strip. */
-  raised?: boolean;
+  /** Marks the current tab with a neutral fill instead of a line. */
+  soft?: boolean;
   /** In px. The strip scrolls if it needs more, or more than there is. */
   maxWidth?: number;
   /** `StripTab`s. */
@@ -47,7 +47,7 @@ export function TabStrip({
   label,
   value,
   onChange,
-  raised = false,
+  soft = false,
   maxWidth,
   className,
   children,
@@ -129,7 +129,7 @@ export function TabStrip({
     </button>
   );
   return (
-    <Context value={{ value, onChange, raised, stop }}>
+    <Context value={{ value, onChange, soft, stop }}>
       <div
         {...props}
         role="group"
@@ -185,6 +185,7 @@ export function StripTab({ value, label, end }: StripTabProps) {
   const strip = useContext(Context);
   if (!strip) throw new Error('Not in a TabStrip');
   const selected = strip.value === value;
+  const filled = selected && strip.soft;
   return (
     <button
       type="button"
@@ -192,27 +193,34 @@ export function StripTab({ value, label, end }: StripTabProps) {
       aria-current={selected || undefined}
       tabIndex={strip.stop === value ? 0 : -1}
       className={cn(
-        'focus-ring-inset touch-target relative flex h-control-sm shrink-0 cursor-pointer items-center gap-1 rounded-md px-3 type-body whitespace-nowrap select-none hover:veil-hover active:veil-pressed',
+        'focus-ring-inset touch-target relative flex h-control-sm shrink-0 cursor-pointer items-center gap-1 rounded-md px-3 type-body whitespace-nowrap select-none',
+        filled ? 'group/tab' : 'hover:veil-hover active:veil-pressed',
         selected ? 'font-semibold text-primary' : 'text-secondary hover:text-primary',
       )}
       onClick={() => strip.onChange(value)}
     >
-      {/* As wide as when it is current, so the others don't move. */}
       <span
-        data-label={label}
-        className="flex flex-col before:invisible before:h-0 before:overflow-hidden before:font-semibold before:content-[attr(data-label)]"
+        data-tab-fill={filled || undefined}
+        className={
+          filled
+            ? '-mx-2.25 flex h-5.5 items-center gap-1 rounded-md bg-neutral px-2.25 text-bright group-hover/tab:veil-hover group-active/tab:veil-pressed forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-[Highlight]'
+            : 'contents'
+        }
       >
-        {label}
+        {/* As wide as when it is current, so the others don't move. */}
+        <span
+          data-label={label}
+          className="flex flex-col before:invisible before:h-0 before:overflow-hidden before:font-semibold before:content-[attr(data-label)]"
+        >
+          {label}
+        </span>
+        {end}
       </span>
-      {end}
-      {selected && (
+      {selected && !filled && (
         <span
           data-tab-line
           aria-hidden
-          className={cn(
-            'absolute inset-x-3 h-0.5 bg-[var(--btm-tab-line,var(--color-accent))] forced-colors:bg-[Highlight]',
-            strip.raised ? 'bottom-0.5' : 'bottom-0',
-          )}
+          className="absolute inset-x-3 bottom-0 h-0.5 bg-[var(--btm-tab-line,var(--color-accent))] forced-colors:bg-[Highlight]"
         />
       )}
     </button>

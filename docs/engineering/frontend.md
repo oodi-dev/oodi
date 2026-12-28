@@ -82,10 +82,11 @@ bars. The active pane has a 2px line along its top, magenta while zoomed, which
 surfaces over a pane repeat as their top border. It is gray, the text color
 toward the background at 3:1 on panes and on the bars at either toolbar
 opacity, hovered and pressed (`activeLineColor` in `ui/tokens.ts`), not the
-accent; the current window tab (location bar or status bar)
-underlines in it too (`--btm-tab-line`), raised 3px in the location bar so it
-doesn't merge with the pane's line, and `WindowThumbnail` frames the
-active pane in it (3:1 on dialogs too); with `activeIndicator="dim"`, as in
+accent. The status bar underlines the current window in the same gray
+(`--btm-tab-line`). The desktop location bar uses a centered 22px neutral fill
+around the current window's label and status indicator to keep the pane's line
+distinct. `WindowThumbnail` frames the active pane in the same gray (3:1 on
+dialogs too). With `activeIndicator="dim"`, as in
 Recent windows, it dims the other panes instead. Sessions have no color or
 icon of their own: their mono name identifies them, beside a neutral
 `Terminal` glyph where a slot needs one (the side nav's Sessions item). Surfaces also draw the hairline

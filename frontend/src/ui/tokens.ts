@@ -122,7 +122,7 @@ export const covered = (background: string) =>
   ['#000000', '#ffffff'].map((content) => mix(content, background, BACKDROP));
 
 /**
- * The active pane's top line, the current window tab's underline, and the
+ * The active pane's top line, the status bar's window underline, and the
  * active pane's frame in window thumbnails: the text color, quieter, at 3:1 on
  * the panes, on dialogs, and on the bars, hovered and pressed.
  */
@@ -181,6 +181,7 @@ export function colorTokens(source: Theme, scheme?: BaseTheme | null): Tokens {
     '--color-background-muted': mutedSurface,
     '--color-background-inverted': foreground,
     '--color-text-primary': foreground,
+    '--color-text-bright': readableColor(palette.brightWhite, states(neutral)),
     '--color-text-secondary': secondary,
     '--color-text-disabled': disabled,
     '--color-icon-primary': foreground,

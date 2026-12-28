@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { Box, ChevronDown, Cog } from 'lucide-react';
@@ -18,9 +18,7 @@ import { KeyCap } from '../ui/KeyCap';
 import { Menu, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../ui/Menu';
 import { Heading, Text } from '../ui/Text';
 import { Token } from '../ui/Token';
-import { activeLineColor } from '../ui/tokens';
 import { Tooltip } from '../ui/Tooltip';
-import { useTerminalPalette } from './OodiTheme';
 import { useChatMenuState } from './ChatMenu';
 import { MultipassButton } from './MultipassButton';
 import { WindowTabs, WindowTools } from './WindowControls';
@@ -42,7 +40,6 @@ export function LocationBar({
   const config = useStore((s) => s.config);
   const prefixActive = useStore((s) => s.prefixActive);
   const setActionsSlot = useStore((s) => s.setLocationActionsSlot);
-  const palette = useTerminalPalette();
   const prefix = getPrefix(config);
   const active = session?.windows[session.active_window];
   const links = active ? windowLinks(ladder, active.id) : [];
@@ -64,7 +61,6 @@ export function LocationBar({
   return (
     <div
       className={cn('flex min-w-0 items-center gap-2 px-2 pointer-coarse:min-h-11', route && 'min-h-9 py-1')}
-      style={{ '--btm-tab-line': activeLineColor(palette) } as CSSProperties}
       data-location-bar={route ? 'page' : 'window'}
     >
       <nav aria-label="Location" className="flex min-w-0 flex-1 items-center gap-2">
@@ -85,7 +81,7 @@ export function LocationBar({
                       </Token>
                     </Tooltip>
                   )}
-                  <WindowTabs session={session} send={send} raised maxWidth={fit.tabs} />
+                  <WindowTabs session={session} send={send} soft maxWidth={fit.tabs} />
                 </>
               )
             )}
