@@ -54,7 +54,7 @@ export const rowLayout = (row: Locator, plainId: number) =>
     };
   }, plainId);
 
-/** The contrast of each pane number with its badge. */
+/** The contrast of each pane number against the row. */
 export const numberContrast = (row: Locator) =>
   row.locator('[data-epic-chip-number]').evaluateAll((all) => {
     const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
@@ -147,7 +147,12 @@ export async function checkFoldAndReorder(
   for (let i = 0; i < 6 && !(await hasFocus(target)); i++) await pressKey(page, 'ArrowRight');
   const name = (await target.getAttribute('aria-label'))!;
   await expectTip(page, target, name);
-  await replace((t) => (t.id === second ? running(t) : t));
+  await replace((t) => (t.id === second ? { ...running(t), created_at: t.created_at - 23 * 3600 - 45 * 60 } : t));
+  const ages = detail.locator('[data-task-group="running"] [data-task-age]');
+  const durations = await ages.allTextContents();
+  assert.notEqual(durations[0], durations[1]);
+  const right = (id: number) => chips(id).first().evaluate((el) => el.getBoundingClientRect().right);
+  assert.equal(await right(first), await right(second), 'workspace alignment across different durations');
   assert.deepEqual(await order(), [first, second]);
   assert(await hasFocus(target), 'the button keeps focus as a row joins ahead');
   await expectTip(page, target, name);
@@ -183,7 +188,6 @@ export async function checkChipTravel(
   row: Locator,
   workspace: Locator,
   pane: Locator,
-  neighbor: Locator,
   zoom: number,
 ) {
   await page.setViewportSize({ width: 320 * zoom, height: 800 * zoom });
@@ -248,14 +252,15 @@ export async function checkChipTravel(
   // Move from the text to the wrapped button. Click those coordinates without Playwright retrying.
   await page.mouse.move(0, 0);
   await read(zoom === 1 ? workspace : pane);
+  const neighbor = zoom === 1 ? shell : pane;
   if (zoom === 2) {
     // The shell's old tooltip covered the next pane.
     await shell.hover();
     await expectTip(page, shell, 'Switch to pane 0 — Shell');
-    assert((await shell.boundingBox())!.y < (await neighbor.boundingBox())!.y);
   }
+  assert((await shell.boundingBox())!.y < at.y);
   const target = await neighbor.boundingBox();
-  assert(target && target.y < at.y && target.y > (await workspace.boundingBox())!.y);
+  assert(target && target.y > (await workspace.boundingBox())!.y);
   const x = target.x + 20 * zoom;
   const y = target.y + target.height / 2;
   await page.mouse.move(x, y, { steps: 12 });

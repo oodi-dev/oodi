@@ -1860,7 +1860,12 @@ export function TaskListRow({
       wrap={!!chips}
       end={
         <>
-          <Text variant="supporting" tabular data-task-age>
+          <Text
+            variant="supporting"
+            tabular
+            className={chips ? 'min-w-16 text-end narrow-row:min-w-0' : undefined}
+            data-task-age
+          >
             {formatSince(task.attention?.since ?? task.created_at, now)}
           </Text>
           {task.epic != null && task.epic !== pageEpic && <EpicBadge epic={task.epic} />}
