@@ -8,6 +8,8 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+## [0.0.269] - 2026-12-28
+
 ### Changed
 
 - The top bar highlights the current window with a soft background so the
