@@ -12,7 +12,7 @@ actions, saved state, and API types can change in any release.
 
 - The top bar highlights the current window with a soft background so the
   focused pane's top border stands out
-  ([T525](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A525-soft-window-fill)).
+  ([#730](https://github.com/oodi-dev/oodi/pull/730)).
 - In an epic's Tasks tab, workspace links line up beside task titles, with
   pane links underneath. On narrow screens both move below the task
   ([#729](https://github.com/oodi-dev/oodi/pull/729)).
