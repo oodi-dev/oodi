@@ -811,9 +811,19 @@ They match the
 header and rows to the measured list width and use character widths for
 percentages at larger terminal font sizes.
 
-`prefix + t` opens it (`ProcessOverlay.tsx`) over `/ws/processes`, which sends a
-snapshot of all processes each second while open, with sockets in every third,
-since on Linux reading them walks every process's open fds. It is split in two
+`prefix + t` mounts `ProcessOverlay.tsx`. Only the mounted viewer opens
+[`/ws/processes`](architecture.md#websocket-channels). Each connection starts
+with a full snapshot. `useProcessSocket` applies one delta per second with
+`lib/processSnapshot.ts` and publishes the complete view to `processStore`.
+Compute elapsed seconds from the server's `sampled_at` and `start_time`.
+An omitted field stays unchanged and an explicit null clears it. Keep the
+last ports or sampling error between samples. A sequence gap or a patch for
+an unknown PID closes the socket and starts a fresh snapshot. The store
+keeps each port group's last known owner start time across missing processes
+and failed port samples. A reused PID clears the old owner's selection and
+expanded connections.
+
+The viewer is split in two
 (`Tab` switches; one at a time below 768px): the process or port list, and
 per-pane usage. The server assigns each process a `pane_id`, from its nearest
 ancestor that is a pane's shell, else the shell leading its session

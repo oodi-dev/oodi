@@ -75,7 +75,6 @@ try {
               status: 'Run',
               user: 'demo',
               start_time: 1,
-              run_time: 60,
               disk_read: 1024,
               disk_write: 0,
               pane_id: session.pane_id,
@@ -88,30 +87,50 @@ try {
               remote_address: null,
               state: 'LISTEN',
             }));
-            const send = () =>
+            const stats = {
+              uncounted_panes: [],
+              cpu_count: 4,
+              mem_total: 1 << 30,
+              mem_used: 1 << 28,
+              load_average: [0, 0, 0],
+            };
+            socket.send(
+              JSON.stringify({
+                ...stats,
+                type: 'snapshot',
+                seq: 1,
+                sampled_at: 61,
+                processes,
+                ports,
+                ports_error: null,
+              }),
+            );
+            updateSnapshot = () => {
               socket.send(
                 JSON.stringify({
-                  type: 'snapshot',
-                  processes,
-                  ports,
-                  ports_error: null,
-                  uncounted_panes: [],
-                  cpu_count: 4,
-                  mem_total: 1 << 30,
-                  mem_used: 1 << 28,
-                  load_average: [0, 0, 0],
+                  ...stats,
+                  type: 'delta',
+                  seq: 2,
+                  sampled_at: 62,
+                  removed: [],
+                  added: [],
+                  changed: processes.map(({ pid }) => ({
+                    pid,
+                    cpu: 1,
+                    memory: 1024,
+                    disk_read: 100_000_000,
+                    disk_write: 100_000_000,
+                  })),
+                  ports: {
+                    removed: [],
+                    added: [
+                      [2, { ...ports[1], local_address: '192.168.178.24' }],
+                      [4, { ...ports[2], local_address: ipv6 }],
+                    ],
+                    error: null,
+                  },
                 }),
               );
-            send();
-            updateSnapshot = () => {
-              for (const process of processes) {
-                process.cpu = 1;
-                process.memory = 1024;
-                process.disk_read = 100_000_000;
-                process.disk_write = 100_000_000;
-              }
-              ports.push({ ...ports[1], local_address: '192.168.178.24' }, { ...ports[2], local_address: ipv6 });
-              send();
             };
           });
           await signIn(page, `${url}/s/demo`);

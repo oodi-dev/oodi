@@ -22,6 +22,9 @@ actions, saved state, and API types can change in any release.
 - Tabs transfer less data when opening terminals over Tailscale and when
   loading chats and the task list over Tailscale or oodi connect
   ([#737](https://github.com/oodi-dev/oodi/pull/737)).
+- The process viewer uses less bandwidth on remote connections by sending
+  only changes after the initial snapshot
+  ([#736](https://github.com/oodi-dev/oodi/pull/736)).
 - Tabs load task descriptions and reports when you open a task, reducing
   the data sent on startup and reconnect
   ([#735](https://github.com/oodi-dev/oodi/pull/735)).

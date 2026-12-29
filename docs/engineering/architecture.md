@@ -81,6 +81,23 @@ derived from each browser tab's URL, so session navigation is per-tab.
 
 8. **`/ws/panes/{pane_id}/agent-host`** and **`/ws/chat/{pane_id}`** (`src/chat/sockets.rs`) — a chat's host and the browsers following it. See [Chat](chat.md).
 
+9. **`/ws/processes`** (`src/ws/processes.rs`) — each open
+   [process viewer](frontend.md#process-viewer) has its own sampler. Every
+   connection starts with a full `snapshot` at sequence 1. Each second a
+   `delta` carries the next sequence, server time, system totals, removed
+   PIDs, new rows and changed fields keyed by PID. A different start time
+   for the same PID always sends a full replacement row. Signal requests
+   still check both PID and start time.
+   Ports are sampled on the first tick and every third tick thereafter
+   because Linux walks every process's open file descriptors. Remove
+   indices from the previous sorted sample in descending order, then
+   insert new sockets at their final indices in ascending order. This
+   preserves distinct states for sockets with the same endpoints. A socket
+   can appear before its owner reaches the process list. Keep it until the
+   next port sample unless the owner's start time changes, even if its PID
+   disappears for a tick and returns.
+   Closing the viewer ends the stream and discards its baseline.
+
 REST handlers and MCP tools share the same `SessionManager`; structural mutations must call `broadcast_state` so browser tabs stay synchronized. REST lives under `/api` and includes session/window/pane/layout operations, pane input/output, notifications, and raw local-file serving. Automation routes carry a test-only `utoipa::path` attribute giving their statuses and response bodies, collected in `api/openapi.rs`, which also lists the routes left out (`UNDOCUMENTED`); its tests check the document against the router, the sources, and real replies. `GET /api/openapi.json` serves it, and the docs render it as the API reference and list its operations in the REST API page (`docs/src/remark-api-endpoints.mjs`). `GET /api/system` (`system_info.rs`) reports the server host fastfetch-style (`sysinfo`, plus `ioreg` for the Mac model name and the shell's `--version`) for the About dialog's System tab and the `system_info` MCP tool, which adds what the browser reports about its own machine (`lib/clientInfo.ts`). `GET /api/health` (`health.rs`) finds the optional programs oodi uses and runs each one's version command in its own process group (a job on Windows), killed whole on timeout or cancellation since wrappers wait on children. The About dialog's Health tab reads `GET /api/health/stream` instead: newline-delimited JSON naming every check first (`HealthEvent::Plan`), then each result as it finishes, so rows fill in; it adds what the browser supports. MCP is mounted at `/mcp`, with rmcp's own Host check off in favor of `auth.rs`; tools cover session/window/pane lifecycle, `send_keys` (text plus tmux-style key names), `read_pane_output` (the rendered screen or scrollback), `run_command`, `system_info`, and agents (`list_agents`, [`agent_limits`](agents.md#plan-limits), `wait_for_agent`, `send_prompt`). `automation.rs` implements the pane and agent operations that REST, MCP, and the `oodi agents`/`wait` commands share; waits recheck agent status on each state broadcast. `run_command` appends Enter, captures ANSI-stripped output until 400 ms of quiet by default, and has a 15 s default timeout; quiet output does not prove process exit.
 
 ## Remote socket compression

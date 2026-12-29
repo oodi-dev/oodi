@@ -1,13 +1,14 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use axum::extract::ws::{Message, WebSocket};
 use axum::extract::{State, WebSocketUpgrade};
 use axum::response::IntoResponse;
 use futures_util::{SinkExt, StreamExt};
 use netstat2::{iterate_sockets_info, AddressFamilyFlags, ProtocolFlags, ProtocolSocketInfo};
-use serde::{Deserialize, Serialize};
+use serde::ser::SerializeMap;
+use serde::{Deserialize, Serialize, Serializer};
 use sysinfo::{
     MemoryRefreshKind, Pid, ProcessRefreshKind, ProcessesToUpdate, RefreshKind, Signal, System,
     Uid, UpdateKind, Users, MINIMUM_CPU_UPDATE_INTERVAL,
@@ -19,7 +20,7 @@ use crate::AppState;
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 /// Snapshots per socket sample: on Linux, one reads every process's open fds.
-const PORT_SAMPLE_INTERVAL: u32 = 3;
+const PORT_SAMPLE_INTERVAL: u64 = 3;
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -41,7 +42,7 @@ enum KillSignal {
     Kill,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, PartialEq, Serialize)]
 struct ProcessInfo {
     pid: u32,
     parent_pid: Option<u32>,
@@ -55,14 +56,13 @@ struct ProcessInfo {
     status: String,
     user: Option<String>,
     start_time: u64,
-    run_time: u64,
     /// Bytes per second since the last refresh.
     disk_read: u64,
     disk_write: u64,
     pane_id: Option<Uuid>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct PortInfo {
     pub(crate) pid: Option<u32>,
@@ -131,32 +131,21 @@ pub(crate) fn sample_ports() -> Result<Vec<PortInfo>, String> {
 /// Sorts and drops repeats. State counts: a bound socket can share a listener's
 /// address, port, and owner.
 fn sort_ports(ports: &mut Vec<PortInfo>) {
-    ports.sort_by(|a, b| {
+    ports.sort_unstable_by(|a, b| a.sort_key().cmp(&b.sort_key()));
+    ports.dedup();
+}
+
+impl PortInfo {
+    fn sort_key(&self) -> (u16, &str, &str, &Option<String>, Option<u32>, &str) {
         (
-            a.local_port,
-            &a.protocol,
-            &a.local_address,
-            &a.remote_address,
-            a.pid,
-            &a.state,
+            self.local_port,
+            &self.protocol,
+            &self.local_address,
+            &self.remote_address,
+            self.pid,
+            &self.state,
         )
-            .cmp(&(
-                b.local_port,
-                &b.protocol,
-                &b.local_address,
-                &b.remote_address,
-                b.pid,
-                &b.state,
-            ))
-    });
-    ports.dedup_by(|a, b| {
-        a.pid == b.pid
-            && a.protocol == b.protocol
-            && a.local_address == b.local_address
-            && a.local_port == b.local_port
-            && a.remote_address == b.remote_address
-            && a.state == b.state
-    });
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -166,19 +155,194 @@ struct PortSample {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(tag = "type", rename = "snapshot")]
 struct ProcessSnapshot {
-    #[serde(rename = "type")]
-    message_type: &'static str,
     processes: Vec<ProcessInfo>,
-    /// Absent between samples; tabs keep the last.
     #[serde(flatten)]
     ports: Option<PortSample>,
+    #[serde(flatten)]
+    stats: SampleStats,
+}
+
+#[derive(Debug, Serialize)]
+struct SampleStats {
+    seq: u64,
+    sampled_at: u64,
     /// Panes whose programs aren't descendants of their shell.
     uncounted_panes: Vec<Uuid>,
     cpu_count: usize,
     mem_used: u64,
     mem_total: u64,
     load_average: [f64; 3],
+}
+
+#[derive(Serialize)]
+#[serde(tag = "type", rename = "delta")]
+struct ProcessDelta<'a> {
+    #[serde(flatten)]
+    stats: &'a SampleStats,
+    removed: Vec<u32>,
+    added: Vec<&'a ProcessInfo>,
+    changed: Vec<ProcessChange<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ports: Option<PortDelta<'a>>,
+}
+
+struct ProcessChange<'a> {
+    old: &'a ProcessInfo,
+    new: &'a ProcessInfo,
+}
+
+impl Serialize for ProcessChange<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("pid", &self.new.pid)?;
+        // Omitted means unchanged. An explicit null clears an optional field.
+        macro_rules! changed {
+            ($($field:ident),*) => {
+                $(if self.old.$field != self.new.$field {
+                    map.serialize_entry(stringify!($field), &self.new.$field)?;
+                })*
+            };
+        }
+        changed!(
+            parent_pid,
+            name,
+            command,
+            binary,
+            cpu,
+            memory,
+            virtual_memory,
+            status,
+            user,
+            disk_read,
+            disk_write,
+            pane_id
+        );
+        map.end()
+    }
+}
+
+#[derive(Serialize)]
+struct PortDelta<'a> {
+    /// Indices in the previous sample, then insertions in final order.
+    removed: Vec<usize>,
+    added: Vec<(usize, &'a PortInfo)>,
+    error: Option<&'a str>,
+}
+
+impl<'a> PortDelta<'a> {
+    fn between(old: &PortSample, new: &'a PortSample) -> Self {
+        let mut removed = Vec::new();
+        let mut added = Vec::new();
+        let mut previous = old.ports.iter().flatten().enumerate().peekable();
+        for (index, port) in new.ports.iter().flatten().enumerate() {
+            while let Some((i, _)) = previous.next_if(|(_, p)| p.sort_key() < port.sort_key()) {
+                removed.push(i);
+            }
+            if previous.next_if(|(_, p)| *p == port).is_none() {
+                added.push((index, port));
+            }
+        }
+        removed.extend(previous.map(|(i, _)| i));
+        Self {
+            removed,
+            added,
+            error: new.ports_error.as_deref(),
+        }
+    }
+}
+
+impl PortSample {
+    fn drop_stale_owners(&mut self, reused: &HashSet<u32>) -> Option<PortDelta<'static>> {
+        let ports = self.ports.as_mut()?;
+        if reused.is_empty() {
+            return None;
+        }
+        let mut removed = Vec::new();
+        for (i, port) in ports.iter().enumerate() {
+            if port.pid.is_some_and(|pid| reused.contains(&pid)) {
+                removed.push(i);
+            }
+        }
+        if removed.is_empty() {
+            return None;
+        }
+        for &i in removed.iter().rev() {
+            ports.remove(i);
+        }
+        Some(PortDelta {
+            removed,
+            added: Vec::new(),
+            error: None,
+        })
+    }
+}
+
+/// Each socket starts empty and retains exactly the last view it sent.
+#[derive(Default)]
+struct ProcessStream {
+    previous: Option<ProcessSnapshot>,
+    /// First start time seen for each PID since the last port sample.
+    port_starts: HashMap<u32, u64>,
+}
+
+impl ProcessStream {
+    fn encode(&mut self, mut next: ProcessSnapshot) -> serde_json::Result<String> {
+        if next.ports.is_some() {
+            self.port_starts.clear();
+            self.port_starts
+                .extend(next.processes.iter().map(|p| (p.pid, p.start_time)));
+        }
+        let Some(previous) = &mut self.previous else {
+            let text = serde_json::to_string(&next)?;
+            self.previous = Some(next);
+            return Ok(text);
+        };
+        let mut by_pid: HashMap<_, _> = previous.processes.iter().map(|p| (p.pid, p)).collect();
+        let mut added = Vec::new();
+        let mut changed = Vec::new();
+        for new in &next.processes {
+            match by_pid.remove(&new.pid) {
+                Some(old) if old.start_time == new.start_time => {
+                    if old != new {
+                        changed.push(ProcessChange { old, new });
+                    }
+                }
+                _ => added.push(new),
+            }
+        }
+        let old_ports = previous.ports.as_mut().expect("first frame samples ports");
+        let ports = match &next.ports {
+            Some(sample) => Some(PortDelta::between(old_ports, sample)),
+            None => {
+                // A socket can appear after process refresh but before port sampling.
+                let mut reused = HashSet::new();
+                for process in &added {
+                    let start = self
+                        .port_starts
+                        .entry(process.pid)
+                        .or_insert(process.start_time);
+                    if *start != process.start_time {
+                        reused.insert(process.pid);
+                    }
+                }
+                old_ports.drop_stale_owners(&reused)
+            }
+        };
+        let text = serde_json::to_string(&ProcessDelta {
+            stats: &next.stats,
+            removed: by_pid.into_keys().collect(),
+            added,
+            changed,
+            ports,
+        })?;
+        if next.ports.is_none() {
+            next.ports = previous.ports.take();
+        }
+        self.previous = Some(next);
+        Ok(text)
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -287,7 +451,8 @@ struct ProcessSampler {
     last_refresh: Option<Instant>,
     /// Seconds between the last two refreshes.
     refresh_seconds: f64,
-    snapshots: u32,
+    snapshots: u64,
+    stream: ProcessStream,
 }
 
 impl ProcessSampler {
@@ -300,6 +465,7 @@ impl ProcessSampler {
             last_refresh: None,
             refresh_seconds: 1.0,
             snapshots: 0,
+            stream: ProcessStream::default(),
             // On Linux, tasks would list each thread as a process with the
             // whole process's memory.
             refresh: ProcessRefreshKind::nothing()
@@ -327,6 +493,10 @@ impl ProcessSampler {
     }
 
     fn snapshot(&mut self, shells: &HashMap<u32, Uuid>) -> ProcessSnapshot {
+        let sampled_at = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
         let mut users_reloaded = false;
         let mut panes = AncestorPanes::new(
             self.system
@@ -337,7 +507,7 @@ impl ProcessSampler {
             shells,
         );
         let rate = |bytes: u64| (bytes as f64 / self.refresh_seconds) as u64;
-        let processes = self
+        let mut processes: Vec<_> = self
             .system
             .processes()
             .values()
@@ -367,7 +537,6 @@ impl ProcessSampler {
                         .user_id()
                         .map(|uid| self.users.resolve(uid, &mut users_reloaded)),
                     start_time: process.start_time(),
-                    run_time: process.run_time(),
                     disk_read: rate(disk.read_bytes),
                     disk_write: rate(disk.written_bytes),
                     pane_id: panes.owner(process.pid().as_u32(), || {
@@ -377,6 +546,7 @@ impl ProcessSampler {
                 }
             })
             .collect();
+        processes.sort_unstable_by_key(|p| p.pid);
         let ports =
             self.snapshots
                 .is_multiple_of(PORT_SAMPLE_INTERVAL)
@@ -394,14 +564,17 @@ impl ProcessSampler {
         let load_average =
             System::load_average().map_or([0.0; 3], |load| [load.one, load.five, load.fifteen]);
         ProcessSnapshot {
-            message_type: "snapshot",
             processes,
             ports,
-            uncounted_panes: Vec::new(),
-            cpu_count: self.cpu_count,
-            mem_used: self.system.used_memory(),
-            mem_total: self.system.total_memory(),
-            load_average,
+            stats: SampleStats {
+                seq: self.snapshots,
+                sampled_at,
+                uncounted_panes: Vec::new(),
+                cpu_count: self.cpu_count,
+                mem_used: self.system.used_memory(),
+                mem_total: self.system.total_memory(),
+                load_average,
+            },
         }
     }
 
@@ -478,8 +651,8 @@ async fn send_snapshot(
     let text = with_sampler(sampler, move |sampler| {
         sampler.refresh();
         let mut snapshot = sampler.snapshot(&shells);
-        snapshot.uncounted_panes = uncounted_panes;
-        serde_json::to_string(&snapshot)
+        snapshot.stats.uncounted_panes = uncounted_panes;
+        sampler.stream.encode(snapshot)
     })
     .await?
     .map_err(|_| ())?;
@@ -679,6 +852,165 @@ mod tests {
             remote_address: None,
             state: state.into(),
         }
+    }
+
+    fn process(pid: u32) -> ProcessInfo {
+        ProcessInfo {
+            pid,
+            parent_pid: Some(1),
+            name: "sh".into(),
+            command: "sh -l".into(),
+            binary: Some("sh".into()),
+            cpu: 0.0,
+            memory: 100,
+            virtual_memory: 200,
+            status: "Sleep".into(),
+            user: Some("demo".into()),
+            start_time: 10,
+            disk_read: 0,
+            disk_write: 0,
+            pane_id: None,
+        }
+    }
+
+    fn sample(seq: u64, pids: &[u32], ports: Option<Vec<PortInfo>>) -> ProcessSnapshot {
+        ProcessSnapshot {
+            stats: SampleStats {
+                seq,
+                sampled_at: 100 + seq,
+                uncounted_panes: vec![],
+                cpu_count: 4,
+                mem_used: seq * 100,
+                mem_total: 4096,
+                load_average: [1.0; 3],
+            },
+            processes: pids.iter().copied().map(process).collect(),
+            ports: ports.map(|ports| PortSample {
+                ports: Some(ports),
+                ports_error: None,
+            }),
+        }
+    }
+
+    fn frame(stream: &mut ProcessStream, sample: ProcessSnapshot) -> serde_json::Value {
+        serde_json::from_str(&stream.encode(sample).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn deltas_reconstruct_the_full_sample() {
+        use serde_json::json;
+        let mut stream = ProcessStream::default();
+        let mut view = frame(
+            &mut stream,
+            sample(1, &[1, 2, 4], Some(vec![socket("CLOSE"), socket("LISTEN")])),
+        );
+        assert_eq!(view["type"], "snapshot");
+        assert!(view["processes"][0].get("run_time").is_none());
+
+        let mut next = sample(2, &[1, 3, 4], Some(vec![socket("BOUND"), socket("LISTEN")]));
+        next.processes[0].cpu = 2.5;
+        next.processes[0].user = None;
+        let full = serde_json::to_value(&next).unwrap();
+        let delta = frame(&mut stream, next);
+        assert_eq!(delta["type"], "delta");
+        assert_eq!(delta["removed"], json!([2]));
+        assert_eq!(
+            delta["changed"],
+            json!([{"pid": 1, "cpu": 2.5, "user": null}])
+        );
+        assert_eq!(delta["added"], json!([process(3)]));
+        assert_eq!(delta["ports"]["removed"], json!([0]));
+        assert_eq!(delta["ports"]["added"], json!([[0, socket("BOUND")]]));
+
+        let rows = view["processes"].as_array_mut().unwrap();
+        rows.retain(|p| !delta["removed"].as_array().unwrap().contains(&p["pid"]));
+        rows.extend_from_slice(delta["added"].as_array().unwrap());
+        rows.sort_by_key(|p| p["pid"].as_u64());
+        for patch in delta["changed"].as_array().unwrap() {
+            let row = rows.iter_mut().find(|p| p["pid"] == patch["pid"]).unwrap();
+            row.as_object_mut()
+                .unwrap()
+                .extend(patch.as_object().unwrap().clone());
+        }
+        let ports = view["ports"].as_array_mut().unwrap();
+        for i in delta["ports"]["removed"].as_array().unwrap().iter().rev() {
+            ports.remove(i.as_u64().unwrap() as usize);
+        }
+        for pair in delta["ports"]["added"].as_array().unwrap() {
+            ports.insert(pair[0].as_u64().unwrap() as usize, pair[1].clone());
+        }
+        view["ports_error"] = delta["ports"]["error"].clone();
+        for (key, value) in delta.as_object().unwrap() {
+            if key != "ports" && key != "type" && view.get(key).is_some() {
+                view[key] = value.clone();
+            }
+        }
+        assert_eq!(view, full);
+    }
+
+    #[test]
+    fn a_socket_can_be_sampled_before_its_owner() {
+        let mut stream = ProcessStream::default();
+        frame(&mut stream, sample(1, &[2], Some(vec![socket("LISTEN")])));
+        let delta = frame(&mut stream, sample(2, &[1, 2], None));
+        assert_eq!(delta["added"][0]["pid"], 1);
+        assert!(delta.get("ports").is_none());
+
+        let mut next = sample(3, &[1, 2], None);
+        next.processes[0].start_time += 1;
+        let delta = frame(&mut stream, next);
+        assert_eq!(delta["ports"]["removed"], serde_json::json!([0]));
+    }
+
+    #[test]
+    fn returning_after_an_absent_tick_keeps_ports_only_for_the_same_process() {
+        for reused in [false, true] {
+            let mut stream = ProcessStream::default();
+            frame(&mut stream, sample(1, &[1], Some(vec![socket("LISTEN")])));
+            let delta = frame(&mut stream, sample(2, &[], None));
+            assert_eq!(delta["removed"], serde_json::json!([1]));
+            assert!(delta.get("ports").is_none());
+
+            let mut next = sample(3, &[1], None);
+            if reused {
+                next.processes[0].start_time += 1;
+            }
+            let delta = frame(&mut stream, next);
+            if reused {
+                assert_eq!(delta["ports"]["removed"], serde_json::json!([0]));
+            } else {
+                assert!(delta.get("ports").is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn pid_reuse_replaces_the_row_and_drops_stale_ports() {
+        let mut stream = ProcessStream::default();
+        frame(&mut stream, sample(1, &[1], Some(vec![socket("LISTEN")])));
+        let mut next = sample(2, &[1], None);
+        next.processes[0].start_time += 1;
+        let delta = frame(&mut stream, next);
+        assert_eq!(delta["added"][0]["start_time"], 11);
+        assert_eq!(delta["added"][0]["command"], "sh -l");
+        assert_eq!(delta["changed"], serde_json::json!([]));
+        assert_eq!(delta["ports"]["removed"], serde_json::json!([0]));
+        let delta = frame(&mut stream, sample(3, &[], Some(vec![socket("LISTEN")])));
+        assert_eq!(delta["ports"]["added"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn reconnect_starts_with_processes_and_ports() {
+        let first = || sample(1, &[2], Some(vec![socket("LISTEN")]));
+        let mut stream = ProcessStream::default();
+        let snapshot = frame(&mut stream, first());
+        let delta = frame(&mut stream, sample(2, &[2], None));
+        assert!(delta.get("ports").is_none());
+        assert_eq!(delta["seq"], 2);
+        assert_eq!(delta["changed"], serde_json::json!([]));
+        let delta = frame(&mut stream, sample(3, &[2], Some(vec![])));
+        assert_eq!(delta["ports"]["removed"], serde_json::json!([0]));
+        assert_eq!(frame(&mut ProcessStream::default(), first()), snapshot);
     }
 
     #[test]
