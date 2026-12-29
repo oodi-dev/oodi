@@ -803,7 +803,7 @@ export function TasksView({
   const paneExists = (paneId: string | null) =>
     !!paneId && allSessions.some((s) => s.windows.some((w) => w.panes.some((p) => p.id === paneId)));
   const detailTask = showDetail ? selected : undefined;
-  const details = useTaskDetails(detailTask?.id, detailTask?.detail_version);
+  const details = useTaskDetails(detailTask);
   const detailStep =
     detailTask && stepAbilities(detailTask, taskWorkspace(detailTask, workspaces), paneExists, pending);
   const agentPane = detailStep?.agentPane ?? null;

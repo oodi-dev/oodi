@@ -69,7 +69,7 @@ export function PhoneTask({ id, request }: Props) {
   const task = useStore((s) => s.tasks.find((item) => item.id === id));
   const loaded = useStore((s) => s.tasksLoaded);
   const sub = subpage(pathname, search);
-  const details = useTaskDetails(sub?.name === 'changes' ? undefined : task?.id, task?.detail_version);
+  const details = useTaskDetails(sub?.name === 'changes' ? undefined : task);
   if (!task) return <Gone id={taskRef(id)} title={loaded ? 'No such task' : 'Loading…'} />;
   if (sub?.name === 'report') return <ReportPage details={details} task={task} request={request} step={sub.value} />;
   if (sub?.name === 'changes') return <ChangesPage task={task} request={request} />;
@@ -573,22 +573,22 @@ function ReportPage({ task, request, details: { data, notice }, step }: PageProp
     >
       {view.dialogs}
       {view.outcome && <OutcomeLine {...view.outcome} />}
-      {notice ??
-        (shown ? (
-          <>
-            <div data-phone-report-text>
-              <AgentMarkdown text={shown.report.summary} />
-            </div>
-            {shown.report.findings && (
-              <section aria-label="Findings" className="flex flex-col gap-1.5">
-                <Text weight="semibold">Findings</Text>
-                <AgentMarkdown text={shown.report.findings} />
-              </section>
-            )}
-          </>
-        ) : (
-          <EmptyState compact title="No report yet" />
-        ))}
+      {notice}
+      {shown ? (
+        <>
+          <div data-phone-report-text>
+            <AgentMarkdown text={shown.report.summary} />
+          </div>
+          {shown.report.findings && (
+            <section aria-label="Findings" className="flex flex-col gap-1.5">
+              <Text weight="semibold">Findings</Text>
+              <AgentMarkdown text={shown.report.findings} />
+            </section>
+          )}
+        </>
+      ) : (
+        !notice && <EmptyState compact title="No report yet" />
+      )}
     </PhonePage>
   );
 }

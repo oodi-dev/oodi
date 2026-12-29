@@ -505,6 +505,50 @@ try {
       await at(page, `/tasks/${reported}?report`);
       await page.locator('[data-phone-report-text]').getByText('The end.').waitFor();
       await look(page, 'report', name);
+    });
+
+    await step(`${name}: an open report survives a failed refresh and follows a replacement`, async () => {
+      const text = page.locator('[data-phone-report-text]');
+      const path = `**/api/tasks/${reported}`;
+      const refresh = (version: string, reportId?: string) => page.evaluate(async ({ id, version, reportId }) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const task = useStore.getState().tasks.find(t => t.id === id);
+        const previous = task.steps[task.report_step].report_id;
+        useStore.setState(({ tasks }) => ({
+          tasks: tasks.map(t => t.id !== id ? t : {
+            ...t, detail_version: version,
+            steps: t.steps.map((s, i) => reportId && i === t.report_step ? { ...s, report_id: reportId } : s),
+          }),
+        }));
+        return previous;
+      }, { id: reported, version, reportId });
+      await page.route(path, route => route.fulfill({ status: 503 }), { times: 1 });
+      const original = await refresh('refresh');
+      const retry = page.getByRole('button', { name: 'Retry loading details' });
+      await retry.waitFor();
+      assert(await text.getByText('The end.').isVisible());
+      assert(await action(page, 'Accept').isVisible());
+      const retried = page.waitForResponse(path);
+      await retry.tap();
+      assert((await retried).ok());
+      await retry.waitFor({ state: 'hidden' });
+      const release = Promise.withResolvers<void>();
+      await page.route(path, async route => {
+        const response = await route.fetch();
+        const data = await response.json();
+        data.steps[0].report.summary = 'Replacement report.';
+        await release.promise;
+        await route.fulfill({ response, json: data });
+      }, { times: 1 });
+      await refresh('replacement', 'new');
+      await page.getByText('Updating reports…').waitFor();
+      assert.equal(await text.count(), 0);
+      assert.equal(await action(page, 'Accept').count(), 0);
+      release.resolve();
+      await text.getByText('Replacement report.').waitFor();
+      await action(page, 'Accept').waitFor();
+      await refresh('restored', original);
+      await text.getByText('The end.').waitFor();
       await action(page, 'Accept').tap();
       await confirm.getByRole('button', { name: 'Accept' }).tap();
       await checkOutcome(page, 'Accepted. Nothing else needs you.', 'success');

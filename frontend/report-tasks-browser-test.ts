@@ -44,6 +44,7 @@ try {
   await settled(page);
   assert.equal(await form.getByRole('combobox', { name: 'Merging' }).count(), 0);
   await form.getByRole('textbox', { name: 'Title' }).fill('Compare measurements');
+  await form.getByRole('textbox', { name: 'Description' }).fill('Compare the two measurements.');
   await form.getByRole('textbox', { name: 'Repository' }).fill(repo);
   await form.getByRole('combobox', { name: 'Revisions' }).click();
   await page.getByRole('option', { name: 'Researcher revises' }).click();
@@ -191,6 +192,41 @@ try {
     return body && body.scrollTop > 0 && body.scrollTop + body.clientHeight >= body.scrollHeight - 1;
   });
   assert(await conclusion.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
+  // A change elsewhere in the task must not interrupt a maximized reader.
+  const contents = reader.getByRole('region', { name: 'Report contents' });
+  const scroll = await contents.evaluate(el => el.scrollTop);
+  const stillReading = async () => {
+    assert(await reader.isVisible());
+    assert(await conclusion.isVisible());
+    assert.equal(await contents.evaluate(el => el.scrollTop), scroll);
+    assert(await detail.getByText('Compare the two measurements.').isVisible());
+  };
+  const refresh = (version: string) => page.evaluate(async version => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    useStore.setState(({ tasks }) => ({
+      tasks: tasks.map(t => t.id === 1 ? { ...t, detail_version: version } : t),
+    }));
+  }, version);
+  const refreshing = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route('**/api/tasks/1', async route => {
+    refreshing.resolve();
+    await release.promise;
+    await route.fulfill({ status: 503 });
+  }, { times: 1 });
+  await refresh('unrelated');
+  await refreshing.promise;
+  await stillReading();
+  release.resolve();
+  await detail.getByText('Couldn’t load task details').waitFor();
+  await stillReading();
+  await page.route('**/api/tasks/1', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), body: 'Updated description.' } });
+  }, { times: 1 });
+  await refresh('updated');
+  await detail.getByText('Updated description.').waitFor();
+  assert.equal(await contents.evaluate(el => el.scrollTop), scroll);
   await page.evaluate(() => navigator.clipboard.writeText(''));
   await reader.getByRole('button', { name: 'Copy Markdown' }).click();
   await settled(page);

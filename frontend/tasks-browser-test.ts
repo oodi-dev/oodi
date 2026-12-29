@@ -1768,7 +1768,33 @@ try {
   await secondForm.waitFor({ state: 'hidden' });
   assert.equal(secondOf().request.profile, undefined);
   assert.equal(secondOf().request.repo, repo);
+  // The dependency saves first. Undo it after the rest of the edit is refused.
   await editDraft(second.id);
+  await secondForm.getByRole('combobox', { name: 'Wait for' }).click();
+  await page.getByRole('option', { name: `T${draftId} Draft edited` }).click();
+  await secondTitle.fill('x'.repeat(201));
+  await secondForm.getByRole('button', { name: 'Save draft' }).click();
+  await secondForm.getByRole('alert').getByText(/title is longer than 200 characters/).waitFor();
+  assert.deepEqual(secondOf().dependencies, [{ task: Number(draftId), on_cancel: 'cancel' }]);
+  await secondForm.getByRole('button', { name: `Don't wait for T${draftId}` }).click();
+  await secondTitle.fill('Second draft');
+  await secondForm.getByRole('button', { name: 'Save draft' }).click();
+  await secondForm.waitFor({ state: 'hidden' });
+  assert.deepEqual(secondOf().dependencies, []);
+  await editDraft(second.id);
+  // Membership can change in another tab while the draft stays open.
+  const startSecond = secondForm.getByRole('button', { name: 'Start', exact: true });
+  await startSecond.waitFor();
+  const parked = await page.request.post(`${url}/api/epics`, { headers, data: { title: 'Parked drafts' } });
+  assert(parked.ok());
+  const { id: parkingEpic } = await parked.json();
+  const moveSecond = (epic: number | null) =>
+    command(page, { type: 'task_action', id: second.id, action: { type: 'set_epic', epic } });
+  await moveSecond(parkingEpic);
+  await command(page, { type: 'epic_action', id: parkingEpic, action: { type: 'close' } });
+  await poll(() => startSecond.isDisabled());
+  await moveSecond(null);
+  await poll(() => startSecond.isEnabled());
   await secondForm.getByRole('button', { name: 'Delete', exact: true }).click();
   await confirmation.getByRole('button', { name: 'Delete', exact: true }).click();
   await page.locator(`[data-task-row="${second.id}"]`).waitFor({ state: 'detached' });

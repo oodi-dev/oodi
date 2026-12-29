@@ -18,7 +18,7 @@ actions, saved state, and API types can change in any release.
 
 - Tabs load task descriptions and reports when you open a task, reducing
   the data sent on startup and reconnect
-  ([T545](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A545-lazy-task-details)).
+  ([#735](https://github.com/oodi-dev/oodi/pull/735)).
 
 ### Fixed
 
