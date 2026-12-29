@@ -1,6 +1,7 @@
 // One `/ws/chat/{pane}` socket per chat pane shown in this tab: a snapshot,
 // then live events. Reconnects resume from the last event seen.
 import type { Answer, ChatServerMessage, HostCommand } from '../../generated/protocol';
+import { openOutputSocket, receiveOutput } from '../socketOutput';
 import { onWake, PING, watchSocket } from '../liveness';
 import { apply, applySnapshot, fromSnapshot, prompted, settle, type ChatView, type RequestRow } from './model';
 
@@ -106,12 +107,15 @@ export class ChatConnection {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
     if (this.ws || this.closed) return;
-    const ws = new WebSocket(this.url());
+    const ws = openOutputSocket(this.url());
     this.ws = ws;
-    ws.onmessage = (event) => {
-      if (this.ws === ws && typeof event.data === 'string') this.receive(JSON.parse(event.data) as ChatServerMessage);
-    };
+    const disposeOutput = receiveOutput(ws, {
+      text: (data) => {
+        if (this.ws === ws) this.receive(JSON.parse(data) as ChatServerMessage);
+      },
+    });
     const lost = () => {
+      disposeOutput();
       if (this.ws !== ws) return;
       this.stopWatch?.();
       this.stopWatch = null;

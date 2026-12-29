@@ -19,6 +19,9 @@ actions, saved state, and API types can change in any release.
 - Running segments in task and epic progress show moving chevrons, unless
   animations are off. All segments now fill three rows of dots
   ([#738](https://github.com/oodi-dev/oodi/pull/738)).
+- Tabs transfer less data when opening terminals over Tailscale and when
+  loading chats and the task list over Tailscale or oodi connect
+  ([#737](https://github.com/oodi-dev/oodi/pull/737)).
 - The process viewer uses less bandwidth on remote connections by sending
   only changes after the initial snapshot
   ([#736](https://github.com/oodi-dev/oodi/pull/736)).

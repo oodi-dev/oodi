@@ -27,6 +27,7 @@ const LEAD_MS = 1500;
 const TAIL_MS = 3000;
 const FILL_CHUNKS = 20_000;
 
+const DEFLATE = process.env.BENCH_DEFLATE === '1';
 /** The frame loop keeps a frame pending, which can itself change input timing. */
 const FRAMES = process.env.BENCH_FRAMES !== '0';
 
@@ -47,13 +48,24 @@ interface Probe {
   frames: number[];
   longTasks: number[];
   load: { at: number; data: ArrayBuffer }[];
+  decode(data: ArrayBuffer): Promise<Blob>;
   loadSockets: number;
   /** Panes whose replay has arrived. */
   ready: string[];
 }
 
 /** Runs in the page before the app. Records times, and leaves analysis for later. */
-function installProbe({ typing, neighbor, frames }: { typing: string; neighbor: string; frames: boolean }) {
+function installProbe({
+  typing,
+  neighbor,
+  frames,
+  deflate,
+}: {
+  typing: string;
+  neighbor: string;
+  frames: boolean;
+  deflate: boolean;
+}) {
   const probe: Probe = {
     armed: false,
     keys: [],
@@ -61,6 +73,13 @@ function installProbe({ typing, neighbor, frames }: { typing: string; neighbor: 
     frames: [],
     longTasks: [],
     load: [],
+    async decode(data) {
+      if (!deflate) return new Blob([data]);
+      const bytes = new Blob([new Uint8Array(data, 1)]);
+      return new Uint8Array(data)[0]
+        ? new Response(bytes.stream().pipeThrough(new DecompressionStream('deflate'))).blob()
+        : bytes;
+    },
     loadSockets: 0,
     ready: [],
   };
@@ -85,7 +104,9 @@ function installProbe({ typing, neighbor, frames }: { typing: string; neighbor: 
   window.WebSocket = class extends WebSocket {
     private typing: boolean;
     constructor(url: string | URL, protocols?: string | string[]) {
-      super(url, protocols);
+      const address = new URL(url);
+      if (deflate && address.searchParams.has('deflate')) address.searchParams.set('deflate', 'remote');
+      super(address, protocols);
       const { pathname } = new URL(this.url);
       this.typing = pathname === '/ws/pane/' + typing;
       if (pathname.startsWith('/ws/pane/')) {
@@ -101,7 +122,7 @@ function installProbe({ typing, neighbor, frames }: { typing: string; neighbor: 
         this.addEventListener('message', ({ data }) => {
           if (!probe.armed || !(data instanceof ArrayBuffer)) return;
           const at = performance.now();
-          replies += decoder.decode(data);
+          replies += decoder.decode(new Uint8Array(data, deflate ? 1 : 0));
           for (const [token, sample] of pending) if (!sample.received && replies.includes(token)) sample.received = at;
           replies = replies.slice(-64);
         });
@@ -227,18 +248,22 @@ async function result<T>(file: string, timeout: number): Promise<T> {
 
 /** The neighbor's bytes as the page got them, with the time each chunk arrived. */
 async function checkLoad(page: Page, marker: string, expected: LoadResult) {
-  const chunks = await page.evaluate(() =>
-    Promise.all(
-      ((window as any).typingProbe as Probe).load.map(async ({ at, data }) => {
-        const url = await new Promise<string>((resolve) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result as string);
-          reader.readAsDataURL(new Blob([data]));
-        });
-        return { at, data: url.slice(url.indexOf(',') + 1) };
-      }),
-    ),
-  );
+  // Decode after sampling, without opening thousands of blob streams at once.
+  const chunks = await page.evaluate(async () => {
+    const { load, decode } = (window as any).typingProbe as Probe;
+    const chunks = [];
+    for (const { at, data } of load) {
+      const decoded = await decode(data);
+      const url = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(decoded);
+      });
+      chunks.push({ at, data: url.slice(url.indexOf(',') + 1) });
+    }
+    return chunks;
+  });
   const parts = chunks.map(({ at, data }) => ({ at, data: Buffer.from(data, 'base64') }));
   const all = Buffer.concat(parts.map(({ data }) => data));
   const begin = all.indexOf('<<BEGIN>>');
@@ -280,7 +305,7 @@ async function run(index: number, keys: number) {
       const page = await context.newPage();
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
-      await page.addInitScript(installProbe, { typing, neighbor, frames: FRAMES });
+      await page.addInitScript(installProbe, { typing, neighbor, frames: FRAMES, deflate: DEFLATE });
       const show = async (name: string, ids: string[]) => {
         await page.goto('/s/' + encodeURIComponent(name));
         await page.waitForFunction(
@@ -374,9 +399,9 @@ async function run(index: number, keys: number) {
         const renderedAt = Date.now();
         const loadResult = load ? await result<LoadResult>(loadFile, 30_000) : null;
         if (load && !load.hidden) {
-          await page.waitForFunction((marker) => {
-            const { load } = (window as any).typingProbe as Probe;
-            const tail = load.slice(-5).map(({ data }) => new TextDecoder().decode(data));
+          await page.waitForFunction(async (marker) => {
+            const { load, decode } = (window as any).typingProbe as Probe;
+            const tail = await Promise.all(load.slice(-5).map(async ({ data }) => (await decode(data)).text()));
             return tail.join('').includes(marker);
           }, `<<END ${load.mode}>>`);
         }
@@ -498,6 +523,7 @@ for (const condition of NAMES) {
   console.log(
     JSON.stringify({
       pooled: condition,
+      deflate: DEFLATE,
       chromium: all[0].chromium,
       samples: stages.reduce((sum, s) => sum + s.latencyMs.length, 0),
       latencyMs: pooled('latencyMs'),

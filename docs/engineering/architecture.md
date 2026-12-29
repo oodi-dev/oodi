@@ -17,7 +17,7 @@ derived from each browser tab's URL, so session navigation is per-tab.
 
    **Broadcast fan-out:** `SessionManager` owns a `tokio::sync::broadcast::Sender<String>` (`events()`) carrying pre-serialized `ServerMessage` JSON. Every control socket subscribes to that stream, so a mutation in one browser tab, a REST/MCP call, a config reload, or an agent notification reaches _all_ tabs. On connect a socket is also sent its current `Config` + `State` directly so it doesn't wait for the next event. `ServerMessage` includes `State { sessions, all_sessions }` (`Vec<SessionSummary>` for the StatusBar/picker + `Vec<SessionSnapshot>` with full window/layout data), `Config`, `Toast`, pane notification/clear messages, and per-request `CommandResult` replies. `request_id` command results go only to the originating socket. `Tasks`, `Workspaces`, and `Epics` hold `sending` from taking their snapshot until it is sent, or an older one could arrive last and stay in tabs.
 
-2. **`/ws/pane/{pane_id}?cols=&rows=`** (`src/ws/pane_io.rs`) — one socket **per visible pane**, carrying raw terminal bytes. Binary frames = PTY I/O; a JSON text frame `{type:"resize",cols,rows}` reports the viewer's size, `{type:"viewer",mode}` updates the initial `viewer` query parameter (`desktop` by default, `parked`, `phone`, or `idle`, see [size ownership](terminal.md#size-ownership)), `{type:"claim"}` makes it the size owner, and `{type:"watch_input",on}` asks for `input_mode` reports (see [Key overlay](configuration.md)); other text frames are ignored. The server sends `{type:"owner",owner,phone}` (whether this viewer owns the size and whether the owner is a phone) before the replay and whenever ownership changes. On connect, a checkpoint and journal are replayed, followed by `ready`. The browser accepts input only after this initial replay completes. Runs of output go out merged, up to 1 MiB per frame (`coalesce`). On relayed sockets (oodi connect), output is compressed: a `{type:"compression",format:"deflate-raw"}` frame comes first, then each binary frame is a u32 uncompressed length plus the next sync-flushed piece of one deflate stream (`connect::PaneDeflater`), which `lib/paneSocket.ts` inflates in order with the text frames.
+2. **`/ws/pane/{pane_id}?cols=&rows=`** (`src/ws/pane_io.rs`) — one socket **per visible pane**, carrying raw terminal bytes. Binary frames = PTY I/O; a JSON text frame `{type:"resize",cols,rows}` reports the viewer's size, `{type:"viewer",mode}` updates the initial `viewer` query parameter (`desktop` by default, `parked`, `phone`, or `idle`, see [size ownership](terminal.md#size-ownership)), `{type:"claim"}` makes it the size owner, and `{type:"watch_input",on}` asks for `input_mode` reports (see [Key overlay](configuration.md)); other text frames are ignored. The server sends `{type:"owner",owner,phone}` (whether this viewer owns the size and whether the owner is a phone) before the replay and whenever ownership changes. On connect, a checkpoint and journal are replayed, followed by `ready`. The browser accepts input only after this initial replay completes. Runs of output go out merged, up to 1 MiB per frame (`coalesce`).
 
    `?mirror=1` creates a read-only attachment for Recent windows and Live agents thumbnails. Mirrors receive output and ordered size frames but never resize or write to the PTY. A `{type:"current_size",cols,rows}` frame precedes the replay, whose `size` frames walk the pane's resize history; Live agents lays out tiles from that frame and `size` frames after `ready`.
 
@@ -100,6 +100,35 @@ derived from each browser tab's URL, so session navigation is per-tab.
 
 REST handlers and MCP tools share the same `SessionManager`; structural mutations must call `broadcast_state` so browser tabs stay synchronized. REST lives under `/api` and includes session/window/pane/layout operations, pane input/output, notifications, and raw local-file serving. Automation routes carry a test-only `utoipa::path` attribute giving their statuses and response bodies, collected in `api/openapi.rs`, which also lists the routes left out (`UNDOCUMENTED`); its tests check the document against the router, the sources, and real replies. `GET /api/openapi.json` serves it, and the docs render it as the API reference and list its operations in the REST API page (`docs/src/remark-api-endpoints.mjs`). `GET /api/system` (`system_info.rs`) reports the server host fastfetch-style (`sysinfo`, plus `ioreg` for the Mac model name and the shell's `--version`) for the About dialog's System tab and the `system_info` MCP tool, which adds what the browser reports about its own machine (`lib/clientInfo.ts`). `GET /api/health` (`health.rs`) finds the optional programs oodi uses and runs each one's version command in its own process group (a job on Windows), killed whole on timeout or cancellation since wrappers wait on children. The About dialog's Health tab reads `GET /api/health/stream` instead: newline-delimited JSON naming every check first (`HealthEvent::Plan`), then each result as it finishes, so rows fill in; it adds what the browser supports. MCP is mounted at `/mcp`, with rmcp's own Host check off in favor of `auth.rs`; tools cover session/window/pane lifecycle, `send_keys` (text plus tmux-style key names), `read_pane_output` (the rendered screen or scrollback), `run_command`, `system_info`, and agents (`list_agents`, [`agent_limits`](agents.md#plan-limits), `wait_for_agent`, `send_prompt`). `automation.rs` implements the pane and agent operations that REST, MCP, and the `oodi agents`/`wait` commands share; waits recheck agent status on each state broadcast. `run_command` appends Enter, captures ANSI-stripped output until 400 ms of quiet by default, and has a 15 s default timeout; quiet output does not prove process exit.
 
+## Remote socket compression
+
+For control, chat and pane sockets (including mirrors), `lib/socketOutput.ts`
+sets `deflate=remote` for non-loopback hosts. This includes Tailscale Serve
+even when the proxy connects from loopback. For localhost, its subdomains,
+127/8 and ::1 it sets `deflate=relay`, which only enables compression over
+oodi connect (`Tunneled`). Missing or unknown hints keep the plain protocol,
+including for clients without `DecompressionStream`. The hint chooses only
+the encoding. Both formats work on any route.
+
+`ws/compression.rs` encodes each server message independently with level 1
+zlib-wrapped deflate. Control and chat use binary for compressed UTF-8 JSON
+and text otherwise. A pane first announces
+`{"type":"compression","format":"deflate"}` before tagging each binary
+message with one byte (0 raw, 1 deflate). Without the announcement binary
+messages are raw terminal bytes. Pane text and all client frames stay unchanged.
+
+Pane output below 128 bytes and JSON below 1 KiB skip compression.
+Larger messages go to blocking workers
+(up to four encodes at once) and stay plain if compression would expand them.
+A FIFO shares in-flight and finished results for identical input bytes and
+frame type, after per-client config changes. It retains up to 32 entries and
+16 MiB of input, plus the smaller compressed results. Larger inputs bypass it.
+Each socket awaits its writes in order. The browser handles plain output
+synchronously unless an earlier message is inflating. Liveness watches the
+original events immediately. Decode failures close the socket, and reconnects
+discard pending work and start with a new queue. Application handler errors
+are reported to the browser and subsequent messages still run.
+
 ## Command results and connection recovery
 
 Control commands may carry `request_id`; each gets a `command_result` with the
@@ -115,7 +144,7 @@ those changes and the new receiver starts just after both snapshots.
 Serialize the full lists after releasing the locks.
 Lagging PTY sockets disconnect and reconnect to a fresh replay.
 Sockets can die without closing (a laptop that slept, a VPN route change):
-the server pings control, pane, and editor sockets (`ws/keepalive.rs`) and
+the server pings control, chat, pane, and editor sockets (`ws/keepalive.rs`) and
 drops peers silent for 45 s; tabs (`lib/liveness.ts`) give up on connects not
 open in 8 s and, on wake (`online`, shown, or a timer firing late) or after
 10 s without a frame, send `{"type":"ping"}`, dropping sockets that get no
