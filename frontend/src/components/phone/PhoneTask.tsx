@@ -1,6 +1,6 @@
 import { ChevronRight } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import type { TaskView as Task } from '../../generated/protocol';
+import type { Report, TaskView as Task } from '../../generated/protocol';
 import { useKept } from '../../hooks/useKept';
 import { formatSince } from '../../lib/agentGroups';
 import { lastWords } from '../../lib/chat/lastWords';
@@ -17,7 +17,6 @@ import {
   formatDuration,
   mergeSummary,
   paneRole,
-  reportStep,
   rowTiming,
   stepAgent,
   stepLabel,
@@ -49,6 +48,7 @@ import { Text } from '../../ui/Text';
 import { AgentMarkdown } from '../AgentMarkdown';
 import { BranchChanges } from '../files/GitCommitDiffPreview';
 import { attentionDescription, attentionTitle, isFinished } from '../tasks/taskActions';
+import { useTaskDetails } from '../tasks/useTaskDetails';
 import { useNow } from '../tasks/TasksView';
 import { AgentAsk } from './AgentAsk';
 import { usePhoneBar } from './PhoneBar';
@@ -68,11 +68,12 @@ export function PhoneTask({ id, request }: Props) {
   const { pathname, search } = useLocation();
   const task = useStore((s) => s.tasks.find((item) => item.id === id));
   const loaded = useStore((s) => s.tasksLoaded);
-  if (!task) return <Gone id={taskRef(id)} title={loaded ? 'No such task' : 'Loading…'} />;
   const sub = subpage(pathname, search);
-  if (sub?.name === 'report') return <ReportPage task={task} request={request} step={sub.value} />;
+  const details = useTaskDetails(sub?.name === 'changes' ? undefined : task);
+  if (!task) return <Gone id={taskRef(id)} title={loaded ? 'No such task' : 'Loading…'} />;
+  if (sub?.name === 'report') return <ReportPage details={details} task={task} request={request} step={sub.value} />;
   if (sub?.name === 'changes') return <ChangesPage task={task} request={request} />;
-  return <TaskPage task={task} request={request} />;
+  return <TaskPage details={details} task={task} request={request} />;
 }
 
 /** A place that isn't there, or not yet. */
@@ -104,7 +105,9 @@ function usePlace(task: Task, view: ReturnType<typeof useTaskPage>) {
   };
 }
 
-function TaskPage({ task, request }: { task: Task; request: ControlRequest }) {
+type PageProps = { task: Task; request: ControlRequest; details: ReturnType<typeof useTaskDetails> };
+
+function TaskPage({ task, request, details: { data, notice } }: PageProps) {
   const navigate = useNavigate();
   const view = useTaskPage(task, request);
   const { state, can, step, pending, problem, chat, stuck, stuckChat, prompt, page, workspace } = view;
@@ -113,7 +116,7 @@ function TaskPage({ task, request }: { task: Task; request: ControlRequest }) {
   const role = (paneId: string) => paneRole(task, workspace, paneId).role;
   const fixes = problem ? taskFixes(task, can, step) : [];
   const shownFixes = fixes.flatMap((fix) => (fix === 'pull_request' ? [] : [fix]));
-  const report = stepReport(task);
+  const report = stepReport(task, data);
   const draft = task.phase === 'draft';
   const links = draft || task.phase === 'blocked' ? dependencyLinks(task, state.tasks) : [];
   // An agent that stopped may have asked something in its last words.
@@ -183,15 +186,22 @@ function TaskPage({ task, request }: { task: Task; request: ControlRequest }) {
           {task.cancel_reason}
         </Text>
       )}
+      {notice}
       {report ? (
-        <PhoneSection title={reportStep(task) ? 'Report' : 'Last report'}>
-          <ReportRow task={task} index={report.index} now={now} onClick={() => navigate(subpagePath(here, 'report'))} />
+        <PhoneSection title={task.report_step != null ? 'Report' : 'Last report'}>
+          <ReportRow
+            report={report.report}
+            task={task}
+            index={report.index}
+            now={now}
+            onClick={() => navigate(subpagePath(here, 'report'))}
+          />
         </PhoneSection>
       ) : (
         (draft || unstarted(task)) &&
-        task.body && (
+        data?.body && (
           <Card className="p-3" data-phone-description>
-            <AgentMarkdown text={task.body} />
+            <AgentMarkdown text={data.body} />
           </Card>
         )
       )}
@@ -215,7 +225,7 @@ function TaskPage({ task, request }: { task: Task; request: ControlRequest }) {
       )}
       <Agents task={task} view={view} words={words} />
       {!draft && <Steps task={task} now={now} />}
-      <Details task={task} view={view} described={!!report || (!draft && !unstarted(task))} />
+      <Details body={data?.body} task={task} view={view} described={!!report || (!draft && !unstarted(task))} />
       <MoreActions page={page} except={[view.own === 'message' ? null : view.own, ...shownFixes]}>
         <Deciding task={task} view={view} />
       </MoreActions>
@@ -227,18 +237,30 @@ const changeName = (task: Task) =>
   task.pr ? `${FORGES[task.pr.forge].change} ${changeRef(task.pr.forge, task.pr.number)}` : '';
 
 /** A step's report, by its first lines. */
-function ReportRow({ task, index, now, onClick }: { task: Task; index: number; now: number; onClick: () => void }) {
+function ReportRow({
+  report,
+  task,
+  index,
+  now,
+  onClick,
+}: {
+  report: Report;
+  task: Task;
+  index: number;
+  now: number;
+  onClick: () => void;
+}) {
   const step = task.steps[index];
   return (
     <ListRow
       align="start"
-      title={<span className="line-clamp-6 wrap-anywhere">{plain(step.report!.summary)}</span>}
+      title={<span className="line-clamp-6 wrap-anywhere">{plain(report.summary)}</span>}
       description={
         <span className="wrap-anywhere">
           {[
             stepLabel(step, task.outcome.type === 'report'),
             step.ended_at !== null && `${formatSince(step.ended_at, now)} ago`,
-            step.report!.findings && 'with findings',
+            report.findings && 'with findings',
           ]
             .filter(Boolean)
             .join(' · ')}
@@ -343,7 +365,7 @@ function Steps({ task, now }: { task: Task; now: number }) {
           const { label, text, shape } = stepView(task, row, progress);
           const timing = rowTiming(task, row);
           const index = row.type === 'step' && 'agent' in row.step ? task.steps.indexOf(row.step) : -1;
-          const report = task.steps[index]?.report;
+          const report = task.steps[index]?.report_id;
           return (
             <ListRow
               key={hidden + i}
@@ -380,7 +402,17 @@ function Steps({ task, now }: { task: Task; now: number }) {
   );
 }
 
-function Details({ task, view, described }: { task: Task; view: ReturnType<typeof useTaskPage>; described: boolean }) {
+function Details({
+  body,
+  task,
+  view,
+  described,
+}: {
+  body?: string;
+  task: Task;
+  view: ReturnType<typeof useTaskPage>;
+  described: boolean;
+}) {
   const navigate = useNavigate();
   const { state, step, workspace } = view;
   const epic = state.epics.find((item) => item.id === task.epic);
@@ -432,11 +464,11 @@ function Details({ task, view, described }: { task: Task; view: ReturnType<typeo
           onClick={() => navigate(epicPath(epic.id))}
         />
       )}
-      {described && task.body && (
+      {described && body && (
         <li className="px-2">
           <Collapsible label="What it was asked">
             <div className="pb-2" data-phone-description>
-              <AgentMarkdown text={task.body} />
+              <AgentMarkdown text={body} />
             </div>
           </Collapsible>
         </li>
@@ -514,12 +546,12 @@ function Deciding({ task, view: { decidable, act, page } }: { task: Task; view: 
 }
 
 /** A step's report in full. The one that accepting delivers, else the newest, has the task's own action. */
-function ReportPage({ task, request, step }: { task: Task; request: ControlRequest; step: string }) {
+function ReportPage({ task, request, details: { data, notice }, step }: PageProps & { step: string }) {
   const view = useTaskPage(task, request);
   const back = usePhoneBar();
   const now = useNow(60_000);
-  const shown = stepReport(task, step === '' ? undefined : Number(step));
-  const last = shown?.index === stepReport(task)?.index;
+  const shown = stepReport(task, data, step === '' ? undefined : Number(step));
+  const last = shown && shown.index === stepReport(task, data)?.index;
   const at = shown && task.steps[shown.index];
   const place: PlaceText = {
     id: taskRef(task.id),
@@ -541,6 +573,7 @@ function ReportPage({ task, request, step }: { task: Task; request: ControlReque
     >
       {view.dialogs}
       {view.outcome && <OutcomeLine {...view.outcome} />}
+      {notice}
       {shown ? (
         <>
           <div data-phone-report-text>
@@ -554,7 +587,7 @@ function ReportPage({ task, request, step }: { task: Task; request: ControlReque
           )}
         </>
       ) : (
-        <EmptyState compact title="No report yet" />
+        !notice && <EmptyState compact title="No report yet" />
       )}
     </PhonePage>
   );

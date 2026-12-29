@@ -20,7 +20,7 @@ import {
   waitForAsync,
 } from './browser-test-utils';
 import { scrollDetails } from './chat-browser-utils';
-import type { SessionSnapshot, TaskView, Workspace } from './src/generated/protocol';
+import type { SessionSnapshot, Task, Workspace } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL!;
 const shots = process.env.OODI_PHONE_CHAT_SCREENSHOTS;
@@ -88,7 +88,7 @@ try {
     implementer: { cli: 'claude' },
   });
   const session = await api<{ pane_id: string }>('/sessions', { name: 'workshop for the new phone design' });
-  const taskPane = await poll(async () => (await api<TaskView>('/tasks/' + task.id)).implementer_pane, {
+  const taskPane = await poll(async () => (await api<Task>('/tasks/' + task.id)).implementer_pane, {
     timeout: 60000,
     message: 'task chat',
   });

@@ -12,6 +12,7 @@ import {
   type NewFormProps,
 } from './newForm';
 import { useLateAnswer } from '../../hooks/useLateAnswer';
+import { useTaskDetails } from './useTaskDetails';
 import { useLevel } from '../../hooks/useLevel';
 import type {
   Permissions,
@@ -27,7 +28,8 @@ import type {
   PlanStage,
   ReviewStage,
   Reviser,
-  TaskView as Task,
+  TaskView,
+  Task,
   TaskProfile,
   TaskRequest,
   TaskSpec,
@@ -79,7 +81,7 @@ interface Props {
   onClose: () => void;
   request: ControlRequest;
   /** A draft to amend and start, instead of a new task. */
-  draft?: Task | null;
+  draft?: TaskView | null;
   /** Asks to delete the draft. */
   onDelete?: () => void;
   /** A standalone workspace to make a task of, instead of a new task. */
@@ -627,6 +629,7 @@ function useWorkspaceAgent(ws: Workspace | null | undefined): { cli: AgentCli; b
 /** A draft to amend and start, or a workspace to make a task of, in a dialog of its own. */
 export function NewTaskDialog(props: Props) {
   const { isOpen, onClose, draft, promote } = props;
+  const { data, notice } = useTaskDetails(isOpen ? draft : undefined, { snapshot: true });
   const [busy, setBusy] = useState(false);
   const close = () => {
     if (!busy) onClose();
@@ -641,7 +644,11 @@ export function NewTaskDialog(props: Props) {
       flush
       title={draft ? `Draft ${taskRef(draft.id)}` : promote ? `Make W${promote.id} a task` : 'New task'}
     >
-      <NewTaskForm {...props} onClose={close} onDone={onClose} isActive onBusyChange={setBusy} />
+      {notice ? (
+        <div className="p-4">{notice}</div>
+      ) : (
+        <NewTaskForm {...props} draft={data} onClose={close} onDone={onClose} isActive onBusyChange={setBusy} />
+      )}
     </Dialog>
   );
 }
@@ -710,8 +717,9 @@ export function NewTaskForm({
   fromReport,
   onDone,
   ...opened
-}: Omit<Props, 'onClose'> &
+}: Omit<Props, 'onClose' | 'draft'> &
   NewFormProps & {
+    draft?: Task | null;
     /** Cancel, for a draft or workspace. */
     onClose?: () => void;
     /** Called once the task is created, saved, started, or promoted, which closes the form. */
@@ -793,9 +801,12 @@ export function NewTaskForm({
   const { spec, profileName, link, dependencies, epic } = values;
   const report = spec.outcome.type === 'report';
   const tasks = useStore((s) => s.tasks);
+  const liveDraft = draft && tasks.find((task) => task.id === draft.id);
   // A closed epic keeps its drafts parked: edited, not started.
   const parkedIn = useStore((s) =>
-    draft?.epic != null && s.epics.some((e) => e.id === draft.epic && e.state === 'closed') ? draft.epic : null,
+    liveDraft?.epic != null && s.epics.some((e) => e.id === liveDraft.epic && e.state === 'closed')
+      ? liveDraft.epic
+      : null,
   );
   const addStageRef = useRef<HTMLButtonElement>(null);
   const defaultInterface = useStore((s) => s.config?.task_interface ?? 'chat');
@@ -831,7 +842,12 @@ export function NewTaskForm({
     if (spec.outcome.type === 'pull_request') lastMerge.current = spec.outcome.merge;
     else lastAccept.current = spec.outcome.accept;
   }, [spec.outcome]);
-  useEffect(() => onBusyChange?.(!!submitting), [submitting, onBusyChange]);
+  useEffect(() => {
+    if (!submitting) return;
+    onBusyChange?.(true);
+    // A successful save can unmount the form before it renders idle.
+    return () => onBusyChange?.(false);
+  }, [submitting, onBusyChange]);
 
   const update = (change: Partial<TaskSpec>) => edit((prev) => ({ ...prev, spec: { ...prev.spec, ...change } }));
   const canSubmit = !submitting && pending === null && spec.title.trim() !== '' && spec.repo.trim() !== '';
@@ -881,12 +897,12 @@ export function NewTaskForm({
       return;
     }
     const asked = requestOf(draft || mode === 'draft' ? spec : task);
-    const changedDependencies = !!draft && JSON.stringify(dependencies) !== JSON.stringify(draft.dependencies);
     let failure: string | null = null;
-    if (changedDependencies)
+    // Dependencies may have saved even if the draft update was refused.
+    if (liveDraft && JSON.stringify(dependencies) !== JSON.stringify(liveDraft.dependencies))
       failure = await request({
         type: 'task_action',
-        id: draft.id,
+        id: liveDraft.id,
         action: { type: 'set_dependencies', dependencies },
       });
     if (!failure && draft) {
@@ -897,7 +913,7 @@ export function NewTaskForm({
         action: {
           type: mode === 'start' ? 'start' : 'update_draft',
           request: asked,
-          ...(epic !== draft.epic ? { epic } : {}),
+          ...(epic !== liveDraft?.epic ? { epic } : {}),
         },
       });
     } else if (!failure) {

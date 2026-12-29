@@ -180,7 +180,8 @@ try {
     await press(`${mod}+Enter`);
     await dialog.waitFor({ state: 'hidden' });
     const task = (await poll(async () => (await store('tasks')).find((t) => t.title === 'Upstream')))!;
-    assert.equal(task.body, 'First.');
+    assert(!('body' in task));
+    await page.locator(`[data-task-detail="${task.id}"] [data-task-description]`).getByText('First.').waitFor();
     return task.id;
   });
 
