@@ -19,6 +19,8 @@ const badge = cva(
         blue: 'bg-blue-subtle text-blue-vivid',
         purple: 'bg-purple-subtle text-purple-vivid',
       },
+      /** Extends the padding into the space around, so the text lines up with plain text above or below. */
+      hanging: { true: '-mx-2 max-w-none' },
     },
     defaultVariants: { variant: 'neutral' },
   },
@@ -40,9 +42,9 @@ export type BadgeProps = ComponentProps<'span'> & BadgeLook;
  * For what the user should notice or act on, category tags, and counts. Other
  * metadata is supporting `Text`. Beside other text, a long one needs `shrink`.
  */
-export function Badge({ variant, icon = badgeIcon(variant), className, children, ...props }: BadgeProps) {
+export function Badge({ variant, hanging, icon = badgeIcon(variant), className, children, ...props }: BadgeProps) {
   return (
-    <span data-badge={variant ?? 'neutral'} className={cn(badge({ variant }), className)} {...props}>
+    <span data-badge={variant ?? 'neutral'} className={cn(badge({ variant, hanging }), className)} {...props}>
       {icon}
       <span className="truncate">{children}</span>
     </span>
@@ -56,12 +58,19 @@ export interface BadgeLinkProps extends Omit<ComponentProps<'a'>, 'href'>, Badge
 }
 
 /** A badge that opens what it names, such as a row's epic. */
-export function BadgeLink({ variant, icon = badgeIcon(variant), className, children, ...props }: BadgeLinkProps) {
+export function BadgeLink({
+  variant,
+  hanging,
+  icon = badgeIcon(variant),
+  className,
+  children,
+  ...props
+}: BadgeLinkProps) {
   return (
     <RouterLink
       data-badge={variant ?? 'neutral'}
       className={cn(
-        badge({ variant }),
+        badge({ variant, hanging }),
         // A line, as the text doesn't read on a tint over its tint.
         'focus-ring touch-target relative inset-ring-current hover:inset-ring active:inset-ring-2',
         className,

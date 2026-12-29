@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Highlighted counts in the sidebar and token estimates in the epic list line
+  up with the plain ones around them
+  ([T541](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A541-align-highlighted-counts)).
+
 ## [0.0.269] - 2026-12-28
 
 ### Changed

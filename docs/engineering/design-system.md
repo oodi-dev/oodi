@@ -538,7 +538,9 @@ It can be a link (`to`, `href`) or have `onRemove`, not both.
 Pass `shape` when the token names a state. Warning and error badges include
 their mark by default. On `Badge` and `BadgeLink`, pass `icon={null}` for
 a count or when the same mark already appears on that row. Leave categories
-and action icons alone.
+and action icons alone. In a column with plain text, `hanging` extends the
+pill into the space around it so the text stays aligned. Leave 8px on both
+sides.
 
 **Cards** over a terminal take an `elevation`, and `glass` follows `popup-opacity`
 and `popup-blur`. A `CopyButton`'s `text` can be a function for a value made on each

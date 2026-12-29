@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { type Page } from 'playwright';
-import { launchBrowser, waitForAsync } from './browser-test-utils';
+import { launchBrowser, textBox, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const backend = process.env.OODI_TEST_BACKEND_URL;
@@ -204,6 +204,33 @@ try {
   await checkLayout(page, false);
   await page.locator(count).hover();
   await page.getByRole('tooltip').filter({ hasText: review }).waitFor();
+
+  // Needs you's highlighted count ends where the plain ones do, whatever their widths.
+  const real = await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().tasks;
+  });
+  const textEnd = (selector: string) => page.locator(selector).evaluate(textBox).then((box) => box.right);
+  for (const waiting of [1, 10, 100]) {
+    await page.evaluate(async ({ id, waiting }) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const lead = useStore.getState().tasks.find((task: { id: number }) => task.id === id);
+      useStore.setState({ tasks: Array.from({ length: waiting }, (_, i) => ({ ...lead, id: id + i })) });
+    }, { id: first.id, waiting });
+    await page.locator(needsYou).getByText(String(waiting), { exact: true }).waitFor();
+    const [highlighted, plain] = [await textEnd(needsYou), await textEnd(count)];
+    assert(Math.abs(highlighted - plain) < 0.1, `${waiting}: ${highlighted} and ${plain}`);
+    assert(await page.locator(`${needsYou} span`).evaluate((el) => el.scrollWidth <= el.clientWidth), `${waiting} is cut off`);
+    const pill = (await page.locator(needsYou).boundingBox())!;
+    const row = (await page.locator('a[data-nav-page="needs-you"]').boundingBox())!;
+    assert(pill.x + pill.width > highlighted + 4 && pill.x + pill.width <= row.x + row.width + 0.1, 'the pill stays in its row');
+    if (process.env.OODI_COUNT_SCREENSHOTS)
+      await page.locator('nav.btm-side-nav').screenshot({ path: `${process.env.OODI_COUNT_SCREENSHOTS}-${waiting}.png` });
+  }
+  await page.evaluate(async (tasks) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    useStore.setState({ tasks });
+  }, real);
 
   // A narrow window's drawer.
   const narrow = await context.newPage();

@@ -1004,3 +1004,11 @@ export const takesConversion = (field: Locator, init: KeyboardEventInit = {}) =>
         .some(Boolean),
     init,
   );
+
+/** The box of an element's text, without its padding. Pass it to `evaluate`. */
+export const textBox = (el: Element) => {
+  const range = document.createRange();
+  range.selectNodeContents(document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!);
+  const { left, right, top } = range.getBoundingClientRect();
+  return { left, right, top };
+};

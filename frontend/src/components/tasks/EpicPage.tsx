@@ -7,6 +7,7 @@ import { List, ListRow } from '../../ui/ListRow';
 import { Button } from '../../ui/Button';
 import { Text } from '../../ui/Text';
 import { Badge } from '../../ui/Badge';
+import { cn } from '../../ui/cn';
 import { Banner } from '../../ui/Banner';
 import { Tooltip } from '../../ui/Tooltip';
 import { InfoTip } from '../../ui/InfoTip';
@@ -112,20 +113,27 @@ export function PlannerStatus({ state }: { state: PlannerState }) {
   return variant ? <Badge variant={variant}>{label}</Badge> : <Text variant="supporting">{label}</Text>;
 }
 
-/** The estimated included tokens: plain text, or a warning or critical badge past `[epics] context-warn-tokens`. */
-export function EpicTokens({ tokens, label }: { tokens: number; label?: string }) {
+/**
+ * The estimated included tokens: plain text, or a warning or critical badge past `[epics] context-warn-tokens`.
+ * In a `column`, the text stays in place whichever it is.
+ */
+export function EpicTokens({ tokens, label, column = false }: { tokens: number; label?: string; column?: boolean }) {
   const warn = useStore((s) => s.config?.epic_context_warn_tokens ?? 40000);
   const level = tokenLevel(tokens, warn);
   const text = label ?? formatTokens(tokens);
   return (
     <Tooltip content={TOKENS_TIP}>
-      <span className="inline-flex" data-epic-tokens={tokens} data-epic-token-level={level}>
+      <span
+        className={cn('inline-flex', column && 'min-h-5 items-center')}
+        data-epic-tokens={tokens}
+        data-epic-token-level={level}
+      >
         {level === 'normal' ? (
           <Text variant="supporting" tabular>
             {text}
           </Text>
         ) : (
-          <Badge variant={LEVEL_BADGE[level]} icon={null}>
+          <Badge variant={LEVEL_BADGE[level]} hanging={column} icon={null}>
             {text}
           </Badge>
         )}

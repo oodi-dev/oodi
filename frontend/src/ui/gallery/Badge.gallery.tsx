@@ -38,6 +38,22 @@ export default function Badges() {
         <Badge variant="purple">Planner</Badge>
         <Badge icon={<StateDot shape="pending" />}>Draft</Badge>
       </div>
+      <div className="flex w-40 flex-col gap-1 px-2">
+        {['Plain', 'Hanging'].map((label) => (
+          <div key={label} className="flex items-center justify-between">
+            <Text>{label}</Text>
+            {label === 'Plain' ? (
+              <Text variant="supporting" tabular>
+                12
+              </Text>
+            ) : (
+              <Badge variant="warning" hanging icon={null}>
+                3
+              </Badge>
+            )}
+          </div>
+        ))}
+      </div>
       <div className="flex flex-wrap items-center gap-3">
         <Text>Links</Text>
         <BadgeLink to="/epics/44" variant="blue">
