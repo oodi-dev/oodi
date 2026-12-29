@@ -48,6 +48,11 @@ const DEVICES = [
 ] as const;
 
 const connect = async (page: Page) => {
+  await page.route(/\/api\/tasks\/\d+$/, route => route.fulfill({ json: {
+    id: Number(route.request().url().split('/').at(-1)),
+    body: Array.from({ length: 40 }, (_, i) => `Line ${i + 1}.`).join('\n\n'),
+    steps: [{ report: null, quoted: null }],
+  } }));
   // Another page of its context may have signed in.
   if ((await page.context().storageState()).cookies.length) await page.goto(url);
   else await signIn(page, url);
@@ -98,11 +103,11 @@ try {
         const agent = { cli: 'claude', model: null, effort: null };
         const step = {
           kind: 'implement', stage: null, agent, pane_id: chat, launched: true, started_at: now - 3600, ended_at: null,
-          report: null, reported_at: null, head: null, restarted: false, reminded: false, models: [], chat: null,
+          report_id: null, report_preview: null, head: null, restarted: false, reminded: false, models: [], chat: null,
           usage: null, attempts: [], waits: [], model_window: null,
         };
         const task = (id: number, outcome: object, epic: number) => ({
-          id, title, body: Array.from({ length: 40 }, (_, i) => `Line ${i + 1}.`).join('\n\n'), repo: '/r', repo_name: 'r',
+          id, title, detail_version: '1', report_step: null, repo: '/r', repo_name: 'r',
           requested_base: 'main', plan: null, implementer: agent, planner_implements: false, stages: [], outcome,
           planner_questions: 'ask', implementer_questions: 'ask', reviewer_questions: 'decide', interface: 'tui',
           permissions: 'auto', created_at: now - 3600, finished_at: null, phase: 'running', steps: [step],

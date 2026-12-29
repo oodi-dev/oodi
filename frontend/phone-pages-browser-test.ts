@@ -278,6 +278,11 @@ try {
         socket.send(message);
       });
     });
+    const fetched: string[] = [];
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname;
+      if (/^\/api\/tasks\/\d+$/.test(path)) fetched.push(path);
+    });
     await signIn(page, `${url}/`);
     // WebKit's scrollbar takes presses at the edge, which an iPhone's doesn't. A toast shows if a merge takes longer.
     await page.addStyleTag({ content: '::-webkit-scrollbar, [data-toast-id] { display: none }' });
@@ -354,6 +359,7 @@ try {
       await card(page).getByText('You said: Keep the reports').waitFor();
       await look(page, 'stopped', name);
       await card(page).getByRole('button', { name: 'Remind to report' }).tap();
+      await page.locator('[data-phone-report]').getByRole('button').waitFor();
       await action(page, 'Accept').tap();
       await confirm.getByText('removes its worktree, window, and branch').waitFor();
       if (shots) await page.screenshot({ path: `${shots}accept-${name}.png` });
@@ -558,7 +564,14 @@ try {
     });
 
     await step(`${name}: a draft starts from its epic or its page`, async () => {
+      assert(!fetched.includes(`/api/tasks/${after}`), 'lists did not fetch draft text');
       await go(page, `/tasks/${after}`);
+      await page.getByText('What to do.', { exact: true }).waitFor();
+      await post(`/tasks/${after}/action`, {
+        type: 'update_draft',
+        request: { title: 'Remove the old fields once nothing uses them', body: 'Updated description.', repo, implementer: claude, stages: [] },
+      });
+      await page.getByText('Updated description.', { exact: true }).waitFor();
       await page.getByRole('region', { name: 'Waits for' }).getByText('Draft 1 of the pages after it').waitFor();
       await look(page, 'draft', name);
       await go(page, `/epics/${epic}`);

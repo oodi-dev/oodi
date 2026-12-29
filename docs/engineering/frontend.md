@@ -1157,6 +1157,14 @@ Tasks tab and names how many ended without delivery, which the plot
 excludes. Count a delivered task once even when cleanup needs attention.
 With no tasks to plot, keep the existing status summary.
 
+`TasksView` and `PhoneTask` use `useTaskDetails` for the open task's
+description, reports and quoted context. Keep this text local to the
+page. Abort obsolete loads and only show a response for the current task
+ID and [detail version](tasks.md). Keep the list, actions and agent live
+during loading or retry. Report controls use the step index and report
+ID so a replacement starts collapsed even if only findings changed.
+Go to, Find, filters and request toasts use the list alone.
+
 The task header passes the same `taskRows` as Steps to `taskProgress`.
 Count planned reviews but wait for an actual fix or plan revision. The
 header includes the planned outcome from the draft so the total stays
@@ -1471,5 +1479,8 @@ its own, or it won't be restored or discarded.
 
 `NewTaskDialog`, which edits saved drafts and promotes workspaces, shares the
 task form without `onDiscard`, so it starts from its task or workspace on each
-opening and has **Cancel**. `new-dialog-browser-test.ts` covers all of this,
+opening and has **Cancel**. For a saved draft, fetch the full request
+before mounting the form, including when invoked by a list shortcut.
+Keep the form's snapshot while the user edits. `new-dialog-browser-test.ts`
+covers the New forms,
 and `team-browser-test.ts` the change of member.

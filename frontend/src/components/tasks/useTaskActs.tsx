@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CleanupReason, RunningProgram, TaskAction, TaskView as Task } from '../../generated/protocol';
-import { pendingTaskAgents, reportText, taskRef, taskWorkspace } from '../../lib/tasks';
+import { pendingTaskAgents, reportId, taskRef, taskWorkspace } from '../../lib/tasks';
 import { acceptReport, cleanUpTask, describeReason } from '../../lib/workspaces';
 import type { ControlRequest } from '../../protocol/messages';
 import { useStore } from '../../state/store';
@@ -12,7 +12,7 @@ interface ReportTarget {
   requests: string;
   id: number;
   steps: number;
-  source: string | null;
+  reportId: string | null;
 }
 
 interface ReportLoss extends ReportTarget {
@@ -25,7 +25,7 @@ function stillReady(task: Task | undefined, loss: ReportTarget) {
     task.phase === 'ready' &&
     task.readiness === 'report' &&
     task.steps.length === loss.steps &&
-    reportText(task) === loss.source
+    reportId(task) === loss.reportId
   );
 }
 
@@ -118,7 +118,7 @@ export function useTaskActs({ current, tasks, request, shown, onDone }: Options)
       if (action.type !== 'accept') return !(await request({ type: 'task_action', id, action }));
       // Both Accept and Discard and accept need the report and requests the user saw.
       if (!current || current.id !== id) return false;
-      const target = { id, steps: current.steps.length, source: reportText(current), requests };
+      const target = { id, steps: current.steps.length, reportId: reportId(current), requests };
       if (!liveReportMatches(target)) return false;
       const result = await acceptReport(id, action.force);
       if (result.ok) return true;

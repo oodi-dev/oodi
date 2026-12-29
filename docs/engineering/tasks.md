@@ -66,7 +66,18 @@ stays windowless until **Open**.
 and after lag. Both `publish` and the usage `flush` compare the current
 `TaskView`s by ID with the last broadcast. Compare the whole view so a
 change in readiness, repository label or queue position reaches tabs too.
-Ignore the two server-only fields `merge_in_flight` and `model_requests`.
+`tasks/view.rs` builds the views directly from borrowed tasks. Both full
+lists and updates omit descriptions (including the draft request's copy),
+reports, quoted epic context and per-attempt usage. Keep total step usage
+and the timeline's preview of up to 120 characters from the first line.
+`report_id` fingerprints each report including findings. `detail_version`
+covers the descriptions, report IDs and quoted context. Changes to these
+fields reach an open task even when its preview and status stay the same.
+Usage alone leaves the version unchanged.
+
+The browser reads the full task through the existing authenticated
+`GET /api/tasks/{id}`, with the same access checks in team mode. Keep
+`Task` and `Step` intact for persistence and automation.
 
 With `replace: false`, `tasks` holds only new and changed views. When IDs
 or their order change, `order` lists every current ID in server order.
@@ -339,8 +350,10 @@ permits discarding changes and commits and stopping those programs.
 The cleanup transaction saves `accepted`, `Done` and the cleaned workspace
 together and records `task.accepted` in team mode. Plain cleanup leaves
 `accepted` false.
-The text stays in the step history until deletion. In the frontend,
-`reportText` in `frontend/src/lib/tasks.ts` mirrors `Task::report_text`.
+The text stays in the step history until deletion. `Task::report_step`
+selects the delivery for both `Task::report_text` and the list's zero-based
+`report_step`. The frontend uses its ID for readiness and acceptance and
+reads its Markdown from the loaded task with `reportText`.
 The desktop detail renders it with `AgentMarkdown` inline and in a size L
 `Dialog`. The report starts open until accepted. A manual toggle (`u` or
 the Report button) overrides that default across revisions and acceptance

@@ -25,6 +25,8 @@ mod resolution;
 mod runner;
 mod switch;
 mod trust;
+pub(crate) mod view;
+pub use view::TaskView;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -544,7 +546,7 @@ impl StepKind {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Hash, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 pub enum ReportKind {
@@ -553,7 +555,7 @@ pub enum ReportKind {
     Findings,
 }
 
-#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+#[derive(Hash, Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 pub struct Report {
     pub kind: ReportKind,
@@ -1437,13 +1439,18 @@ impl Task {
 
     /// Latest complete report, excluding findings and skipped steps.
     pub fn report_text(&self) -> Option<&str> {
+        self.report_step()
+            .map(|(_, report)| report.summary.as_str())
+    }
+
+    fn report_step(&self) -> Option<(usize, &Report)> {
         self.steps
             .iter()
+            .enumerate()
             .rev()
-            .filter(|s| self.delivers_report(s))
-            .filter_map(|s| s.report.as_ref())
-            .find(|r| r.kind == ReportKind::Done && !(r.by_user && r.summary == MARKED_DONE))
-            .map(|r| r.summary.as_str())
+            .filter(|(_, step)| self.delivers_report(step))
+            .filter_map(|(i, step)| Some((i, step.report.as_ref()?)))
+            .find(|(_, r)| r.kind == ReportKind::Done && !(r.by_user && r.summary == MARKED_DONE))
     }
 
     fn step_summary(&self, step: &Step, text: &str) -> Result<String, String> {
@@ -1738,21 +1745,6 @@ impl Placed {
             .and_then(Workspace::dir)
             .ok_or_else(|| "The task has no repository".into())
     }
-}
-
-/// A task as control sockets get it.
-#[derive(Serialize, Clone, Debug, PartialEq)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub struct TaskView {
-    #[serde(flatten)]
-    pub task: Task,
-    /// The name of the repository `repo` names, for tasks whose workspace
-    /// hasn't resolved it.
-    pub repo_name: Option<String>,
-    /// Where it stands while ready, as `Task::readiness` judges it.
-    pub readiness: Option<Readiness>,
-    /// Its place in line for a slot, from 1, while `queued`.
-    pub queue_position: Option<u32>,
 }
 
 /// For a field where `null` (`Some(None)`) differs from absent (`None`).
@@ -2163,28 +2155,22 @@ impl Tasks {
 
     /// Every task as control sockets get it, and the slots they share.
     pub fn views(&self) -> (Vec<TaskView>, Option<queue::Slots>) {
-        let (tasks, queue) = {
+        let (mut views, queue) = {
             let inner = self.inner.lock().unwrap();
-            (inner.saved.tasks.clone(), inner.queue())
+            let queue = inner.queue();
+            let views: Vec<_> = inner
+                .saved
+                .tasks
+                .iter()
+                .map(|task| TaskView::new(task, queue.position(task.id)))
+                .collect();
+            (views, queue)
         };
-        self.learn_labels(tasks.iter().map(|t| t.repo.as_str()));
+        self.learn_labels(views.iter().map(|v| v.repo.as_str()));
         let inner = self.inner.lock().unwrap();
-        let views = tasks
-            .into_iter()
-            .map(|mut task| {
-                // Ignore server-only changes when comparing views.
-                task.merge_in_flight = false;
-                for step in &mut task.steps {
-                    step.model_requests.clear();
-                }
-                TaskView {
-                    repo_name: inner.labels.get(&task.repo).cloned().flatten(),
-                    readiness: task.readiness(),
-                    queue_position: queue.position(task.id),
-                    task,
-                }
-            })
-            .collect();
+        for view in &mut views {
+            view.repo_name = inner.labels.get(&view.repo).cloned().flatten();
+        }
         (views, queue.slots)
     }
 
@@ -3084,7 +3070,7 @@ impl Tasks {
 
     fn send_changes(&self, sent: &mut Published) {
         let (tasks, slots) = self.views();
-        let id = |view: &TaskView| view.task.id;
+        let id = |view: &TaskView| view.id;
         let order = tasks
             .iter()
             .map(id)

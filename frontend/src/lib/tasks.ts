@@ -17,9 +17,10 @@ import type {
   ServerMessage,
   Slots,
   SessionSnapshot,
-  Step,
+  StepView as Step,
   StepKind,
   TaskView as Task,
+  Task as TaskDetail,
   TaskProfile,
   TaskRequest,
   TaskSpec,
@@ -40,6 +41,18 @@ export function applyTasks(previous: Task[], message: Extract<ServerMessage, { t
   // The server lists all surviving IDs, including any additions in this update.
   const byId = new Map(previous.map((task) => [task.id, task]));
   return order.map((id) => changed.get(id) ?? byId.get(id)!);
+}
+
+/** The same authenticated detail that task show reads. */
+export async function loadTaskDetails(id: number, signal: AbortSignal): Promise<TaskDetail | null> {
+  try {
+    const response = await fetch(`/api/tasks/${id}`, { signal, cache: 'no-store' });
+    if (!response.ok) return null;
+    const task: TaskDetail = await response.json();
+    return task.id === id && typeof task.body === 'string' && Array.isArray(task.steps) ? task : null;
+  } catch {
+    return null;
+  }
 }
 
 export type TaskGroup =
@@ -156,7 +169,7 @@ const acceptsItself = (task: Task): boolean =>
   task.outcome?.type === 'report' &&
   task.outcome.accept === 'auto' &&
   !task.attention &&
-  !!reportText(task);
+  !!reportId(task);
 
 /** Whether oodi waits for the pull request's checks, as `Outcome::waits_for_checks` judges it. */
 export const waitsForChecks = (task: Pick<Task, 'outcome'>): boolean =>
@@ -208,24 +221,12 @@ export const mergeable = (readiness: Readiness | null) =>
   readiness === 'merging' ||
   readiness === 'mergeable';
 
-// Mirror Task::report_text. Findings and skipped steps leave the last version intact.
-/** The step whose report the task delivers, if it is to deliver one and has it. */
-export function reportStep(task: Task): Step | undefined {
-  if (task.outcome?.type !== 'report') return undefined;
-  return [...task.steps]
-    .reverse()
-    .find(
-      ({ kind, stage, report }) =>
-        report?.kind === 'done' &&
-        !(report.by_user && report.summary === 'Marked done by the user.') &&
-        (kind === 'implement' ||
-          kind === 'fix' ||
-          kind === 'self_review' ||
-          (kind === 'review' && task.stages[stage ?? 0]?.fixer === 'reviewer')),
-    );
-}
+/** The server selects the latest complete delivery, skipping findings and marked-done steps. */
+export const reportId = (task: Task): string | null =>
+  task.report_step == null ? null : (task.steps[task.report_step]?.report_id ?? null);
 
-export const reportText = (task: Task): string | null => reportStep(task)?.report?.summary ?? null;
+export const reportText = (task: Task, detail: TaskDetail | null | undefined): string | null =>
+  task.report_step == null ? null : (detail?.steps[task.report_step]?.report?.summary ?? null);
 
 export function taskGroup(task: Task): TaskGroup {
   if (task.attention && task.phase !== 'done' && task.phase !== 'canceled') return 'attention';
@@ -240,7 +241,7 @@ export function taskGroup(task: Task): TaskGroup {
     case 'merged':
       return 'merging';
     case 'ready':
-      if (task.readiness === 'report' && !reportText(task)) return 'attention';
+      if (task.readiness === 'report' && !reportId(task)) return 'attention';
       if (acceptsItself(task)) return 'accepting';
       return task.readiness ? READINESS_GROUPS[task.readiness] : 'checks';
     case 'done':
@@ -547,7 +548,7 @@ export function taskCounts(tasks: Task[]) {
     started++;
     if (task.phase === 'blocked') blocked++;
     else if (taskGroup(task) === 'queued') queued++;
-    else if (stage === 'report' && !reportText(task)) missingReports++;
+    else if (stage === 'report' && !reportId(task)) missingReports++;
     else stages.set(stage, (stages.get(stage) ?? 0) + 1);
   }
   const counts = STAGES.flatMap((stage) => {
@@ -712,7 +713,7 @@ export function taskProgress(task: Task, rows: ReturnType<typeof taskRows>, requ
   }
   if (report && (task.accepted || live)) {
     steps.push({
-      label: task.phase === 'ready' && !reportText(task) ? 'Report' : 'Accept report',
+      label: task.phase === 'ready' && !reportId(task) ? 'Report' : 'Accept report',
       kind: task.accepted ? 'finished' : task.phase === 'ready' ? active : 'remaining',
     });
   } else if (!report && live && task.readiness !== 'no_pr' && (!task.pr || task.pr.status === 'closed')) {
@@ -883,7 +884,7 @@ export function taskStatus(task: Task): string {
     case 'running': {
       const step = task.steps[task.steps.length - 1];
       if (!step) return 'Starting';
-      return step.report
+      return step.report_id
         ? `${stepLabel(step, task.outcome?.type === 'report')}: wrapping up`
         : `${stepLabel(step, task.outcome?.type === 'report')}: working`;
     }
@@ -892,7 +893,7 @@ export function taskStatus(task: Task): string {
       switch (task.readiness) {
         case 'report':
           if (acceptsItself(task)) return 'Accepting the report';
-          if (reportText(task)) return 'Ready to accept';
+          if (reportId(task)) return 'Ready to accept';
           return task.stages.length < MAX_STAGES
             ? 'No report yet · add a review or cancel'
             : 'No report · review limit reached · cancel the task';
@@ -1217,7 +1218,7 @@ export function settingsKey(spec: TaskSpec): string {
 export const isProfileRequest = (request: TaskRequest): request is ProfileTaskSpec => 'profile' in request;
 
 /** A draft's request as the new task form shows it, with its profile's current settings. */
-export function draftSpec(task: Task, profiles: TaskProfile[]): TaskSpec {
+export function draftSpec(task: TaskDetail, profiles: TaskProfile[]): TaskSpec {
   const request = task.request;
   if (request && !isProfileRequest(request)) return { ...request, base: request.base ?? null };
   // As resolved when saved, if its profile is gone.
@@ -1255,23 +1256,27 @@ export function draftSpec(task: Task, profiles: TaskProfile[]): TaskSpec {
  */
 export function draftView(task: Task, profiles: TaskProfile[], defaultPermissions: Permissions): Task {
   if (task.phase !== 'draft') return task;
-  const spec = draftSpec(task, profiles);
-  const implementer = spec.implementer ?? spec.plan?.planner ?? task.implementer;
+  const { request } = task;
+  const profile = profiles.find((p) => p.name === request?.profile?.trim());
+  if (!profile || !request) {
+    return request && request.profile == null
+      ? { ...task, permissions: request.permissions ?? defaultPermissions }
+      : task;
+  }
+  const implementer = profile.implementer ?? profile.plan?.planner ?? task.implementer;
   return {
     ...task,
-    title: spec.title.trim(),
-    body: spec.body.trim(),
-    repo: spec.repo,
-    requested_base: spec.base?.trim() || null,
-    plan: spec.plan,
+    repo: request.repo?.trim() || profile.repo || request.fallback_repo || '',
+    requested_base: (request.base ?? profile.base)?.trim() || null,
+    plan: profile.plan,
     implementer,
-    planner_implements: spec.implementer === null,
-    stages: spec.stages,
-    outcome: spec.outcome,
-    planner_questions: spec.planner_questions,
-    implementer_questions: spec.implementer_questions,
-    reviewer_questions: spec.reviewer_questions,
-    permissions: spec.permissions ?? defaultPermissions,
+    planner_implements: profile.implementer === null,
+    stages: profile.stages,
+    outcome: profile.outcome,
+    planner_questions: profile.planner_questions,
+    implementer_questions: profile.implementer_questions,
+    reviewer_questions: profile.reviewer_questions,
+    permissions: request.permissions ?? profile.permissions ?? defaultPermissions,
   };
 }
 

@@ -12,6 +12,7 @@ import {
   type NewFormProps,
 } from './newForm';
 import { useLateAnswer } from '../../hooks/useLateAnswer';
+import { useTaskDetails } from './useTaskDetails';
 import { useLevel } from '../../hooks/useLevel';
 import type {
   Permissions,
@@ -27,7 +28,8 @@ import type {
   PlanStage,
   ReviewStage,
   Reviser,
-  TaskView as Task,
+  TaskView,
+  Task,
   TaskProfile,
   TaskRequest,
   TaskSpec,
@@ -79,7 +81,7 @@ interface Props {
   onClose: () => void;
   request: ControlRequest;
   /** A draft to amend and start, instead of a new task. */
-  draft?: Task | null;
+  draft?: TaskView | null;
   /** Asks to delete the draft. */
   onDelete?: () => void;
   /** A standalone workspace to make a task of, instead of a new task. */
@@ -627,6 +629,7 @@ function useWorkspaceAgent(ws: Workspace | null | undefined): { cli: AgentCli; b
 /** A draft to amend and start, or a workspace to make a task of, in a dialog of its own. */
 export function NewTaskDialog(props: Props) {
   const { isOpen, onClose, draft, promote } = props;
+  const { data, notice } = useTaskDetails(isOpen ? draft?.id : undefined);
   const [busy, setBusy] = useState(false);
   const close = () => {
     if (!busy) onClose();
@@ -641,7 +644,11 @@ export function NewTaskDialog(props: Props) {
       flush
       title={draft ? `Draft ${taskRef(draft.id)}` : promote ? `Make W${promote.id} a task` : 'New task'}
     >
-      <NewTaskForm {...props} onClose={close} onDone={onClose} isActive onBusyChange={setBusy} />
+      {notice ? (
+        <div className="p-4">{notice}</div>
+      ) : (
+        <NewTaskForm {...props} draft={data} onClose={close} onDone={onClose} isActive onBusyChange={setBusy} />
+      )}
     </Dialog>
   );
 }
@@ -710,8 +717,9 @@ export function NewTaskForm({
   fromReport,
   onDone,
   ...opened
-}: Omit<Props, 'onClose'> &
+}: Omit<Props, 'onClose' | 'draft'> &
   NewFormProps & {
+    draft?: Task | null;
     /** Cancel, for a draft or workspace. */
     onClose?: () => void;
     /** Called once the task is created, saved, started, or promoted, which closes the form. */

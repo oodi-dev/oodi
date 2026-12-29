@@ -14,6 +14,12 @@ actions, saved state, and API types can change in any release.
   Accepted reports start collapsed
   ([#732](https://github.com/oodi-dev/oodi/pull/732)).
 
+### Changed
+
+- Tabs load task descriptions and reports when you open a task, reducing
+  the data sent on startup and reconnect
+  ([T545](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A545-lazy-task-details)).
+
 ### Fixed
 
 - Pane switches on slower connections no longer wait behind the entire task

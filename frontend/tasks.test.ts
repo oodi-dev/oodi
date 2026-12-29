@@ -1,5 +1,5 @@
 // Run with `just test-frontend` (bun test).
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { additionalRequests, attentionDescription, confirmAccept, confirmCleanUp, confirmRestart, showsAttention, stepAbilities, taskAbilities } from './src/components/tasks/taskActions';
 import { cliLabel, CHAT_AGENTS, TASK_AGENTS } from './src/lib/agents';
 import { AGENT_CLIS, type AttentionReason, type Readiness, type SessionSnapshot, type TaskView as Task, type Workspace } from './src/generated/protocol';
@@ -24,6 +24,7 @@ import {
   formatStepUsage,
   formatTimeSpent,
   groupTasks,
+  loadTaskDetails,
   matchesTaskFilter,
   paneRole,
   pendingTaskAgents,
@@ -79,7 +80,8 @@ function task(id: number, change: Partial<Task> = {}): Task {
   return {
     id,
     title: `Task T${id}`,
-    body: '',
+    detail_version: 'initial',
+    report_step: null,
     repo: '/r',
     repo_name: null,
     readiness: null,
@@ -202,7 +204,7 @@ test('groups follow their need for attention, with drafts just above finished', 
       phase: 'ready',
       readiness: 'report',
       outcome: { type: 'report' },
-      steps: [{ ...step('implement'), report: { kind: 'done', summary: 'Report', by_user: false, findings: null } }],
+      report_step: 0, steps: [{ ...step('implement'), report_id: 'a' }],
     }),
     task(9, { phase: 'ready', readiness: 'mergeable' }),
     task(10, { attention }),
@@ -265,8 +267,8 @@ test('only live blocked task agents need an answer, even after review', () => {
     implementer_pane: 'researcher',
     planner_pane: 'planner',
     outcome: { type: 'report', accept: 'manual' },
-    steps: [
-      { ...step('implement'), report: { kind: 'done', summary: 'Ready', by_user: false, findings: null } },
+    report_step: 0, steps: [
+      { ...step('implement'), report_id: 'a' },
       { ...step('review'), pane_id: 'reviewer' },
     ],
   });
@@ -393,8 +395,8 @@ test('goes to the pane the task waits in, else the current agent, else the shell
     launched: true,
     started_at: 0,
     ended_at: null,
-    report: null,
-    reported_at: null,
+    report_id: null,
+    report_preview: null,
     head: null,
     restarted: false,
   };
@@ -443,8 +445,8 @@ function step(kind: Task['steps'][number]['kind'], ended = true): Task['steps'][
     launched: true,
     started_at: 0,
     ended_at: ended ? 1 : null,
-    report: null,
-    reported_at: null,
+    report_id: null,
+    report_preview: null,
     head: null,
     restarted: false,
     reminded: false,
@@ -642,24 +644,50 @@ test('report restarts distinguish new agents from follow-ups', () => {
   expect(confirmRestart(task(2), step('implement')).description).toContain('Changes it committed stay.');
 });
 
-test('reports keep the latest complete version through findings and skipped steps', () => {
+test('loading task details rejects failures and wrong tasks and can retry after a revision', async () => {
+  const { signal } = new AbortController();
+  const view = task(3, { report_step: 0, steps: [{ ...step('implement'), report_id: 'a' }] });
+  const detail = { id: 3, body: 'Description', steps: [{ report: { summary: 'Original' } }] };
+  const request = spyOn(globalThis, 'fetch');
+  try {
+    request.mockResolvedValueOnce(Response.json(detail));
+    const first = await loadTaskDetails(3, signal);
+    expect(request).toHaveBeenCalledWith('/api/tasks/3', { signal, cache: 'no-store' });
+    expect(reportText(view, first)).toBe('Original');
+    expect(view).not.toHaveProperty('body');
+    expect(view.steps[0]).not.toHaveProperty('report');
+    request.mockResolvedValueOnce(new Response('', { status: 503 }));
+    expect(await loadTaskDetails(3, signal)).toBeNull();
+    request.mockResolvedValueOnce(Response.json({ ...detail, id: 4 }));
+    expect(await loadTaskDetails(3, signal)).toBeNull();
+    request.mockRejectedValueOnce(new Error('offline'));
+    expect(await loadTaskDetails(3, signal)).toBeNull();
+    detail.steps[0].report.summary = 'Revised';
+    request.mockResolvedValueOnce(Response.json(detail));
+    expect(reportText(view, await loadTaskDetails(3, signal))).toBe('Revised');
+  } finally {
+    request.mockRestore();
+  }
+});
+
+test('lists use the delivered report ID while details read its original Markdown', () => {
   const draft = '    code\r\n';
-  const done = (summary: string, by_user = false) => ({ kind: 'done' as const, summary, by_user, findings: null });
   const t = task(1, {
     outcome: { type: 'report' }, phase: 'ready', readiness: 'report',
+    report_step: 0,
     stages: [{ reviewer: codex, fixer: 'implementer' }, { reviewer: codex, fixer: 'reviewer' }],
-    steps: [{ ...step('implement'), report: done(draft) },
-      { ...step('review'), stage: 0, report: done('Looks good') },
-      { ...step('fix'), report: done('Marked done by the user.', true) }],
+    steps: [{ ...step('implement'), report_id: 'a' }, { ...step('review'), stage: 0, report_id: 'b' },
+      { ...step('fix'), report_id: 'c' }],
   });
-  expect(reportText(t)).toBe(draft);
+  const data = { steps: [draft, 'Looks good', 'Marked done by the user.', 'Revised'].map(summary => ({ report: { summary } })) } as import('./src/generated/protocol').Task;
+  expect(reportText(t, undefined)).toBeNull();
+  expect(reportText(t, data)).toBe(draft);
   expect(taskGroup(t)).toBe('accept');
   expect(needsYouItems([t], []).count).toBe(1);
   expect(taskStage(t)).toBe('report');
-  t.steps.push({ ...step('review'), stage: 1, report: done('Revised') });
-  expect(reportText(t)).toBe('Revised');
-  t.steps.push({ ...step('self_review'), report: done('Final') });
-  expect(reportText(t)).toBe('Final');
+  t.steps.push({ ...step('review'), stage: 1, report_id: 'd' });
+  t.report_step = 3;
+  expect(reportText(t, data)).toBe('Revised');
   const accepted = { ...t, phase: 'done' as const, accepted: true };
   expect(taskAbilities(t, null, false).createFromReport).toBe(true);
   expect(taskAbilities(accepted, null, true).createFromReport).toBe(true);
@@ -669,11 +697,12 @@ test('reports keep the latest complete version through findings and skipped step
   expect(taskStatus(accepted)).toBe('Accepted');
   expect(needsYouItems([accepted], []).count).toBe(0);
   t.steps = t.steps.slice(1, 3);
-  expect(reportText(t)).toBeNull();
+  t.report_step = null;
+  expect(reportText(t, data)).toBeNull();
   expect(taskGroup(t)).toBe('attention');
   expect(taskAbilities(t, null, false).accept).toBe(false);
   expect(taskAbilities(t, null, false).createFromReport).toBe(false);
-  expect(taskCounts([t, { ...t, id: 2, steps: [ { ...step('implement'), report: done(draft) } ] }]).summary)
+  expect(taskCounts([t, { ...t, id: 2, report_step: 0, steps: [ { ...step('implement'), report_id: 'a' } ] }]).summary)
     .toBe('2 started, 1 awaiting acceptance, 1 missing a report');
   expect(confirmCleanUp(t, [], null).description).not.toContain('Choose Accept');
   expect(taskStatus(t)).toContain('add a review');
@@ -779,9 +808,9 @@ test('a decision without an active step marks the first remaining step', () => {
 });
 
 test('a report ends in acceptance, including automatic acceptance', () => {
-  const research = { ...step('implement'), report: { kind: 'done' as const, summary: 'Report', by_user: false, findings: null } };
+  const research = { ...step('implement'), report_id: 'a' };
   const t = task(1, {
-    phase: 'ready', readiness: 'report', outcome: { type: 'report', accept: 'manual' }, stages: [], steps: [research],
+    phase: 'ready', readiness: 'report', outcome: { type: 'report', accept: 'manual' }, stages: [], report_step: 0, steps: [research],
   });
   expect(progressOf(t)).toEqual([{ label: 'Research', kind: 'finished' }, { label: 'Accept report', kind: 'needs' }]);
   t.outcome = { type: 'report', accept: 'auto' };
@@ -796,7 +825,7 @@ test('a missing report needs attention before acceptance is available', () => {
     phase: 'ready', readiness: 'report', outcome: { type: 'report', accept: 'auto' }, stages: [],
     steps: [{
       ...step('implement'),
-      report: { kind: 'done', summary: 'Marked done by the user.', by_user: true, findings: null },
+      report_id: 'skipped',
     }],
   });
   expect(taskAbilities(t, null, false).accept).toBeFalse();

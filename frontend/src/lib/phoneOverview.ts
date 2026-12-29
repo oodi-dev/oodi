@@ -2,7 +2,7 @@ import type { EpicView, SessionSnapshot, TaskProfile, TaskView as Task, Workspac
 import { sortEpics } from './epics';
 import { blockedAgentRows, needsYouItems } from './needsYou';
 import { phoneNeeds } from './phoneNeeds';
-import { delivered, endedUnmerged, isProfileRequest, linkState, taskGroup } from './tasks';
+import { delivered, endedUnmerged, linkState, taskGroup } from './tasks';
 import type { EpicProgressProps } from '../ui/EpicProgress';
 
 export interface Look {
@@ -64,7 +64,7 @@ export function canStart(task: Task, tasks: Map<number, Task>, epics: Map<number
   if (task.phase !== 'draft' || (task.epic != null && epics.get(task.epic)?.state !== 'open')) return false;
   const request = task.request;
   if (!request) return false;
-  if (isProfileRequest(request) && !profiles.some((p) => p.name === request.profile.trim())) return false;
+  if (request.profile != null && !profiles.some((p) => p.name === request.profile?.trim())) return false;
   return task.dependencies.every((dep) => linkState(dep, tasks.get(dep.task) ?? null) === 'met');
 }
 

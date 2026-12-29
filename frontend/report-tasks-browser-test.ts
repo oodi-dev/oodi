@@ -151,8 +151,20 @@ try {
   resume.resolve();
   await page.getByText(/Cannot accept the report because/).first().waitFor();
   assert.equal(await dialog.count(), 0);
+  // Opening a task loads its text independently of its actions and list entry.
+  const fail = Promise.withResolvers<void>();
+  await page.route('**/api/tasks/1', async route => {
+    await fail.promise;
+    await route.fulfill({ status: 503 });
+  }, { times: 1 });
   await page.goto(`${OODI_TEST_URL}/tasks/1`);
+  await detail.getByText('Loading task details…').waitFor();
   await accept.waitFor();
+  assert.equal(await report.count(), 0);
+  fail.resolve();
+  await detail.getByRole('alert').getByText('Couldn’t load task details').waitFor();
+  await detail.getByRole('button', { name: 'Retry loading details' }).click();
+  await report.getByRole('heading', { name: 'Final report' }).waitFor();
   await page.setViewportSize({ width: 375, height: 720 });
   await settled(page);
   await report.locator('table').waitFor();

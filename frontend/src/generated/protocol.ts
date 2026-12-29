@@ -2732,155 +2732,25 @@ owner: string | null,
 planner_draft?: PlannerDraft, };
 
 // prettier-ignore
-export type TaskView = {
+export type StepView = { kind: StepKind, stage: number | null, agent: AgentSpec, pane_id: string | null, launched: boolean, started_at: number, ended_at: number | null, head: string | null, changes_from: string | null, changes_base: string | null, restarted: boolean, reminded: boolean, dismissed: boolean, models: Array<string>, chat: PaneChat | null, adopted: boolean, usage: AgentUsage | null, attempts: Array<Attempt>, waits: Array<Wait>, report_id: string | null,
 /**
- * The name of the repository `repo` names, for tasks whose workspace
- * hasn't resolved it.
+ * First line for the timeline tooltip.
  */
-repo_name: string | null,
+report_preview: string | null, };
+
+// prettier-ignore
+export type DraftSettings = { profile: string | null, repo: string | null, fallback_repo: string | null, base: string | null, permissions: Permissions | null, };
+
+// prettier-ignore
+export type TaskView = { id: number, title: string, repo: string, requested_base: string | null, plan: PlanStage | null, implementer: AgentSpec, planner_implements: boolean, stages: Array<ReviewStage>, accepted: boolean, outcome: Outcome, planner_questions: Questions, implementer_questions: Questions, reviewer_questions: Questions, interface: Interface, permissions: Permissions, created_at: number, finished_at: number | null, blocked: Blocked | null, phase: Phase, workspace: number | null, planner_pane: string | null, implementer_pane: string | null, pr: TaskPr | null, merge_requested_at: number | null, merge_duration: number | null, marked_ready: boolean | null, attention: Attention | null, waits: Array<Wait>, limit_wait: LimitWait | null, queued: Queued | null, usage: AgentUsage | null, check_rounds: Array<ChecksRound>, dependencies: Array<Dependency>, cancel_reason: string | null, released_workspace: number | null, epic: number | null, owner: string | null, steps: Array<StepView>, request: DraftSettings | null, repo_name: string | null, readiness: Readiness | null, queue_position: number | null,
 /**
- * Where it stands while ready, as `Task::readiness` judges it.
+ * Zero-based index of the report the task delivers.
  */
-readiness: Readiness | null,
+report_step: number | null,
 /**
- * Its place in line for a slot, from 1, while `queued`.
+ * Changes to text or quoted context invalidate just the open detail.
  */
-queue_position: number | null, id: number, title: string, body: string,
-/**
- * As submitted; its workspace has it resolved.
- */
-repo: string,
-/**
- * The base branch asked for, `None` for the remote's default; its
- * workspace has the one it started from.
- */
-requested_base: string | null, plan: PlanStage | null,
-/**
- * The planner's agent when it implements.
- */
-implementer: AgentSpec,
-/**
- * The planner implements its plan, in its session.
- */
-planner_implements: boolean, stages: Array<ReviewStage>,
-/**
- * Set only when a ready report is accepted, by the user or automatically.
- */
-accepted: boolean, outcome: Outcome, planner_questions: Questions, implementer_questions: Questions, reviewer_questions: Questions, interface: Interface,
-/**
- * When its agents ask before acting.
- */
-permissions: Permissions, created_at: number, finished_at: number | null,
-/**
- * Set if this start waited, blocked, for its dependencies.
- */
-blocked: Blocked | null, phase: Phase, steps: Array<Step>,
-/**
- * Where it works: its worktree, branch, and window, created in setup.
- */
-workspace: number | null,
-/**
- * The pane the planner runs in, for revisions.
- */
-planner_pane: string | null,
-/**
- * The pane the implementer runs in, for fixes.
- */
-implementer_pane: string | null, pr: TaskPr | null,
-/**
- * What oodi last pushed, which its next push may overwrite.
- */
-pushed: Pushed | null,
-/**
- * Unix seconds when the forge accepted a merge, which may only queue it
- * or turn on auto-merge; the task is merged once the forge says so.
- */
-merge_requested_at: number | null,
-/**
- * Seconds from the accepted request until oodi saw the merge.
- */
-merge_duration: number | null,
-/**
- * A merge oodi asked for may have turned on the forge's auto-merge,
- * which outlasts failed checks and pushes.
- */
-merge_armed: boolean,
-/**
- * oodi marked the pull request ready, or is about to. Older tasks
- * didn't record this.
- */
-marked_ready: boolean | null,
-/**
- * Pull request heads or report step counts already announced.
- */
-ready_notified: Array<string>,
-/**
- * oodi told the user the pull request merged.
- */
-merged_notified: boolean, attention: Attention | null,
-/**
- * When the task waited for the user outside its steps, as when its
- * pull request's checks failed, oldest first.
- */
-waits: Array<Wait>,
-/**
- * What the task waits for now that isn't the user: an agent CLI's
- * usage limit to reset.
- */
-limit_wait: LimitWait | null,
-/**
- * It is setting up or running, but waits for a slot (`[tasks]
- * max-active`), so no agent starts for it yet.
- */
-queued: Queued | null,
-/**
- * The sum of its steps' usage; `None` if none reported any.
- */
-usage: AgentUsage | null,
-/**
- * The pull request's checks each time the task was ready, oldest first.
- */
-check_rounds: Array<ChecksRound>,
-/**
- * A draft's request as given, resolved again when it starts; kept
- * until it's set up, for going back to a draft, then `None`. Its other
- * fields are as resolved when it was saved or started.
- */
-request: TaskRequest | null,
-/**
- * Tasks to wait for until merged or accepted.
- */
-dependencies: Array<Dependency>,
-/**
- * Why oodi canceled it, as when a task it depends on was.
- */
-cancel_reason: string | null,
-/**
- * The workspace it handed back when canceled, now a standalone one.
- */
-released_workspace: number | null,
-/**
- * Made from a standalone workspace, whose changes its first step
- * commits, even a plan (see `promote`).
- */
-promoted: boolean,
-/**
- * The epic it belongs to, whose context its prompts quote.
- */
-epic: number | null,
-/**
- * The epic that logged this task or was deleted while it belonged to it.
- */
-epic_logged: number | null,
-/**
- * The team member who created it, whom its work runs as (team mode);
- * `None` runs as the server.
- */
-owner: string | null,
-/**
- * Set if an epic's planner created it. Older drafts count as the user's.
- */
-planner_draft?: PlannerDraft, };
+detail_version: string, };
 
 // prettier-ignore
 export type TaskAction = { "type": "cancel", keep_workspace?: boolean, } | { "type": "retry" } | { "type": "restart_step" } | { "type": "switch_provider",

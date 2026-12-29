@@ -26,7 +26,7 @@ pub struct Context {
 }
 
 /// A direct pull request dependency and the log its entry comes from.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[derive(Hash, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 pub struct QuotedEntry {
     #[cfg_attr(test, ts(type = "number"))]
@@ -40,7 +40,7 @@ pub struct QuotedEntry {
 /// The epic docs and log entries a prompt quoted. Docs in `by_reference`
 /// are listed by path and first line. The step keeps this record so a
 /// restart can reproduce the prompt from the same commits.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[derive(Hash, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 pub struct Quoted {
     #[cfg_attr(test, ts(type = "number"))]

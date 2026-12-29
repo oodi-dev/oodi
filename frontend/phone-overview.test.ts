@@ -29,7 +29,7 @@ test('questions take precedence over decisions and each pane belongs to at most 
     task(2, 'ready', {
       readiness: 'report',
       outcome: { type: 'report' },
-      steps: [{ kind: 'implement', report: { kind: 'done', summary: 'Ready' } }],
+      report_step: 0, steps: [{ kind: 'implement', report_id: 'a' }],
     }),
     task(6, 'ready', { readiness: 'merging' }),
     task(7, 'draft'),
