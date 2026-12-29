@@ -1,5 +1,5 @@
 import { ProgressPlot } from './dotPaths';
-import { patterns, ProgressPath, segmentDots, type ProgressKind } from './progressPatterns';
+import { PROGRESS_ROWS, progressColors, ProgressSegments, type ProgressKind } from './progressPatterns';
 import { cn } from './cn';
 
 export interface ProgressStep {
@@ -17,11 +17,11 @@ export function TaskProgress({ steps }: { steps: ProgressStep[] }) {
   const summary = steps.map(({ label, kind }) => `${label} ${kind === 'needs' ? 'needs you' : kind}`).join(', ');
   return (
     <div role="img" aria-label={`Task progress · ${summary}`} className="min-w-0">
-      <ProgressPlot rows={3} segments={steps.length}>
+      <ProgressPlot rows={PROGRESS_ROWS} segments={steps.length}>
         {(cols) => {
           const stride = (cols + 1) / steps.length;
           return steps.map(({ kind }, i) => (
-            <ProgressPath key={i} kind={kind} dots={segmentDots(kind, i * stride, (i + 1) * stride - 1)} />
+            <ProgressSegments key={i} live kind={kind} segments={[[i * stride, (i + 1) * stride - 1]]} />
           ));
         }}
       </ProgressPlot>
@@ -31,7 +31,7 @@ export function TaskProgress({ steps }: { steps: ProgressStep[] }) {
             <span
               className={cn(
                 'mt-2 hidden type-supporting text-center wrap-anywhere @min-[4rem]:block',
-                kind === 'remaining' ? 'text-secondary' : patterns[kind].color,
+                kind === 'remaining' ? 'text-secondary' : progressColors[kind],
               )}
             >
               {label}

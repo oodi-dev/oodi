@@ -473,23 +473,29 @@ Use `aria-valuetext` for a more detailed spoken reading, as in Usage.
 an unknown percentage.
 
 `EpicProgress` takes disjoint counts (`finished`, `running`, `needs`) and
-`total`. Finished tasks fill three rows, running tasks the bottom two,
-and tasks needing a decision the outer two. The remaining tasks are dim.
+`total`. Every state fills all three rows. Color tells finished, running and
+undecided tasks apart, and the remaining ones are dim.
 A gap separates tasks while each fits in at least two columns. At smaller
 widths only groups have gaps, and each nonempty group keeps at least one
 column. Zero tasks draw nothing. Pass `legend` on desktop for exact counts
-with a sample of each pattern. On [phones](frontend.md#phones) the surrounding
-summary supplies the counts. The SVG is decorative.
+with a still sample of each color. On [phones](frontend.md#phones) the
+surrounding summary supplies the counts. The SVG is decorative.
 
-`TaskProgress` uses the same patterns in workflow order. Give it the steps
+`TaskProgress` uses the same dots in workflow order. Give it the steps
 used for `stepCount` beside the status. Each label is centered under its
 segment when it has at least 4rem. The accessible name lists all steps and
 their states at any width.
 
-The plots are still. `ProgressPlot` in `ui/dotPaths.tsx` measures their
-width with a ResizeObserver, caps the measurement at 512 columns and rounds
-to equal segments when given a step count. Use `dotPath`
-and `dotStroke` from `ui/dots.ts` for the same round caps as the meters.
+Only running segments in these two plots move. Two chevrons cross each
+segment, four columns apart, one column every 92 ms. The dots stay in place
+and change opacity in steps. Set `live` on `ProgressSegments` for the motion
+and leave it off for legends. `ui/chevrons.ts` moves all plots with one timer.
+Plots out of view don't use it. Reduced motion and `animations = false` stop
+the timer and show solid dots, so keep states clear from labels or counts.
+
+`ProgressPlot` in `ui/dotPaths.tsx` measures the width with a ResizeObserver,
+caps it at 512 columns and rounds to equal segments when given a step count.
+Use `dotPath` and `dotStroke` from `ui/dots.ts` for the same round caps as the meters.
 `dotPaths` groups dots by brightness for meters, progress and Orbit.
 
 **Timeline.** Use `useTimelineWidth` on one `TimelineAxis` and pass its width
