@@ -18,7 +18,7 @@ actions, saved state, and API types can change in any release.
 
 - The process viewer uses less bandwidth on remote connections by sending
   only changes after the initial snapshot
-  ([T547](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A547-process-deltas)).
+  ([#736](https://github.com/oodi-dev/oodi/pull/736)).
 
 ### Fixed
 

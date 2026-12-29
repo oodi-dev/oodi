@@ -51,7 +51,7 @@ export interface ProcessDelta extends SampleStats {
   removed: number[];
   /** Full rows, including replacements for reused PIDs. */
   added: ProcessSample[];
-  changed: (Pick<ProcessSample, 'pid' | 'start_time'> & Partial<ProcessSample>)[];
+  changed: (Pick<ProcessSample, 'pid'> & Partial<Omit<ProcessSample, 'pid' | 'start_time'>>)[];
   ports?: {
     removed: number[];
     added: [number, PortInfo][];

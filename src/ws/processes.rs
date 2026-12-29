@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime};
 
@@ -197,7 +197,6 @@ impl Serialize for ProcessChange<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut map = serializer.serialize_map(None)?;
         map.serialize_entry("pid", &self.new.pid)?;
-        map.serialize_entry("start_time", &self.new.start_time)?;
         // Omitted means unchanged. An explicit null clears an optional field.
         macro_rules! changed {
             ($($field:ident),*) => {
@@ -255,18 +254,14 @@ impl<'a> PortDelta<'a> {
 }
 
 impl PortSample {
-    /// Between port samples a new occupant of a PID must not inherit its sockets.
-    fn drop_stale_owners(&mut self, added: &[&ProcessInfo]) -> Option<PortDelta<'static>> {
+    fn drop_stale_owners(&mut self, reused: &HashSet<u32>) -> Option<PortDelta<'static>> {
         let ports = self.ports.as_mut()?;
-        if added.is_empty() {
+        if reused.is_empty() {
             return None;
         }
         let mut removed = Vec::new();
         for (i, port) in ports.iter().enumerate() {
-            if port
-                .pid
-                .is_some_and(|pid| added.binary_search_by_key(&pid, |p| p.pid).is_ok())
-            {
+            if port.pid.is_some_and(|pid| reused.contains(&pid)) {
                 removed.push(i);
             }
         }
@@ -288,10 +283,17 @@ impl PortSample {
 #[derive(Default)]
 struct ProcessStream {
     previous: Option<ProcessSnapshot>,
+    /// First start time seen for each PID since the last port sample.
+    port_starts: HashMap<u32, u64>,
 }
 
 impl ProcessStream {
     fn encode(&mut self, mut next: ProcessSnapshot) -> serde_json::Result<String> {
+        if next.ports.is_some() {
+            self.port_starts.clear();
+            self.port_starts
+                .extend(next.processes.iter().map(|p| (p.pid, p.start_time)));
+        }
         let Some(previous) = &mut self.previous else {
             let text = serde_json::to_string(&next)?;
             self.previous = Some(next);
@@ -313,7 +315,20 @@ impl ProcessStream {
         let old_ports = previous.ports.as_mut().expect("first frame samples ports");
         let ports = match &next.ports {
             Some(sample) => Some(PortDelta::between(old_ports, sample)),
-            None => old_ports.drop_stale_owners(&added),
+            None => {
+                // A socket can appear after process refresh but before port sampling.
+                let mut reused = HashSet::new();
+                for process in &added {
+                    let start = self
+                        .port_starts
+                        .entry(process.pid)
+                        .or_insert(process.start_time);
+                    if *start != process.start_time {
+                        reused.insert(process.pid);
+                    }
+                }
+                old_ports.drop_stale_owners(&reused)
+            }
         };
         let text = serde_json::to_string(&ProcessDelta {
             stats: &next.stats,
@@ -901,7 +916,7 @@ mod tests {
         assert_eq!(delta["removed"], json!([2]));
         assert_eq!(
             delta["changed"],
-            json!([{"pid": 1, "start_time": 10, "cpu": 2.5, "user": null}])
+            json!([{"pid": 1, "cpu": 2.5, "user": null}])
         );
         assert_eq!(delta["added"], json!([process(3)]));
         assert_eq!(delta["ports"]["removed"], json!([0]));
@@ -931,6 +946,42 @@ mod tests {
             }
         }
         assert_eq!(view, full);
+    }
+
+    #[test]
+    fn a_socket_can_be_sampled_before_its_owner() {
+        let mut stream = ProcessStream::default();
+        frame(&mut stream, sample(1, &[2], Some(vec![socket("LISTEN")])));
+        let delta = frame(&mut stream, sample(2, &[1, 2], None));
+        assert_eq!(delta["added"][0]["pid"], 1);
+        assert!(delta.get("ports").is_none());
+
+        let mut next = sample(3, &[1, 2], None);
+        next.processes[0].start_time += 1;
+        let delta = frame(&mut stream, next);
+        assert_eq!(delta["ports"]["removed"], serde_json::json!([0]));
+    }
+
+    #[test]
+    fn returning_after_an_absent_tick_keeps_ports_only_for_the_same_process() {
+        for reused in [false, true] {
+            let mut stream = ProcessStream::default();
+            frame(&mut stream, sample(1, &[1], Some(vec![socket("LISTEN")])));
+            let delta = frame(&mut stream, sample(2, &[], None));
+            assert_eq!(delta["removed"], serde_json::json!([1]));
+            assert!(delta.get("ports").is_none());
+
+            let mut next = sample(3, &[1], None);
+            if reused {
+                next.processes[0].start_time += 1;
+            }
+            let delta = frame(&mut stream, next);
+            if reused {
+                assert_eq!(delta["ports"]["removed"], serde_json::json!([0]));
+            } else {
+                assert!(delta.get("ports").is_none());
+            }
+        }
     }
 
     #[test]

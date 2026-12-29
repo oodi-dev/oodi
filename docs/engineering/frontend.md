@@ -819,7 +819,7 @@ with a full snapshot. `useProcessSocket` applies one delta per second with
 Compute elapsed seconds from the server's `sampled_at` and `start_time`.
 An omitted field stays unchanged and an explicit null clears it. Keep the
 last ports or sampling error between samples. A sequence gap or a patch for
-a different process closes the socket and starts a fresh snapshot.
+an unknown PID closes the socket and starts a fresh snapshot.
 
 The viewer is split in two
 (`Tab` switches; one at a time below 768px): the process or port list, and

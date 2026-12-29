@@ -62,7 +62,7 @@ test('a delta rebuilds the full view, advances elapsed time, and keeps unsampled
     ...delta,
     removed: [4],
     added: [added],
-    changed: [{ pid: 2, start_time: 90, cpu: 0, disk_read: 0, parent_pid: null, pane_id: null }],
+    changed: [{ pid: 2, cpu: 0, disk_read: 0, parent_pid: null, pane_id: null }],
     mem_used: 42,
     uncounted_panes: ['pane'],
   });
@@ -142,7 +142,7 @@ test('a missing or mismatched baseline requires a new snapshot', () => {
   const previous = applyProcessFrame(null, first);
   expect(() => applyProcessFrame(null, delta)).toThrow();
   expect(() => applyProcessFrame(previous, { ...delta, seq: 3 })).toThrow();
-  expect(() => applyProcessFrame(previous, { ...delta, changed: [{ pid: 2, start_time: 91, cpu: 20 }] })).toThrow();
+  expect(() => applyProcessFrame(previous, { ...delta, changed: [{ pid: 99, cpu: 20 }] })).toThrow();
   expect(() => applyProcessFrame(previous, { ...delta, ports: { removed: [2], added: [], error: null } })).toThrow();
   const fresh = { ...first, processes: [], ports: [] };
   expect(applyProcessFrame(previous, fresh)).toEqual(fresh);

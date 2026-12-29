@@ -114,9 +114,8 @@ try {
                   sampled_at: 62,
                   removed: [],
                   added: [],
-                  changed: processes.map(({ pid, start_time }) => ({
+                  changed: processes.map(({ pid }) => ({
                     pid,
-                    start_time,
                     cpu: 1,
                     memory: 1024,
                     disk_read: 100_000_000,

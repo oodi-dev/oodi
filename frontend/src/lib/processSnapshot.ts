@@ -37,7 +37,7 @@ export function applyProcessFrame(
   for (const process of added) byPid.set(process.pid, process);
   for (const patch of changed) {
     const process = byPid.get(patch.pid);
-    if (!process || process.start_time !== patch.start_time) throw new Error('Unknown process');
+    if (!process) throw new Error('Unknown process');
     byPid.set(patch.pid, { ...process, ...patch });
   }
   const processes = Array.from(byPid.values(), elapsed);
