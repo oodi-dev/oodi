@@ -119,3 +119,16 @@ test('invalid UTF-8 closes a compressed JSON socket', async () => {
   await client.closed;
   expect(seen).toEqual([]);
 });
+
+test('an unknown pane tag rejects even valid deflate and stops queued output', async () => {
+  const seen: string[] = [];
+  const client = connection(true, seen);
+  const invalid = compressed('bad tag', true);
+  new Uint8Array(invalid)[0] = 2;
+  client.send(header);
+  client.send(compressed('first', true));
+  client.send(invalid);
+  client.send('end');
+  await Promise.race([client.done, client.closed]);
+  expect(seen).toEqual(['first']);
+});

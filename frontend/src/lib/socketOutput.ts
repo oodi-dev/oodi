@@ -46,9 +46,11 @@ export function receiveOutput(socket: WebSocket, { text, binary }: Handlers): ()
       else deliver(data);
       return;
     }
-    if (binary && (!tagged || new Uint8Array(data)[0] === 0)) {
-      deliver(new Uint8Array(data, tagged ? 1 : 0));
-      return;
+    if (binary) {
+      const bytes = new Uint8Array(data);
+      if (!tagged) return deliver(bytes);
+      if (bytes[0] === 0) return deliver(bytes.subarray(1));
+      if (bytes[0] !== 1) return Promise.reject(new Error('invalid pane compression tag'));
     }
     return inflate(data, binary ? 1 : 0).then((decoded) => {
       if (disposed) return;
