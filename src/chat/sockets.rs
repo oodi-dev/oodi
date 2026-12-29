@@ -590,48 +590,44 @@ pub async fn browser(
         })
 }
 
-/// The pane's chat, loaded from its file if need be, and what follows it.
+/// Send the pane's snapshot and return the stream following it.
 async fn follow(
     state: &AppState,
     pane_id: Uuid,
     since: Option<(Uuid, u64)>,
-) -> (
-    ChatServerMessage,
-    Option<broadcast::Receiver<std::sync::Arc<str>>>,
-) {
+    sink: &mut futures_util::stream::SplitSink<WebSocket, Message>,
+    encoding: Encoding,
+) -> Result<Option<broadcast::Receiver<std::sync::Arc<str>>>, ()> {
     let info = state
         .read()
         .await
         .find_pane(pane_id)
         .and_then(|pane| pane.chat.clone());
-    let Some(info) = info else {
-        return (ChatServerMessage::Snapshot { chat: None }, None);
-    };
-    load(state, pane_id, &info).await;
-    match state.read().await.chats.follow(pane_id, since) {
-        Some((snapshot, rx)) => (
-            ChatServerMessage::Snapshot {
-                chat: Some(Box::new(snapshot)),
-            },
-            Some(rx),
-        ),
-        None => (ChatServerMessage::Snapshot { chat: None }, None),
+    if let Some(info) = &info {
+        load(state, pane_id, info).await;
     }
+    // Copy up to 32 MiB off the runtime. Release the manager before serialization.
+    let mgr = state.clone().read_owned().await;
+    let (text, rx) = tokio::task::spawn_blocking(move || {
+        let snapshot = info.and_then(|_| mgr.chats.follow(pane_id, since));
+        drop(mgr);
+        let (chat, rx) = snapshot.unzip();
+        let message = ChatServerMessage::Snapshot {
+            chat: chat.map(Box::new),
+        };
+        (serde_json::to_string(&message), rx)
+    })
+    .await
+    .map_err(|_| ())?;
+    send_browser(sink, encoding, text.map_err(|_| ())?).await?;
+    Ok(rx)
 }
 
 async fn send_browser(
     sink: &mut futures_util::stream::SplitSink<WebSocket, Message>,
     encoding: Encoding,
-    message: ChatServerMessage,
+    text: String,
 ) -> Result<(), ()> {
-    let text = if matches!(message, ChatServerMessage::Snapshot { .. }) {
-        tokio::task::spawn_blocking(move || serde_json::to_string(&message))
-            .await
-            .map_err(|_| ())?
-    } else {
-        serde_json::to_string(&message)
-    }
-    .map_err(|_| ())?;
     let frame = encoding.json(text).await;
     tokio::time::timeout(Duration::from_secs(10), sink.send(frame))
         .await
@@ -647,10 +643,9 @@ async fn browser_socket(
     encoding: Encoding,
 ) {
     let (mut ws_tx, mut ws_rx) = socket.split();
-    let (snapshot, mut rx) = follow(&state, pane_id, since).await;
-    if send_browser(&mut ws_tx, encoding, snapshot).await.is_err() {
+    let Ok(mut rx) = follow(&state, pane_id, since, &mut ws_tx, encoding).await else {
         return;
-    }
+    };
     let keepalive = Keepalive::new();
     let mut ping = keepalive::ticker();
     let (replies_tx, mut replies) = mpsc::unbounded_channel::<ChatServerMessage>();
@@ -662,26 +657,22 @@ async fn browser_socket(
                     None => std::future::pending().await,
                 }
             } => {
-                let message = match frame {
-                    Ok(text) => encoding.json(text.to_string()).await,
+                let Ok(text) = frame else {
                     // Lagged, or the chat was replaced: start over.
-                    Err(_) => {
-                        let (snapshot, next) = follow(&state, pane_id, None).await;
-                        rx = next;
-                        if send_browser(&mut ws_tx, encoding, snapshot).await.is_err() {
-                            break;
-                        }
-                        continue;
-                    }
+                    let Ok(next) = follow(&state, pane_id, None, &mut ws_tx, encoding).await else {
+                        break;
+                    };
+                    rx = next;
+                    continue;
                 };
-                let sent = tokio::time::timeout(Duration::from_secs(10), ws_tx.send(message));
-                if !matches!(sent.await, Ok(Ok(()))) {
+                if send_browser(&mut ws_tx, encoding, text.to_string()).await.is_err() {
                     break;
                 }
             }
             reply = replies.recv() => {
                 let Some(reply) = reply else { break };
-                if send_browser(&mut ws_tx, encoding, reply).await.is_err() {
+                let Ok(text) = serde_json::to_string(&reply) else { break };
+                if send_browser(&mut ws_tx, encoding, text).await.is_err() {
                     break;
                 }
             }

@@ -140,7 +140,13 @@ fn chat() -> PaneChat {
 
 #[tokio::test]
 async fn chat_snapshot_live_and_resume() {
-    let (state, url, pane) = server(false).await;
+    for relay in [false, true] {
+        check_chat(relay).await;
+    }
+}
+
+async fn check_chat(relay: bool) {
+    let (state, url, pane) = server(relay).await;
     let info = chat();
     let id = info.id;
     let big = "reply ⚡".repeat(50_000);
@@ -155,10 +161,11 @@ async fn chat_snapshot_live_and_resume() {
         conn
     };
     for hint in ["relay", "remote"] {
+        let compressed = relay || hint == "remote";
         let (mut client, _) = connect_async(format!("{url}/chat/{pane}?deflate={hint}"))
             .await
             .unwrap();
-        let snapshot = decode(next(&mut client).await, hint == "remote");
+        let snapshot = decode(next(&mut client).await, compressed);
         assert_eq!(snapshot["chat"]["events"][0]["text"], big);
         let seq = snapshot["chat"]["last_seq"].as_u64().unwrap();
         for (i, text) in ["tiny", &big, "end"].into_iter().enumerate() {
@@ -169,7 +176,7 @@ async fn chat_snapshot_live_and_resume() {
             );
         }
         for text in ["tiny", &big, "end"] {
-            let event = decode(next(&mut client).await, hint == "remote" && text == big);
+            let event = decode(next(&mut client).await, compressed && text == big);
             assert_eq!(event["events"][0]["text"], text);
         }
         ping(&mut client).await;
@@ -179,9 +186,23 @@ async fn chat_snapshot_live_and_resume() {
         ))
         .await
         .unwrap();
-        let partial = decode(next(&mut resumed).await, hint == "remote");
+        let partial = decode(next(&mut resumed).await, compressed);
         assert_eq!(partial["chat"]["partial"], true);
         assert_eq!(partial["chat"]["events"].as_array().unwrap().len(), 3);
+
+        // Overrun the 256-entry channel without yielding to the writer.
+        {
+            let mgr = state.read().await;
+            for i in 4..=260 {
+                mgr.chats
+                    .host_events(pane, conn, vec![message(seq + i, i.to_string())]);
+            }
+        }
+        let recovery = decode(next(&mut resumed).await, compressed);
+        assert_eq!(recovery["chat"]["partial"], false);
+        assert_eq!(recovery["chat"]["last_seq"], seq + 260);
+        ping(&mut resumed).await;
+        assert_eq!(decode(next(&mut resumed).await, false)["type"], "pong");
     }
 }
 
