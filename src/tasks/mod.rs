@@ -652,8 +652,7 @@ pub struct Step {
     /// The time range for attributing requests in a reused pane.
     #[serde(default)]
     model_window: Option<ModelWindow>,
-    /// Requests per model since this server started, which order `models`;
-    /// not saved, so counting doesn't save and send every task.
+    /// Requests per model since startup. Only changes to `models` are published.
     #[serde(skip)]
     #[cfg_attr(test, ts(skip))]
     model_requests: HashMap<String, u32>,
@@ -5276,6 +5275,32 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn server_only_changes_do_not_resend_a_task() {
+        let mgr = manager();
+        let id = create(&mgr, spec()).unwrap();
+        let pane = Uuid::new_v4();
+        mgr.tasks.update(id, |task| {
+            task.steps.push(launched(
+                StepKind::Implement,
+                AgentCli::Claude,
+                pane,
+                10,
+                None,
+            ));
+        });
+        let request = [(15, "claude", "opus")];
+        mgr.tasks.record_models(pane, &request);
+        let (mut events, _) = mgr.tasks.subscribe();
+        mgr.tasks.record_models(pane, &request);
+        mgr.tasks.update(id, |task| task.merge_in_flight = true);
+        let other = create(&mgr, spec()).unwrap();
+        let update: serde_json::Value = serde_json::from_str(&events.try_recv().unwrap()).unwrap();
+        assert_eq!(update["tasks"].as_array().unwrap().len(), 1);
+        assert_eq!(update["tasks"][0]["id"], other);
+        assert!(events.is_empty());
+    }
+
+    #[test]
     fn task_updates_match_fresh_views() {
         use serde_json::{json, Value};
         let mgr = manager();
@@ -5294,22 +5319,25 @@ pub(crate) mod tests {
             let changed = update["tasks"].as_array().unwrap();
             let ids: Vec<_> = changed.iter().map(|v| v["id"].as_u64().unwrap()).collect();
             assert_eq!(ids, expected);
-            for view in changed {
-                if let Some(old) = list.iter_mut().find(|old| old["id"] == view["id"]) {
-                    *old = view.clone();
-                } else {
-                    list.push(view.clone());
-                }
-            }
-            if let Some(order) = update["order"].as_array() {
-                list = order
-                    .iter()
-                    .map(|id| list.iter().find(|v| v["id"] == *id).unwrap().clone())
-                    .collect();
-            }
+            // Like applyTasks, keep the previous membership when order is null.
+            let order = update["order"]
+                .as_array()
+                .cloned()
+                .unwrap_or_else(|| list.iter().map(|v| v["id"].clone()).collect());
+            list = order
+                .iter()
+                .map(|id| {
+                    changed
+                        .iter()
+                        .chain(&list)
+                        .find(|v| v["id"] == *id)
+                        .unwrap()
+                        .clone()
+                })
+                .collect();
             let (views, slots) = tasks.views();
             assert_eq!(json!(list), json!(views));
-            assert_eq!(update["slots"], json!(slots));
+            assert_eq!(update.get("slots"), Some(&json!(slots)));
         };
         let draft = submit(
             &mgr,
@@ -5334,6 +5362,11 @@ pub(crate) mod tests {
         tasks.set_max_active(2);
         apply(&[last]);
         tasks.set_max_active(0);
+        apply(&[]);
+        tasks.update_all(|tasks| {
+            tasks.reverse();
+            ((), true)
+        });
         apply(&[]);
         assert!(events.is_empty());
     }
