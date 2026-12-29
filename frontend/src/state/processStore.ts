@@ -24,6 +24,8 @@ interface ProcessStore {
   portSortMode: PortSortMode;
   portSortReversed: boolean;
   expandedPorts: Set<string>;
+  /** Last known owner start time for each port group. */
+  portStarts: Map<string, number>;
   togglePortExpanded: (key: string) => void;
   toggleViewMode: () => void;
   setFocusedPort: (key: string | null, pid: number | null) => void;
@@ -77,6 +79,7 @@ export const useProcessStore = create<ProcessStore>((set, get) => ({
   portSortMode: 'listeners',
   portSortReversed: false,
   expandedPorts: new Set(),
+  portStarts: new Map(),
   followFocus: false,
   collapsedPids: new Set(),
   sortMode: 'cpu',
@@ -88,27 +91,43 @@ export const useProcessStore = create<ProcessStore>((set, get) => ({
   setSnapshot: (snapshot) =>
     set((state) => {
       const starts = new Map(snapshot.processes.map((p) => [p.pid, p.start_time]));
-      const reused = new Set<number>();
       const collapsedPids = new Set<number>();
+      let { focusedPid, focusedPort, expandedPorts, portStarts } = state;
       for (const { pid, start_time } of state.processes) {
-        if (!starts.has(pid)) continue;
-        if (starts.get(pid) !== start_time) reused.add(pid);
-        else if (state.collapsedPids.has(pid)) collapsedPids.add(pid);
+        const start = starts.get(pid);
+        if (start === undefined) continue;
+        if (start === start_time) {
+          if (state.collapsedPids.has(pid)) collapsedPids.add(pid);
+        } else if (pid === focusedPid) {
+          focusedPid = null;
+          focusedPort = null;
+        }
       }
-      const expandedPorts = snapshot.ports
-        ? new Set(
-            snapshot.ports
-              .filter((port) => port.pid === null || !reused.has(port.pid))
-              .map(portKey)
-              .filter((key) => state.expandedPorts.has(key)),
-          )
-        : state.expandedPorts;
+      // Ports outlive individual process samples. Keep their owner through gaps.
+      if (snapshot.ports) {
+        expandedPorts = new Set();
+        portStarts = new Map();
+        for (const port of snapshot.ports) {
+          const key = portKey(port);
+          const previous = state.portStarts.get(key);
+          const start = port.pid === null ? undefined : (starts.get(port.pid) ?? previous);
+          if (start !== undefined) portStarts.set(key, start);
+          if (previous !== undefined && previous !== start) {
+            if (key === focusedPort) {
+              focusedPort = null;
+              if (state.viewMode === 'ports') focusedPid = null;
+            }
+          } else if (state.expandedPorts.has(key)) expandedPorts.add(key);
+        }
+      }
       return {
         snapshot,
         processes: snapshot.processes,
         collapsedPids,
         expandedPorts,
-        ...(state.focusedPid !== null && reused.has(state.focusedPid) ? { focusedPid: null, focusedPort: null } : {}),
+        portStarts,
+        focusedPid,
+        focusedPort,
       };
     }),
   setFocusedPid: (pid) => set({ focusedPid: pid }),
@@ -163,6 +182,7 @@ export const useProcessStore = create<ProcessStore>((set, get) => ({
       portSortMode: 'listeners',
       portSortReversed: false,
       expandedPorts: new Set(),
+      portStarts: new Map(),
       followFocus: false,
       collapsedPids: new Set(),
       sortMode: 'cpu',

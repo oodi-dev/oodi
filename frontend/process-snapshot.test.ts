@@ -104,6 +104,36 @@ test('PID reuse replaces the entire process and discards the old tree fold', () 
   }
 });
 
+for (const gap of ['missing process', 'port error']) {
+  test(`port selection and expansion survive a ${gap} only for the same owner`, () => {
+    const store = useProcessStore.getState();
+    const key = portKey(port);
+    const initial = applyProcessFrame(null, first);
+    for (const reused of [false, true]) {
+      try {
+        store.setSnapshot(initial);
+        store.toggleViewMode();
+        store.toggleFollowFocus();
+        store.setFocusedPort(key, row.pid);
+        store.togglePortExpanded(key);
+
+        const owner = { ...initial.processes[0], start_time: reused ? 101 : row.start_time };
+        const next = { ...initial, seq: 2, processes: [owner] };
+        store.setSnapshot(
+          gap === 'missing process' ? { ...next, processes: [] } : { ...next, ports: null, ports_error: 'unavailable' },
+        );
+        store.setSnapshot({ ...next, seq: 3 });
+        const state = useProcessStore.getState();
+        expect(state.expandedPorts.has(key)).toBe(!reused);
+        expect(state.focusedPort).toBe(reused ? null : key);
+        expect(state.focusedPid).toBe(reused ? null : row.pid);
+      } finally {
+        store.reset();
+      }
+    }
+  });
+}
+
 test('deltas preserve socket order across state changes, failures, and recovery', () => {
   const previous = applyProcessFrame(null, first);
   const changed = { ...port, state: 'CLOSED' };
