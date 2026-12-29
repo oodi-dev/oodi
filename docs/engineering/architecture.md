@@ -88,8 +88,13 @@ REST handlers and MCP tools share the same `SessionManager`; structural mutation
 Control commands may carry `request_id`; each gets a `command_result` with the
 same id and an optional error, sent only to its originating socket. State remains
 server-authoritative and shared, including active window/pane selection; session
-navigation in the URL is per browser. Lagging control sockets resnapshot config
-and state. Lagging PTY sockets disconnect and reconnect to a fresh replay.
+navigation in the URL is per browser. Lagging control sockets resnapshot config,
+state and the full [task list](tasks.md). Both on connect and after lag,
+`initial_messages` gets the event receiver and task list together from
+`Tasks::subscribe`. Under `sending`, it broadcasts any pending task changes
+to existing tabs, then subscribes at that exact snapshot. This keeps earlier
+updates out of the new receiver, including while serializing the full list.
+Lagging PTY sockets disconnect and reconnect to a fresh replay.
 Sockets can die without closing (a laptop that slept, a VPN route change):
 the server pings control, pane, and editor sockets (`ws/keepalive.rs`) and
 drops peers silent for 45 s; tabs (`lib/liveness.ts`) give up on connects not

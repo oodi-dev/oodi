@@ -652,8 +652,7 @@ pub struct Step {
     /// The time range for attributing requests in a reused pane.
     #[serde(default)]
     model_window: Option<ModelWindow>,
-    /// Requests per model since this server started, which order `models`;
-    /// not saved, so counting doesn't save and send every task.
+    /// Requests per model since startup. Only changes to `models` are published.
     #[serde(skip)]
     #[cfg_attr(test, ts(skip))]
     model_requests: HashMap<String, u32>,
@@ -1742,7 +1741,7 @@ impl Placed {
 }
 
 /// A task as control sockets get it.
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, PartialEq)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct TaskView {
     #[serde(flatten)]
@@ -2045,6 +2044,12 @@ impl Inner {
     }
 }
 
+#[derive(Default)]
+struct Published {
+    tasks: Vec<TaskView>,
+    slots: Option<queue::Slots>,
+}
+
 /// Every task, saved to `oodi.db` on each change
 /// and broadcast to control sockets.
 pub struct Tasks {
@@ -2055,7 +2060,7 @@ pub struct Tasks {
     events: broadcast::Sender<String>,
     /// Held from taking a snapshot until it's sent, so the newest is last.
     /// Locked before `inner`.
-    sending: Mutex<()>,
+    sending: Mutex<Published>,
     wake: Arc<Notify>,
     /// Sent on every change.
     changes: watch::Sender<()>,
@@ -2166,11 +2171,18 @@ impl Tasks {
         let inner = self.inner.lock().unwrap();
         let views = tasks
             .into_iter()
-            .map(|task| TaskView {
-                repo_name: inner.labels.get(&task.repo).cloned().flatten(),
-                readiness: task.readiness(),
-                queue_position: queue.position(task.id),
-                task,
+            .map(|mut task| {
+                // Ignore server-only changes when comparing views.
+                task.merge_in_flight = false;
+                for step in &mut task.steps {
+                    step.model_requests.clear();
+                }
+                TaskView {
+                    repo_name: inner.labels.get(&task.repo).cloned().flatten(),
+                    readiness: task.readiness(),
+                    queue_position: queue.position(task.id),
+                    task,
+                }
             })
             .collect();
         (views, queue.slots)
@@ -3041,10 +3053,20 @@ impl Tasks {
         self.wake.clone()
     }
 
-    /// `ServerMessage::Tasks` with every task.
-    pub fn message(&self) -> String {
-        let (tasks, slots) = self.views();
-        serde_json::to_string(&crate::ws::control::ServerMessage::Tasks { tasks, slots }).unwrap()
+    /// Start the control stream exactly after this full list. Publish any
+    /// pending changes first so every tab shares the same baseline.
+    pub fn subscribe(&self) -> (broadcast::Receiver<String>, String) {
+        let mut sent = self.sending.lock().unwrap();
+        self.send_changes(&mut sent);
+        let events = self.events.subscribe();
+        let message = crate::ws::control::ServerMessage::Tasks {
+            tasks: sent.tasks.clone(),
+            slots: sent.slots,
+            replace: true,
+            order: None,
+        };
+        drop(sent);
+        (events, serde_json::to_string(&message).unwrap())
     }
 
     pub fn changes(&self) -> watch::Receiver<()> {
@@ -3057,8 +3079,34 @@ impl Tasks {
     }
 
     fn send(&self) {
-        let _sending = self.sending.lock().unwrap();
-        let _ = self.events.send(self.message());
+        self.send_changes(&mut self.sending.lock().unwrap());
+    }
+
+    fn send_changes(&self, sent: &mut Published) {
+        let (tasks, slots) = self.views();
+        let id = |view: &TaskView| view.task.id;
+        let order = tasks
+            .iter()
+            .map(id)
+            .ne(sent.tasks.iter().map(id))
+            .then(|| tasks.iter().map(id).collect());
+        let before: HashMap<_, _> = sent.tasks.iter().map(|v| (id(v), v)).collect();
+        let changed: Vec<_> = tasks
+            .iter()
+            .filter(|view| before.get(&id(view)) != Some(view))
+            .cloned()
+            .collect();
+        if changed.is_empty() && order.is_none() && slots == sent.slots {
+            return;
+        }
+        let message = crate::ws::control::ServerMessage::Tasks {
+            tasks: changed,
+            slots,
+            replace: false,
+            order,
+        };
+        let _ = self.events.send(serde_json::to_string(&message).unwrap());
+        *sent = Published { tasks, slots };
     }
 
     /// Saves a change the caller then publishes and keeps either way.
@@ -5178,6 +5226,172 @@ pub(crate) mod tests {
 
     fn sample(agent: &'static str, at: u64, usage: AgentUsage) -> Accepted {
         Accepted { agent, at, usage }
+    }
+
+    #[test]
+    fn usage_sends_only_the_changed_task() {
+        let mgr = manager();
+        let tasks = &mgr.tasks;
+        let mut done = task(1, Phase::Done);
+        let mut step = done.first_step();
+        step.report = Some(Report {
+            kind: ReportKind::Done,
+            summary: "x".repeat(9_216),
+            findings: None,
+            by_user: false,
+        });
+        done.steps.push(step);
+        let pane = Uuid::new_v4();
+        let mut running = task(520, Phase::Running);
+        running.steps.push(launched(
+            StepKind::Implement,
+            AgentCli::Claude,
+            pane,
+            10,
+            None,
+        ));
+        tasks.inner.lock().unwrap().saved.tasks = (1..520)
+            .map(|id| Task { id, ..done.clone() })
+            .chain([running])
+            .collect();
+        let (mut events, _) = tasks.subscribe();
+        tasks.record_usage(pane, &[sample("claude", 15, tokens(100.0, 10.0))]);
+        tasks.flush();
+        let update = events.try_recv().unwrap();
+        let message: serde_json::Value = serde_json::from_str(&update).unwrap();
+        let (views, slots) = tasks.views();
+        assert_eq!(message["replace"], false);
+        assert!(message["order"].is_null());
+        assert_eq!(message["tasks"], serde_json::json!([views.last().unwrap()]));
+        assert_eq!(message["tasks"][0]["usage"]["input_tokens"], 100.0);
+        assert!(events.is_empty());
+        let old = serde_json::json!({"type": "tasks", "tasks": views, "slots": slots});
+        let bytes = serde_json::to_vec(&old).unwrap().len();
+        println!(
+            "Usage update with 519 finished tasks: {bytes} bytes before, {} after",
+            update.len()
+        );
+        assert!(update.len() < bytes / 100);
+    }
+
+    #[test]
+    fn server_only_changes_do_not_resend_a_task() {
+        let mgr = manager();
+        let id = create(&mgr, spec()).unwrap();
+        let pane = Uuid::new_v4();
+        mgr.tasks.update(id, |task| {
+            task.steps.push(launched(
+                StepKind::Implement,
+                AgentCli::Claude,
+                pane,
+                10,
+                None,
+            ));
+        });
+        let request = [(15, "claude", "opus")];
+        mgr.tasks.record_models(pane, &request);
+        let (mut events, _) = mgr.tasks.subscribe();
+        mgr.tasks.record_models(pane, &request);
+        mgr.tasks.update(id, |task| task.merge_in_flight = true);
+        let other = create(&mgr, spec()).unwrap();
+        let update: serde_json::Value = serde_json::from_str(&events.try_recv().unwrap()).unwrap();
+        assert_eq!(update["tasks"].as_array().unwrap().len(), 1);
+        assert_eq!(update["tasks"][0]["id"], other);
+        assert!(events.is_empty());
+    }
+
+    #[test]
+    fn task_updates_match_fresh_views() {
+        use serde_json::{json, Value};
+        let mgr = manager();
+        let tasks = &mgr.tasks;
+        tasks.set_max_active(1);
+        tasks.open_queue();
+        let [active, next, last] = [0; 3].map(|_| create(&mgr, spec()).unwrap());
+        let (mut events, full) = tasks.subscribe();
+        let full: Value = serde_json::from_str(&full).unwrap();
+        assert_eq!(full["replace"], true);
+        let mut list = full["tasks"].as_array().unwrap().clone();
+        let mut apply = |expected: &[TaskId]| {
+            let update: Value = serde_json::from_str(&events.try_recv().unwrap()).unwrap();
+            assert_eq!(update["type"], "tasks");
+            assert_eq!(update["replace"], false);
+            let changed = update["tasks"].as_array().unwrap();
+            let ids: Vec<_> = changed.iter().map(|v| v["id"].as_u64().unwrap()).collect();
+            assert_eq!(ids, expected);
+            // Like applyTasks, keep the previous membership when order is null.
+            let order = update["order"]
+                .as_array()
+                .cloned()
+                .unwrap_or_else(|| list.iter().map(|v| v["id"].clone()).collect());
+            list = order
+                .iter()
+                .map(|id| {
+                    changed
+                        .iter()
+                        .chain(&list)
+                        .find(|v| v["id"] == *id)
+                        .unwrap()
+                        .clone()
+                })
+                .collect();
+            let (views, slots) = tasks.views();
+            assert_eq!(json!(list), json!(views));
+            assert_eq!(update.get("slots"), Some(&json!(slots)));
+        };
+        let draft = submit(
+            &mgr,
+            TaskRequest::Explicit(spec()),
+            &[Dependency {
+                task: active,
+                on_cancel: OnCancel::Unblock,
+            }],
+            true,
+        )
+        .unwrap();
+        apply(&[draft]);
+        // Releasing a slot admits one task and moves another up in line.
+        tasks.update(active, |task| task.phase = Phase::Ready);
+        apply(&[active, next, last]);
+        tasks.update(active, |task| task.phase = Phase::Done);
+        apply(&[active]);
+        tasks.remove(active).unwrap();
+        apply(&[draft]);
+        tasks.remove(draft).unwrap();
+        apply(&[]);
+        tasks.set_max_active(2);
+        apply(&[last]);
+        tasks.set_max_active(0);
+        apply(&[]);
+        tasks.update_all(|tasks| {
+            tasks.reverse();
+            ((), true)
+        });
+        apply(&[]);
+        assert!(events.is_empty());
+    }
+
+    #[test]
+    fn subscribing_publishes_pending_changes_before_the_new_stream() {
+        let mgr = manager();
+        let tasks = &mgr.tasks;
+        let id = create(&mgr, spec()).unwrap();
+        let (mut existing, _) = tasks.subscribe();
+        // A writer dropped inner but hasn't reached publish yet.
+        tasks.inner.lock().unwrap().saved.tasks[0].title = "Pending".into();
+        let (new, full) = tasks.subscribe();
+        let title = |message: &str| {
+            serde_json::from_str::<serde_json::Value>(message).unwrap()["tasks"][0]["title"].clone()
+        };
+        assert_eq!(title(&full), "Pending");
+        assert_eq!(title(&existing.try_recv().unwrap()), "Pending");
+        assert!(new.is_empty());
+        tasks.update(id, |t| t.title = "Fix it".into());
+        tasks.publish();
+        for mut events in [existing, new] {
+            assert_eq!(title(&events.try_recv().unwrap()), "Fix it");
+            assert!(events.is_empty());
+        }
     }
 
     #[test]

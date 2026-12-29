@@ -659,7 +659,7 @@ mod tests {
             (summary.state, summary.queue_position),
             (TaskState::Running, None)
         );
-        let message: serde_json::Value = serde_json::from_str(&mgr.tasks.message()).unwrap();
+        let message: serde_json::Value = serde_json::from_str(&mgr.tasks.subscribe().1).unwrap();
         assert_eq!(message["slots"]["active"], 1);
         assert_eq!(message["tasks"][1]["queue_position"], 1);
     }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useStore } from '../state/store';
 import { followRenames, taskPath } from '../lib/views';
-import { taskGroup, waitsOnUser } from '../lib/tasks';
+import { applyTasks, taskGroup, waitsOnUser } from '../lib/tasks';
 import { ClientMessage, ControlRequest, NotificationLevel, ServerMessage } from '../protocol/messages';
 import type { PaneAlert, PaneSnapshot, SessionSnapshot, TaskView as Task } from '../generated/protocol';
 import { windowAttended } from '../lib/windowAttention';
@@ -414,8 +414,10 @@ export function useControlSocket() {
         } else if (msg.type === 'forge') {
           useStore.getState().setForges(msg.statuses);
         } else if (msg.type === 'tasks') {
-          useStore.getState().setTasks(msg.tasks, msg.slots);
-          clearTaskToasts(msg.tasks);
+          const store = useStore.getState();
+          const tasks = applyTasks(store.tasks, msg);
+          store.setTasks(tasks, msg.slots);
+          clearTaskToasts(tasks);
         } else if (msg.type === 'workspaces') {
           useStore.getState().setWorkspaces(msg.workspaces);
         } else if (msg.type === 'epics') {

@@ -80,7 +80,10 @@ pub(crate) fn broadcast_state(mgr: &crate::session::manager::SessionManager) {
     }
 }
 
-fn initial_messages(mgr: &crate::session::manager::SessionManager) -> Vec<String> {
+fn initial_messages(
+    mgr: &crate::session::manager::SessionManager,
+) -> (tokio::sync::broadcast::Receiver<String>, Vec<String>) {
+    let (events, tasks) = mgr.tasks.subscribe();
     let mut messages = vec![
         serde_json::to_string(&ServerMessage::Config {
             config: Box::new(mgr.config().clone()),
@@ -151,7 +154,7 @@ fn initial_messages(mgr: &crate::session::manager::SessionManager) -> Vec<String
         })
         .unwrap(),
     );
-    messages.push(mgr.tasks.message());
+    messages.push(tasks);
     messages.push(mgr.workspaces.message());
     messages.push(mgr.epics.message());
     messages.push(mgr.tasks.profiles.message());
@@ -164,7 +167,7 @@ fn initial_messages(mgr: &crate::session::manager::SessionManager) -> Vec<String
         })
         .unwrap(),
     });
-    messages
+    (events, messages)
 }
 
 async fn resynchronize(
@@ -172,8 +175,9 @@ async fn resynchronize(
     state: &AppState,
 ) -> Vec<String> {
     let mgr = state.read().await;
-    *events = mgr.events().subscribe();
-    initial_messages(&mgr)
+    let (next, messages) = initial_messages(&mgr);
+    *events = next;
+    messages
 }
 
 /// Moves events already broadcast into `pending`; false if the receiver lagged.
@@ -207,7 +211,8 @@ async fn handle_socket(
             set_system_color_mode(&mut mgr, mode);
         }
         let client = mgr.register_client();
-        (client, mgr.events().subscribe(), initial_messages(&mgr))
+        let (events, messages) = initial_messages(&mgr);
+        (client, events, messages)
     };
     let off = crate::surfaces::Off::client(relayed);
     let (reply_tx, mut replies) = tokio::sync::mpsc::channel::<String>(32);
@@ -1522,9 +1527,14 @@ pub enum ServerMessage {
     Forge {
         statuses: Vec<crate::forge::status::ForgeStatus>,
     },
-    /// Every task; sent on connect and on change.
+    /// All tasks on connect or resync, then only new or changed views.
     Tasks {
         tasks: Vec<crate::tasks::TaskView>,
+        /// Replace the entire list, even when empty.
+        replace: bool,
+        /// On membership or order changes, the remaining IDs in display order.
+        #[cfg_attr(test, ts(type = "number[] | null"))]
+        order: Option<Vec<crate::tasks::TaskId>>,
         /// How many hold a slot; `None` without `[tasks] max-active`.
         slots: Option<crate::tasks::queue::Slots>,
     },
@@ -1688,10 +1698,23 @@ mod tests {
             None,
         );
         let id = mgr.create_session(Some("before".into())).await;
-        let mut events = mgr.events().subscribe();
+        let add = || crate::tasks::create(&mgr, crate::tasks::tests::spec()).unwrap();
+        add();
+        add();
+        let (mut events, initial) = initial_messages(&mgr);
+        let full = |json: &str| -> serde_json::Value { serde_json::from_str(json).unwrap() };
+        let tasks = initial
+            .iter()
+            .map(|m| full(m))
+            .find(|v| v["type"] == "tasks")
+            .unwrap();
+        assert_eq!(tasks["replace"], true);
+        assert_eq!(tasks["tasks"].as_array().unwrap().len(), 2);
         for _ in 0..100 {
             broadcast_state(&mgr);
         }
+        add();
+        let (views, slots) = mgr.tasks.views();
         mgr.rename_session(id, "latest".into()).unwrap();
         broadcast_state(&mgr);
         assert!(matches!(
@@ -1715,7 +1738,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(tasks).unwrap(),
-            serde_json::json!({"type": "tasks", "tasks": [], "slots": null})
+            serde_json::json!({"type": "tasks", "tasks": views, "replace": true, "order": null, "slots": slots})
         );
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(workspaces).unwrap(),
