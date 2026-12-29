@@ -248,19 +248,22 @@ async function result<T>(file: string, timeout: number): Promise<T> {
 
 /** The neighbor's bytes as the page got them, with the time each chunk arrived. */
 async function checkLoad(page: Page, marker: string, expected: LoadResult) {
-  const chunks = await page.evaluate(() =>
-    Promise.all(
-      ((window as any).typingProbe as Probe).load.map(async ({ at, data }) => {
-        const decoded = await ((window as any).typingProbe as Probe).decode(data);
-        const url = await new Promise<string>((resolve) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result as string);
-          reader.readAsDataURL(decoded);
-        });
-        return { at, data: url.slice(url.indexOf(',') + 1) };
-      }),
-    ),
-  );
+  // Decode after sampling, without opening thousands of blob streams at once.
+  const chunks = await page.evaluate(async () => {
+    const { load, decode } = (window as any).typingProbe as Probe;
+    const chunks = [];
+    for (const { at, data } of load) {
+      const decoded = await decode(data);
+      const url = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(decoded);
+      });
+      chunks.push({ at, data: url.slice(url.indexOf(',') + 1) });
+    }
+    return chunks;
+  });
   const parts = chunks.map(({ at, data }) => ({ at, data: Buffer.from(data, 'base64') }));
   const all = Buffer.concat(parts.map(({ data }) => data));
   const begin = all.indexOf('<<BEGIN>>');
