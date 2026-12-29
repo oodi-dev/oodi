@@ -7,6 +7,7 @@ import {
   ATTENTION_LABELS,
   agentLabel,
   applyProfile,
+  applyTasks,
   cancelEffects,
   capFinished,
   canChangeStages,
@@ -116,6 +117,26 @@ function task(id: number, change: Partial<Task> = {}): Task {
     ...change,
   };
 }
+
+test('task updates preserve unchanged views and follow the server order through additions and deletions', () => {
+  const update = { type: 'tasks' as const, replace: false, order: null, slots: null, tasks: [] };
+  const first = task(3);
+  const second = task(1);
+  const added = task(4);
+  const changed = task(1, { title: 'Edited' });
+  const initial = applyTasks([task(8)], { ...update, replace: true, tasks: [first, second] });
+  expect(initial).toEqual([first, second]);
+  const edited = applyTasks(initial, { ...update, tasks: [changed] });
+  expect(edited).toEqual([first, changed]);
+  expect(edited[0]).toBe(first);
+  expect(initial[1]).toBe(second);
+  const next = applyTasks(edited, { ...update, tasks: [added], order: [4, 1] });
+  expect(next).toEqual([added, changed]);
+  expect(applyTasks(next, { ...update, slots: { active: 1, limit: 2 } })).toBe(next);
+  expect(applyTasks(next, { ...update, order: [1, 4] })).toEqual([changed, added]);
+  expect(applyTasks(next, { ...update, order: [] })).toEqual([]);
+  expect(applyTasks(next, { ...update, replace: true })).toEqual([]);
+});
 
 function workspace(change: Partial<Workspace> = {}): Workspace {
   return {

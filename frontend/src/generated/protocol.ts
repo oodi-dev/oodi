@@ -2988,6 +2988,14 @@ os_client: number | null,
  */
 task_id: number | null, } | { "type": "client", id: number, } | { "type": "open_file_browser", pane_id: string, path: string, mode: FileBrowserMode, focus_file: string | null, } | { "type": "focus_pane", pane_id: string, } | { "type": "editor_reveal", pane_id: string, path: string, line: number, } | { "type": "open_native_editor", pane_id: string, } | { "type": "open_nvim", pane_id: string, } | { "type": "open_vscode", pane_id: string, path: string | null, line: number | null, explicit: boolean, } | { "type": "editor_shut_down", editor: Editor, id: string | null, replay: boolean, } | { "type": "tailscale", status: TailscaleStatus, } | { "type": "update", status: UpdateStatus | null, } | { "type": "connect", status: ConnectStatus, } | { "type": "chat_contexts", contexts: Array<PaneContext>, replace: boolean, } | { "type": "widgets", widgets: Array<WidgetSummary>, } | { "type": "popups", popups: Array<PopupSummary>, } | { "type": "sandbox", health: SandboxHealth | null, } | { "type": "forge", statuses: Array<ForgeStatus>, } | { "type": "tasks", tasks: Array<TaskView>,
 /**
+ * Replace the entire list, even when empty.
+ */
+replace: boolean,
+/**
+ * On membership or order changes, the remaining IDs in display order.
+ */
+order: number[] | null,
+/**
  * How many hold a slot; `None` without `[tasks] max-active`.
  */
 slots: Slots | null, } | { "type": "workspaces", workspaces: Array<Workspace>, } | { "type": "epics", epics: Array<EpicView>, } | { "type": "task_profiles", profiles: Array<TaskProfile>, } | { "type": "members", members: Array<MemberName>, };

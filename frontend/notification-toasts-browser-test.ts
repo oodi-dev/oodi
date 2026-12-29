@@ -110,7 +110,7 @@ try {
         title: 'Claude is waiting on 1 shell',
         body: 'Which port?',
       });
-      receive({ type: 'tasks', tasks: [] });
+      receive({ type: 'tasks', tasks: [], replace: true, order: null, slots: null });
     }, paneId);
     await settled(idle);
     const waiting = idle.locator('[data-toast-id]', { hasText: 'Which port?' });
@@ -387,6 +387,9 @@ try {
         socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(message) }));
       receive({
         type: 'tasks',
+        replace: true,
+        order: null,
+        slots: null,
         tasks: [
           { id: 1, phase: 'ready', readiness: 'mergeable', steps: [] },
           { id: 2, phase: 'done', steps: [] },
@@ -394,6 +397,8 @@ try {
       });
       receive({ type: 'notification', level: 'info', task_id: 1, title: 'Task T1 ready' });
       receive({ type: 'notification', level: 'info', task_id: 2, title: 'Task T2 merged' });
+      // Updating the other task keeps T1's ready toast.
+      receive({ type: 'tasks', replace: false, order: null, slots: null, tasks: [{ id: 2, phase: 'done', steps: [], title: 'Done' }] });
     });
     await toasts(page).filter({ hasText: 'Task T1 ready' }).waitFor();
     await toasts(page).filter({ hasText: 'Task T2 merged' }).waitFor();

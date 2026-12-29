@@ -61,9 +61,20 @@ If the [final snapshot](sessions.md#shutdown) came first, leave setup for
 the next server. An active standalone workspace whose window was closed
 stays windowless until **Open**.
 
-`Tasks` (on `SessionManager`) keeps tasks and steps in separate tables
-and broadcasts `ServerMessage::Tasks` on every change; `create_task` and
-`task_action` are control commands. The WebSocket, REST (`tasks/api.rs`), and
+`Tasks` (on `SessionManager`) keeps tasks and steps in separate tables.
+`Tasks::subscribe` supplies a full `tasks` list with `replace: true` on connect
+and after lag. Both `publish` and the usage `flush` compare the current
+`TaskView`s by ID with the last broadcast. Compare the whole view so a
+change in readiness, repository label or queue position reaches tabs too.
+Ignore the two server-only fields `merge_in_flight` and `model_requests`.
+
+With `replace: false`, `tasks` holds only new and changed views. When IDs
+or their order change, `order` lists every current ID in server order.
+Drop missing IDs, even when the new order is empty. A null `order` keeps
+the previous order and membership. Every message replaces `slots`, even
+if only the limit changed or was lifted.
+
+`create_task` and `task_action` are control commands. The WebSocket, REST (`tasks/api.rs`), and
 MCP use `tasks/control.rs` to create tasks. Its `TaskState` sums a task up for
 waiting. Its `refuse_agents` keeps tasks' agents from creating tasks: it
 takes the caller's pane from the CLI's `X-Oodi-Pane` header, else from the

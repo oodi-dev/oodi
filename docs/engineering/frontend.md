@@ -603,6 +603,10 @@ the theme’s accent text and body colors for contrast in either scheme.
 
 ## Notification toasts
 
+`useControlSocket` applies [task updates](tasks.md) by ID with `applyTasks`.
+Pass the complete result to both `setTasks` and `clearTaskToasts` so a
+change to one task leaves another task's alerts in place.
+
 Use `levelShape` to choose the mark independently of priority. Neutral
 attention news keeps the info disc in a toast and the success mark when
 unread. A blocked agent takes precedence in the tab. The toast names the
