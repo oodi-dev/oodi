@@ -18,7 +18,7 @@ actions, saved state, and API types can change in any release.
 
 - Pane switches on slower connections no longer wait behind the entire task
   history on each task update
-  ([T544](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A544-task-deltas)).
+  ([#733](https://github.com/oodi-dev/oodi/pull/733)).
 - Highlighted counts in the sidebar and token estimates in the epic list line
   up with the plain ones around them
   ([T541](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A541-align-highlighted-counts)).
