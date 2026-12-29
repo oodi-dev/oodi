@@ -80,10 +80,30 @@ pub(crate) fn broadcast_state(mgr: &crate::session::manager::SessionManager) {
     }
 }
 
+/// Send the full ID order only when membership or order changes.
+pub(crate) fn list_changes<T: Clone + PartialEq>(
+    previous: &[T],
+    current: &[T],
+    id: impl Fn(&T) -> u64 + Copy,
+) -> (Vec<T>, Option<Vec<u64>>) {
+    let order = current
+        .iter()
+        .map(id)
+        .ne(previous.iter().map(id))
+        .then(|| current.iter().map(id).collect());
+    let before: std::collections::HashMap<_, _> = previous.iter().map(|v| (id(v), v)).collect();
+    let changed = current
+        .iter()
+        .filter(|view| before.get(&id(view)) != Some(view))
+        .cloned()
+        .collect();
+    (changed, order)
+}
+
 pub(super) fn initial_messages(
     mgr: &crate::session::manager::SessionManager,
 ) -> (tokio::sync::broadcast::Receiver<String>, Vec<String>) {
-    let (events, tasks) = mgr.tasks.subscribe();
+    let (events, tasks, workspaces) = mgr.tasks.subscribe();
     let mut messages = vec![
         serde_json::to_string(&ServerMessage::Config {
             config: Box::new(mgr.config().clone()),
@@ -155,7 +175,7 @@ pub(super) fn initial_messages(
         .unwrap(),
     );
     messages.push(tasks);
-    messages.push(mgr.workspaces.message());
+    messages.push(workspaces);
     messages.push(mgr.epics.message());
     messages.push(mgr.tasks.profiles.message());
     // Sent outside team mode too (empty), replacing names a tab kept from a
@@ -1542,9 +1562,14 @@ pub enum ServerMessage {
         /// How many hold a slot; `None` without `[tasks] max-active`.
         slots: Option<crate::tasks::queue::Slots>,
     },
-    /// Every workspace; sent on connect and on change.
+    /// All workspaces on connect or resync, then only new or changed ones.
     Workspaces {
         workspaces: Vec<crate::workspaces::Workspace>,
+        /// Replace the entire list, even when empty.
+        replace: bool,
+        /// On membership or order changes, the remaining IDs in display order.
+        #[cfg_attr(test, ts(type = "number[] | null"))]
+        order: Option<Vec<crate::workspaces::WorkspaceId>>,
     },
     /// Every epic, with its docs' token counts; sent on connect and on change.
     Epics {
@@ -1576,9 +1601,38 @@ pub enum FileBrowserMode {
 pub use crate::session::NotificationLevel;
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use portable_pty::PtySystem;
+    use serde_json::Value;
+
+    pub(crate) fn apply_update(
+        list: &mut Vec<Value>,
+        update: &Value,
+        kind: &str,
+        expected: &[u64],
+    ) {
+        assert_eq!(update["replace"], false);
+        let changed = update[kind].as_array().unwrap();
+        let ids: Vec<_> = changed.iter().map(|v| v["id"].as_u64().unwrap()).collect();
+        assert_eq!(ids, expected);
+        // Like applyList, keep the previous membership when order is null.
+        let order = update["order"]
+            .as_array()
+            .cloned()
+            .unwrap_or_else(|| list.iter().map(|v| v["id"].clone()).collect());
+        *list = order
+            .iter()
+            .map(|id| {
+                changed
+                    .iter()
+                    .chain(list.iter())
+                    .find(|v| v["id"] == *id)
+                    .unwrap()
+                    .clone()
+            })
+            .collect();
+    }
 
     #[tokio::test]
     async fn opens_file_in_neovim_tui_child() {
@@ -1703,8 +1757,10 @@ mod tests {
         );
         let id = mgr.create_session(Some("before".into())).await;
         let add = || crate::tasks::create(&mgr, crate::tasks::tests::spec()).unwrap();
-        add();
-        add();
+        let first = add();
+        let second = add();
+        let workspace = mgr.tasks.set_workspace(first, |_| {});
+        mgr.tasks.set_workspace(second, |_| {});
         let (mut events, initial) = initial_messages(&mgr);
         let full = |json: &str| -> serde_json::Value { serde_json::from_str(json).unwrap() };
         let tasks = initial
@@ -1714,10 +1770,21 @@ mod tests {
             .unwrap();
         assert_eq!(tasks["replace"], true);
         assert_eq!(tasks["tasks"].as_array().unwrap().len(), 2);
+        let places = initial
+            .iter()
+            .map(|m| full(m))
+            .find(|v| v["type"] == "workspaces")
+            .unwrap();
+        assert_eq!(places["replace"], true);
+        assert_eq!(
+            places["workspaces"],
+            serde_json::json!(mgr.workspaces.list())
+        );
         for _ in 0..100 {
             broadcast_state(&mgr);
         }
-        add();
+        mgr.tasks.set_workspace(add(), |_| {});
+        let current = mgr.workspaces.list();
         let (views, slots) = mgr.tasks.views();
         mgr.rename_session(id, "latest".into()).unwrap();
         broadcast_state(&mgr);
@@ -1746,7 +1813,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(workspaces).unwrap(),
-            serde_json::json!({"type": "workspaces", "workspaces": []})
+            serde_json::json!({"type": "workspaces", "workspaces": current, "replace": true, "order": null})
         );
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(epics).unwrap(),
@@ -1786,8 +1853,15 @@ mod tests {
             "latest"
         );
         let mgr = state.read().await;
-        mgr.events().send("next".into()).unwrap();
-        assert_eq!(events.recv().await.unwrap(), "next");
+        mgr.workspaces
+            .update(workspace, |w| w.title = "next".into());
+        let next = full(&events.try_recv().unwrap());
+        assert_eq!(next["replace"], false);
+        assert_eq!(
+            next["workspaces"],
+            serde_json::json!([mgr.workspaces.get(workspace).unwrap()])
+        );
+        assert!(events.is_empty());
         assert!(validate_command(
             &ClientMessage::KillPane {
                 session_id: id,

@@ -27,6 +27,7 @@ use uuid::Uuid;
 use crate::epics::EpicId;
 use crate::saved_state::{Saver, Saving, Staged, Store, Stored};
 use crate::tasks::TaskId;
+use crate::ws::control::ServerMessage;
 
 pub type WorkspaceId = u64;
 
@@ -353,7 +354,7 @@ pub struct Workspaces {
     inner: Mutex<Inner>,
     events: broadcast::Sender<String>,
     /// Held from taking a snapshot until it's sent, so the newest is last.
-    sending: Mutex<()>,
+    sending: Mutex<Vec<Workspace>>,
     /// Standalone workspaces being set up or cleaned up, so a second
     /// request waits its turn rather than racing it.
     busy: Mutex<std::collections::HashSet<WorkspaceId>>,
@@ -603,17 +604,36 @@ impl Workspaces {
         result
     }
 
-    /// `ServerMessage::Workspaces` with every workspace.
-    pub fn message(&self) -> String {
-        serde_json::to_string(&crate::ws::control::ServerMessage::Workspaces {
-            workspaces: self.list(),
-        })
-        .unwrap()
+    /// Called with the task sending lock held. Subscribe before releasing ours.
+    pub(crate) fn subscribe(&self) -> (broadcast::Receiver<String>, ServerMessage) {
+        let mut sent = self.sending.lock().unwrap();
+        self.send_changes(&mut sent);
+        let events = self.events.subscribe();
+        let message = ServerMessage::Workspaces {
+            workspaces: sent.clone(),
+            replace: true,
+            order: None,
+        };
+        (events, message)
     }
 
     fn publish(&self) {
-        let _sending = self.sending.lock().unwrap();
-        let _ = self.events.send(self.message());
+        self.send_changes(&mut self.sending.lock().unwrap());
+    }
+
+    fn send_changes(&self, sent: &mut Vec<Workspace>) {
+        let current = self.list();
+        let (changed, order) = crate::ws::control::list_changes(sent, &current, |w| w.id);
+        if changed.is_empty() && order.is_none() {
+            return;
+        }
+        let message = ServerMessage::Workspaces {
+            workspaces: changed,
+            replace: false,
+            order,
+        };
+        let _ = self.events.send(serde_json::to_string(&message).unwrap());
+        *sent = current;
     }
 
     fn save(inner: &mut Inner) -> Result<(), String> {
@@ -654,6 +674,124 @@ mod tests {
         // No change, no message.
         workspaces.update(id, |w| w.branch = Some("task-4".into()));
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn one_change_sends_only_its_workspace() {
+        let mgr = crate::tasks::tests::manager();
+        let places = &mgr.workspaces;
+        places.transact(|saved| {
+            for _ in 0..543 {
+                saved.insert(|id| Workspace {
+                    repo_root: Some("/src/project".into()),
+                    repo_name: Some("project".into()),
+                    base: Some("main".into()),
+                    base_commit: Some("a".repeat(40)),
+                    branch: Some(format!("task-{id}")),
+                    worktree: Some(format!("/src/project-task-{id}")),
+                    phase: WorkspacePhase::Active,
+                    session_id: Some(Uuid::new_v4()),
+                    window_id: Some(Uuid::new_v4()),
+                    shell_pane: Some(Uuid::new_v4()),
+                    ..Workspace::new(
+                        id,
+                        format!("Change {id}"),
+                        "/src/project".into(),
+                        Some(Owner::Task(id)),
+                    )
+                });
+            }
+        });
+        let (mut events, _, _) = mgr.tasks.subscribe();
+        places.update(123, |w| w.branch = Some("123-fix".into()));
+        let update = events.try_recv().unwrap();
+        let message: serde_json::Value = serde_json::from_str(&update).unwrap();
+        assert_eq!(
+            message,
+            serde_json::json!({
+                "type": "workspaces", "replace": false, "order": null,
+                "workspaces": [places.get(123).unwrap()]
+            })
+        );
+        assert!(events.is_empty());
+        let old = serde_json::json!({"type": "workspaces", "workspaces": places.list()});
+        let bytes = serde_json::to_vec(&old).unwrap().len();
+        println!(
+            "Branch change with 543 workspaces: {bytes} bytes before, {} after",
+            update.len()
+        );
+        assert!(update.len() < bytes / 100);
+    }
+
+    #[test]
+    fn workspace_updates_match_a_fresh_list() {
+        use serde_json::{json, Value};
+        let mgr = crate::tasks::tests::manager();
+        let places = &mgr.workspaces;
+        let add = || {
+            places.transact(|saved| {
+                saved.insert(|id| Workspace::new(id, "t".into(), "/r".into(), None))
+            })
+        };
+        let first = add();
+        let second = add();
+        let (mut events, _, full) = mgr.tasks.subscribe();
+        let full: Value = serde_json::from_str(&full).unwrap();
+        assert_eq!(full["replace"], true);
+        let mut list = full["workspaces"].as_array().unwrap().clone();
+        let mut apply = |expected: &[WorkspaceId]| {
+            let update: Value = serde_json::from_str(&events.try_recv().unwrap()).unwrap();
+            assert_eq!(update["type"], "workspaces");
+            crate::ws::control::tests::apply_update(&mut list, &update, "workspaces", expected);
+            assert_eq!(json!(list), json!(places.list()));
+        };
+        let third = add();
+        apply(&[third]);
+        places.transact(|saved| {
+            saved.get_mut(first).unwrap().owner = Some(Owner::Task(1));
+            saved.get_mut(third).unwrap().git = Some(WorkspaceGit::default());
+        });
+        apply(&[first, third]);
+        places.transact(|saved| saved.workspaces.reverse());
+        apply(&[]);
+        places.remove(second, |_| Ok(())).unwrap();
+        apply(&[]);
+        places.transact(|saved| saved.workspaces.clear());
+        apply(&[]);
+        assert!(events.is_empty());
+    }
+
+    #[test]
+    fn subscribing_flushes_pending_workspaces_only_to_existing_tabs() {
+        let mgr = crate::tasks::tests::manager();
+        let places = &mgr.workspaces;
+        let id = places.transact(|saved| {
+            saved.insert(|id| Workspace::new(id, "old".into(), "/r".into(), None))
+        });
+        let (mut existing, _, _) = mgr.tasks.subscribe();
+        // A writer released inner but hasn't called publish yet.
+        places
+            .inner
+            .lock()
+            .unwrap()
+            .saved
+            .get_mut(id)
+            .unwrap()
+            .title = "pending".into();
+        let (new, _, full) = mgr.tasks.subscribe();
+        let title = |message: &str| {
+            serde_json::from_str::<serde_json::Value>(message).unwrap()["workspaces"][0]["title"]
+                .clone()
+        };
+        assert_eq!(title(&full), "pending");
+        assert_eq!(title(&existing.try_recv().unwrap()), "pending");
+        assert!(new.is_empty());
+        places.update(id, |w| w.title = "old".into());
+        places.publish();
+        for mut events in [existing, new] {
+            assert_eq!(title(&events.try_recv().unwrap()), "old");
+            assert!(events.is_empty());
+        }
     }
 
     /// Tabs keep the last message they get.

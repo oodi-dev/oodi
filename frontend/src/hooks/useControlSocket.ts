@@ -1,6 +1,7 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useStore } from '../state/store';
 import { followRenames, taskPath } from '../lib/views';
+import { applyWorkspaces } from '../lib/workspaces';
 import { applyTasks, taskGroup, waitsOnUser } from '../lib/tasks';
 import { ClientMessage, ControlRequest, NotificationLevel, ServerMessage } from '../protocol/messages';
 import type { PaneAlert, PaneSnapshot, SessionSnapshot, TaskView as Task } from '../generated/protocol';
@@ -422,7 +423,8 @@ export function useControlSocket() {
           store.setTasks(tasks, msg.slots);
           clearTaskToasts(tasks);
         } else if (msg.type === 'workspaces') {
-          useStore.getState().setWorkspaces(msg.workspaces);
+          const store = useStore.getState();
+          store.setWorkspaces(applyWorkspaces(store.workspaces, msg));
         } else if (msg.type === 'epics') {
           useStore.getState().setEpics(msg.epics);
         } else if (msg.type === 'task_profiles') {
