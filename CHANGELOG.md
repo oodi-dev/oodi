@@ -14,6 +14,12 @@ actions, saved state, and API types can change in any release.
   Accepted reports start collapsed
   ([#732](https://github.com/oodi-dev/oodi/pull/732)).
 
+### Changed
+
+- The process viewer uses less bandwidth on remote connections by sending
+  only changes after the initial snapshot
+  ([T547](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A547-process-deltas)).
+
 ### Fixed
 
 - Pane switches on slower connections no longer wait behind the entire task

@@ -144,7 +144,7 @@ export function ProcessTree({
             const focused = selected && panelActive;
             return (
               <ViewerRow
-                key={process.pid}
+                key={`${process.pid}:${process.start_time}`}
                 data-process-pid={process.pid}
                 role={treeMode ? 'treeitem' : 'listitem'}
                 aria-level={treeMode ? depth + 1 : undefined}

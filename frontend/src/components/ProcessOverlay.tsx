@@ -63,7 +63,7 @@ function scrollPortList(root: HTMLElement | null, direction: 1 | -1): boolean {
 }
 
 export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOverlayProps) {
-  const { sendKill, state: connectionState } = useProcessSocket(true);
+  const { sendKill, state: connectionState } = useProcessSocket();
   const config = useStore((s) => s.config);
   const fontSize = getTerminalFontSize(config);
   const viewMode = useProcessStore((s) => s.viewMode);

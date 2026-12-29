@@ -1,73 +1,61 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ConnectionState } from '../lib/connectionState';
-import type { ProcessKillRequest, ProcessServerMessage, ProcessSignal } from '../protocol/process-messages';
+import type {
+  ProcessKillRequest,
+  ProcessServerMessage,
+  ProcessSignal,
+  ProcessSnapshot,
+} from '../protocol/process-messages';
+import { applyProcessFrame } from '../lib/processSnapshot';
 import { useStore } from '../state/store';
 import { useProcessStore } from '../state/processStore';
 
 const RECONNECT_MS = 2000;
 
-export function useProcessSocket(enabled: boolean) {
+export function useProcessSocket() {
   const socketRef = useRef<WebSocket | null>(null);
-  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const enabledRef = useRef(enabled);
-  const mountedRef = useRef(false);
   const [state, setState] = useState<ConnectionState>('connecting');
 
-  enabledRef.current = enabled;
+  useEffect(() => {
+    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+    function connect() {
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${protocol}//${window.location.host}/ws/processes`);
+      socketRef.current = ws;
+      let snapshot: ProcessSnapshot | null = null;
 
-  const connect = useCallback(() => {
-    if (!mountedRef.current || !enabledRef.current) return;
-    if (socketRef.current && socketRef.current.readyState <= WebSocket.OPEN) return;
-
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${protocol}//${window.location.host}/ws/processes`);
-    socketRef.current = ws;
-
-    ws.onopen = () => setState('connected');
-
-    ws.onmessage = (event) => {
-      try {
-        const message = JSON.parse(event.data) as ProcessServerMessage;
-        if (message.type === 'snapshot') {
-          useProcessStore.getState().setSnapshot(message);
-        } else if (message.type === 'kill_result') {
-          useStore.getState().showToast(message.message, message.success ? 'success' : 'error');
-        } else if (message.type === 'error') {
-          useStore.getState().showToast(message.message, 'error');
+      ws.onmessage = (event) => {
+        if (socketRef.current !== ws || ws.readyState !== WebSocket.OPEN) return;
+        try {
+          const message = JSON.parse(event.data) as ProcessServerMessage;
+          if (message.type === 'snapshot' || message.type === 'delta') {
+            snapshot = applyProcessFrame(snapshot, message);
+            useProcessStore.getState().setSnapshot(snapshot);
+            setState('connected');
+          } else if (message.type === 'kill_result') {
+            useStore.getState().showToast(message.message, message.success ? 'success' : 'error');
+          } else if (message.type === 'error') {
+            useStore.getState().showToast(message.message, 'error');
+          }
+        } catch {
+          // A gap or unreadable frame invalidates this connection's baseline.
+          ws.close();
         }
-      } catch {
-        useStore.getState().showToast('Invalid process viewer response', 'error');
-      }
-    };
-
-    ws.onclose = () => {
-      if (socketRef.current === ws) socketRef.current = null;
-      if (!mountedRef.current || !enabledRef.current) return;
-      setState('reconnecting');
-      reconnectTimerRef.current = setTimeout(connect, RECONNECT_MS);
+      };
+      ws.onclose = () => {
+        if (socketRef.current !== ws) return;
+        socketRef.current = null;
+        setState('reconnecting');
+        reconnectTimer = setTimeout(connect, RECONNECT_MS);
+      };
+    }
+    connect();
+    return () => {
+      clearTimeout(reconnectTimer);
+      socketRef.current?.close();
+      socketRef.current = null;
     };
   }, []);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    if (enabled) {
-      setState('connecting');
-      connect();
-    } else {
-      if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
-      reconnectTimerRef.current = null;
-      socketRef.current?.close();
-      socketRef.current = null;
-    }
-
-    return () => {
-      mountedRef.current = false;
-      if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
-      reconnectTimerRef.current = null;
-      socketRef.current?.close();
-      socketRef.current = null;
-    };
-  }, [connect, enabled]);
 
   const sendKill = useCallback((pid: number, startTime: number, signal: ProcessSignal) => {
     const ws = socketRef.current;

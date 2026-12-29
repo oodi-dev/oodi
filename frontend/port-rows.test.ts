@@ -163,6 +163,9 @@ test('expanded unknown endpoints survive state changes and disappear independent
     const second = { ...first, local_address: '::1' };
     const snapshot = {
       type: 'snapshot' as const,
+      seq: 1,
+      sampled_at: 2,
+      uncounted_panes: [],
       processes: [],
       ports: [first, second],
       ports_error: null,

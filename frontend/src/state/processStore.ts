@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { ProcessInfo, ProcessSnapshot, ProcessSnapshotMessage } from '../protocol/process-messages';
+import type { ProcessInfo, ProcessSnapshot } from '../protocol/process-messages';
 import { portKey, PORT_SORT_MODES, type PortSortMode } from '../lib/portRows';
 import { nextProcessSortMode, type ProcessSortMode } from '../lib/processTree';
 
@@ -38,7 +38,7 @@ interface ProcessStore {
   treeMode: boolean;
   filterQuery: string;
   filterActive: boolean;
-  setSnapshot: (message: ProcessSnapshotMessage) => void;
+  setSnapshot: (snapshot: ProcessSnapshot) => void;
   setFocusedPid: (pid: number | null) => void;
   toggleFollowFocus: () => void;
   toggleCollapsed: (pid: number) => void;
@@ -85,21 +85,31 @@ export const useProcessStore = create<ProcessStore>((set, get) => ({
   filterQuery: '',
   filterActive: false,
   // Tables repair focus in displayed row order.
-  setSnapshot: (message) =>
+  setSnapshot: (snapshot) =>
     set((state) => {
-      const sampled = message.ports !== undefined || message.ports_error !== undefined;
-      const snapshot: ProcessSnapshot = {
-        ...message,
-        ports: (sampled ? message.ports : state.snapshot?.ports) ?? null,
-        ports_error: (sampled ? message.ports_error : state.snapshot?.ports_error) ?? null,
-      };
-      const pids = new Set(snapshot.processes.map((process) => process.pid));
-      const collapsedPids = new Set([...state.collapsedPids].filter((pid) => pids.has(pid)));
-      const portKeys = snapshot.ports ? new Set(snapshot.ports.map(portKey)) : null;
-      const expandedPorts = portKeys
-        ? new Set([...state.expandedPorts].filter((key) => portKeys.has(key)))
+      const starts = new Map(snapshot.processes.map((p) => [p.pid, p.start_time]));
+      const reused = new Set<number>();
+      const collapsedPids = new Set<number>();
+      for (const { pid, start_time } of state.processes) {
+        if (!starts.has(pid)) continue;
+        if (starts.get(pid) !== start_time) reused.add(pid);
+        else if (state.collapsedPids.has(pid)) collapsedPids.add(pid);
+      }
+      const expandedPorts = snapshot.ports
+        ? new Set(
+            snapshot.ports
+              .filter((port) => port.pid === null || !reused.has(port.pid))
+              .map(portKey)
+              .filter((key) => state.expandedPorts.has(key)),
+          )
         : state.expandedPorts;
-      return { snapshot, processes: snapshot.processes, collapsedPids, expandedPorts };
+      return {
+        snapshot,
+        processes: snapshot.processes,
+        collapsedPids,
+        expandedPorts,
+        ...(state.focusedPid !== null && reused.has(state.focusedPid) ? { focusedPid: null, focusedPort: null } : {}),
+      };
     }),
   setFocusedPid: (pid) => set({ focusedPid: pid }),
   toggleViewMode: () => set((state) => ({ viewMode: state.viewMode === 'processes' ? 'ports' : 'processes' })),

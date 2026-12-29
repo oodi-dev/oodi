@@ -288,6 +288,7 @@ try {
         portClients.push(createConnection({ port: tcpPort, host: '127.0.0.1' }, resolve));
       });
     }
+    assert.equal(await page.evaluate(() => (window as any).processTestSockets.length), 0);
     await page.evaluate(async (pane) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       useStore.getState().setFileBrowserOpen(true, null, pane, 'process');
@@ -461,38 +462,40 @@ try {
       }, pane);
       const otherViewer = otherPage.getByRole('dialog', { name: 'Processes', exact: true });
       await otherViewer.getByRole('list', { name: 'Processes', exact: true }).waitFor();
-      await page.evaluate(() => {
-        const sockets = (window as any).processTestSockets;
-        sockets.at(-1).close();
+      // Skipping a frame invalidates the baseline and forces a new snapshot.
+      await page.evaluate(async () => {
+        const { useProcessStore } = await import('/src/state/processStore.ts' as string);
+        const ws = (window as any).processTestSockets.at(-1);
+        const seq = useProcessStore.getState().snapshot.seq + 2;
+        ws.dispatchEvent(
+          new MessageEvent('message', {
+            data: JSON.stringify({ type: 'delta', seq, removed: [], added: [], changed: [] }),
+          }),
+        );
       });
       await waitForAsync(page, async () => {
         const { useProcessStore } = await import('/src/state/processStore.ts' as string);
         const sockets = (window as any).processTestSockets;
-        return sockets.length >= 2 && sockets.at(-1).readyState === 1 && useProcessStore.getState().snapshot?.ports;
+        return sockets.length >= 2 && sockets.at(-1).readyState === 1 && useProcessStore.getState().snapshot?.seq === 1;
       });
       await otherPage.keyboard.press('p');
       await otherViewer.locator('tr[data-port-focused]').first().waitFor();
       await otherPage.keyboard.press('p');
       await otherViewer.getByRole('list', { name: 'Processes', exact: true }).waitFor();
-      const sample = await page.evaluate(async () => {
+      await waitForAsync(page, async () => {
         const { useProcessStore } = await import('/src/state/processStore.ts' as string);
-        return useProcessStore.getState().snapshot;
+        const current = useProcessStore.getState().snapshot;
+        return current?.ports && current.seq > 1;
       });
-      await waitForAsync(
-        page,
-        async (previous) => {
-          const { useProcessStore } = await import('/src/state/processStore.ts' as string);
-          const current = useProcessStore.getState().snapshot;
-          return current?.ports && JSON.stringify(current) !== JSON.stringify(previous);
-        },
-        sample,
-      );
       console.log('PASS process socket reconnect resumes ports and viewers toggle independently');
     } finally {
       await otherPage.close();
     }
     await page.keyboard.press('q');
     await viewer.waitFor({ state: 'detached' });
+    await page.waitForFunction(() =>
+      (window as any).processTestSockets.every((ws: WebSocket) => ws.readyState === WebSocket.CLOSED),
+    );
     console.log('PASS grouped ports, connection expansion, process/port toggle, filtering, navigation and sorting');
   } finally {
     for (const client of portClients) client.destroy();
@@ -705,6 +708,9 @@ try {
     };
     const snapshot = {
       type: 'snapshot',
+      seq: 1,
+      sampled_at: 1,
+      uncounted_panes: [],
       processes: [],
       ports: [
         port,
@@ -737,15 +743,12 @@ try {
     }, pane);
     const viewer = unavailablePage.getByRole('dialog', { name: 'Processes', exact: true });
     await viewer.getByText('No processes', { exact: true }).waitFor();
-    // A failed sample is reported, rather than reading as no ports; the next
-    // snapshot, which omits ports, keeps both.
+    // A failed sample is reported instead of reading as no ports.
     await unavailablePage.evaluate(async () => {
       const { useProcessStore } = await import('/src/state/processStore.ts' as string);
       const { setSnapshot, snapshot } = useProcessStore.getState();
       (window as unknown as { goodSnapshot: unknown }).goodSnapshot = snapshot;
       setSnapshot({ ...snapshot!, ports: null, ports_error: 'Could not read network ports: test' });
-      const { ports: _ports, ports_error: _error, ...withoutPorts } = useProcessStore.getState().snapshot!;
-      setSnapshot(withoutPorts);
     });
     const portsError = viewer.getByRole('alert').filter({ hasText: 'Could not read network ports: test' });
     await portsError.waitFor();
@@ -806,7 +809,6 @@ try {
         status: 'Run',
         user: 'test',
         start_time: 1,
-        run_time: 1,
         disk_read: 0,
         disk_write: 0,
         pane_id: null,
@@ -822,6 +824,8 @@ try {
     }));
     const snapshot = {
       type: 'snapshot',
+      seq: 1,
+      sampled_at: 2,
       processes,
       ports,
       ports_error: null,
