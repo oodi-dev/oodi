@@ -88,6 +88,11 @@ test('groups listener addresses and connections into one row per port and PID', 
   expect(buildPortRows([...sockets].reverse(), [owner], 'port')).toEqual(rows);
 });
 
+test('clearing a reused PID falls back to the cursor position even with ownerless ports', () => {
+  const rows = buildPortRows([port(80, null), port(443), port(8004)], [owner], 'port');
+  expect(resolveFocusedPort(rows, null, null, 1, false)?.key).toBe(rows[1].key);
+});
+
 test('remote filtering keeps the owning group and all its connection details', () => {
   const sockets = [
     port(8004),

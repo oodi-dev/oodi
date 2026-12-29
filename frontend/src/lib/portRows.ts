@@ -145,7 +145,7 @@ export function resolveFocusedPort(
   if (!keepRow) {
     const existing = rows.find((row) => row.key === key);
     if (existing) return existing;
-    if (key === null) {
+    if (key === null && pid !== null) {
       const owner = rows.find((row) => row.port.pid === pid);
       if (owner) return owner;
     }
