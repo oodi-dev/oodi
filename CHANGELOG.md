@@ -14,6 +14,12 @@ actions, saved state, and API types can change in any release.
   Accepted reports start collapsed
   ([#732](https://github.com/oodi-dev/oodi/pull/732)).
 
+### Changed
+
+- Running segments in task and epic progress show moving chevrons, unless
+  animations are off. All segments now fill three rows of dots
+  ([T549](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A549-classic-running-chevrons)).
+
 ### Fixed
 
 - Workspace changes use less bandwidth on servers with many workspaces

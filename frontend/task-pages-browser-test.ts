@@ -210,7 +210,21 @@ try {
       const detail = page.locator('[data-task-detail="2"]');
       const progress = detail.getByRole('img', { name: /Task progress .*Research running.*Review 8 remaining/ });
       await checkHeader(detail.getByText(/0 of 10 steps done/), progress, detail.locator('[data-page-action="task-cancel"]'));
-      assert.equal(await progress.locator('path').count(), 10);
+      assert.equal(await progress.locator('[data-group]').count(), 10);
+      const running = progress.locator('[data-group="running"]');
+      const moving = () => running.locator('path').evaluateAll((paths) =>
+        paths.some((path) => Number(path.getAttribute('stroke-opacity') ?? 1) < 1));
+      const animate = (animations: boolean) => page.evaluate(async (animations) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.setState({ config: { ...useStore.getState().config, animations } });
+      }, animations);
+      await animate(true);
+      await poll(moving, { message: 'the running step moves' });
+      await animate(false);
+      await page.locator(':root[data-no-animations]').waitFor();
+      assert(!(await moving()), 'animations = false shows solid dots');
+      await animate(true);
+      await poll(moving, { message: 'the running step moves again' });
       assert.equal(await progress.getByText('Research').isVisible(), false);
       await capture('progress');
       await page.setViewportSize({ width, height });

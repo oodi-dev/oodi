@@ -2,8 +2,10 @@ import { expect, test } from 'bun:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { progressDots } from './src/ui/dots';
-import { epicDots } from './src/ui/EpicProgress';
+import { chevronOpacity } from './src/ui/chevrons';
+import { epicSegments } from './src/ui/EpicProgress';
 import { ProgressBar } from './src/ui/ProgressBar';
+import { chevronDots } from './src/ui/progressPatterns';
 
 test('each row keeps empty, in progress and complete distinct', () => {
   for (const cols of [7, 53, 512]) {
@@ -57,17 +59,23 @@ test('clamp before formatting and keep the exact numeric value through rounding'
 
 test('epic marks use one share per task and leave an empty epic blank', () => {
   const empty = { total: 0, finished: 0, running: 0, needs: 0 };
-  expect(epicDots(empty, 17)).toEqual([]);
-  expect(epicDots({ ...empty, total: 2 }, 17).map((g) => g.kind)).toEqual(['remaining']);
-  const [done] = epicDots({ ...empty, total: 2, finished: 2 }, 17);
+  expect(epicSegments(empty, 17)).toEqual([]);
+  expect(epicSegments({ ...empty, total: 2 }, 17).map((g) => g.kind)).toEqual(['remaining']);
+  const [done] = epicSegments({ ...empty, total: 2, finished: 2 }, 17);
   expect(done.kind).toBe('finished');
-  expect([...new Set(done.dots.map(([x]) => x))]).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16]);
-  const mixed = epicDots({ total: 5, finished: 2, running: 1, needs: 1 }, 14);
-  expect(mixed.map(({ dots }) => [...new Set(dots.map(([x]) => x))])).toEqual([
-    [0, 1, 3, 4],
-    [6, 7],
-    [9, 10],
-    [12, 13],
+  expect(done.segments).toEqual([
+    [0, 8],
+    [9, 17],
+  ]);
+  const mixed = epicSegments({ total: 5, finished: 2, running: 1, needs: 1 }, 14);
+  expect(mixed.map(({ segments }) => segments)).toEqual([
+    [
+      [0, 2],
+      [3, 5],
+    ],
+    [[6, 8]],
+    [[9, 11]],
+    [[12, 14]],
   ]);
 });
 
@@ -75,16 +83,32 @@ test('large totals keep small groups distinct with work bounded by the available
   const total = 1_000_000_000;
   for (const cols of [7, 8, 33, 512]) {
     for (const largest of ['finished', 'running', 'needs', 'remaining']) {
-      const groups = epicDots({ total, finished: 1, running: 1, needs: 1, [largest]: total - 3 }, cols);
+      const groups = epicSegments({ total, finished: 1, running: 1, needs: 1, [largest]: total - 3 }, cols);
       expect(groups.map((g) => g.kind)).toEqual(['finished', 'running', 'needs', 'remaining']);
       let start = 0;
-      for (const { dots, kind } of groups) {
+      for (const { segments, kind } of groups) {
         const width = kind === largest ? cols - 6 : 1;
-        expect(dots[0][0]).toBe(start);
-        expect(dots.at(-1)![0]).toBe(start + width - 1);
-        expect(dots.length).toBeLessThanOrEqual(3 * width);
+        expect(segments).toEqual([[start, start + width]]);
         start += width + 1;
       }
     }
+  }
+});
+
+test('two chevrons cross each segment on fixed dots, then rest', () => {
+  for (const width of [1, 2, 7, 53]) {
+    const chevrons = chevronDots([10, 10 + width]);
+    expect(new Set(chevrons.flat().map(String)).size).toBe(3 * width);
+    expect(chevrons.flat()).toHaveLength(3 * width);
+    for (let step = 0; step < 2 * (width + 9); step++) {
+      chevrons.forEach((dots, i) => {
+        for (const [x, y] of dots) {
+          expect(x >= 10 && x < 10 + width).toBe(true);
+          const d = (step % (width + 9)) - (x - 10) - Math.abs(y - 1);
+          expect(chevronOpacity(step, i, width)).toBe(d === 0 || d === 4 ? 0.3 : d === 1 || d === 5 ? 0.62 : 1);
+        }
+      });
+    }
+    expect(chevrons.every((_, i) => chevronOpacity(width + 8, i, width) === 1)).toBe(true);
   }
 });

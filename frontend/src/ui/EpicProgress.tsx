@@ -1,7 +1,7 @@
 import { memo } from 'react';
-import { dotStroke, PITCH, type Dot } from './dots';
+import { dotStroke, PITCH } from './dots';
 import { ProgressPlot } from './dotPaths';
-import { progressKinds, ProgressPath, segmentDots } from './progressPatterns';
+import { PROGRESS_ROWS, progressKinds, ProgressSegments, type Segment } from './progressPatterns';
 
 export interface EpicProgressProps {
   total: number;
@@ -15,7 +15,7 @@ function groupCounts({ total, finished, running, needs }: EpicProgressProps) {
 }
 
 /** Separate individual tasks while each can have two columns. Otherwise separate only the groups. */
-export function epicDots(progress: EpicProgressProps, cols: number) {
+export function epicSegments(progress: EpicProgressProps, cols: number) {
   const { total } = progress;
   const counts = groupCounts(progress);
   const active = progressKinds.filter((kind) => counts[kind] > 0);
@@ -26,17 +26,17 @@ export function epicDots(progress: EpicProgressProps, cols: number) {
   let x = 0;
   let unit = 0;
   return active.map((kind) => {
-    const dots: Dot[] = [];
+    const segments: Segment[] = [];
     for (let i = 0; i < (separate ? counts[kind] : 1); i++) {
       through += separate ? 1 : counts[kind];
       // Reserve a column and a gap for each later unit, even a single decision among thousands.
       const limit = cols - 2 * (units - unit - 1);
       const end = Math.min(limit, Math.max(x + 1, Math.round((through / total) * available) + unit));
-      dots.push(...segmentDots(kind, x, end));
+      segments.push([x, end]);
       x = end + 1;
       unit++;
     }
-    return { kind, dots };
+    return { kind, segments };
   });
 }
 
@@ -46,8 +46,8 @@ export const EpicProgress = memo(function EpicProgress({
 }: EpicProgressProps & { legend?: boolean }) {
   if (!counts.total) return null;
   const plot = (
-    <ProgressPlot rows={3}>
-      {(cols) => epicDots(counts, cols).map((group) => <ProgressPath key={group.kind} {...group} />)}
+    <ProgressPlot rows={PROGRESS_ROWS}>
+      {(cols) => epicSegments(counts, cols).map((group) => <ProgressSegments key={group.kind} live {...group} />)}
     </ProgressPlot>
   );
   if (!legend) return plot;
@@ -59,8 +59,8 @@ export const EpicProgress = memo(function EpicProgress({
       <div className="flex flex-wrap gap-x-4 gap-y-1">
         {progressKinds.map((kind) => (
           <span key={kind} className="flex items-center gap-1.5">
-            <svg aria-hidden width={8 * PITCH} height={3 * PITCH} {...dotStroke}>
-              <ProgressPath kind={kind} dots={segmentDots(kind, 0, 8)} />
+            <svg aria-hidden width={8 * PITCH} height={PROGRESS_ROWS * PITCH} {...dotStroke}>
+              <ProgressSegments kind={kind} segments={[[0, 8]]} />
             </svg>
             <span className="type-supporting text-secondary">
               {totals[kind]} {kind === 'needs' ? (counts.needs === 1 ? 'needs you' : 'need you') : kind}

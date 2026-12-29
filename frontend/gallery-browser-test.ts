@@ -316,6 +316,86 @@ async function checkOrbit(browser: Browser) {
   await page.close();
 }
 
+/** Read every dot of the running segments. The clock is paused, so the step is exact. */
+function readChevrons(root: Locator) {
+  return root.evaluate((el) => ({
+    step: Math.floor(performance.now() / 92),
+    segments: [...el.querySelectorAll('[data-group="running"] > g')].map((segment) => {
+      const dots = [...segment.children].flatMap((path) =>
+        [...path.getAttribute('d')!.matchAll(/M([\d.]+) ([\d.]+)/g)].map(([, x, y]) => ({
+          x: Math.floor(Number(x) / 3),
+          y: Math.floor(Number(y) / 3),
+          opacity: Number(getComputedStyle(path).strokeOpacity),
+        })),
+      );
+      const start = Math.min(...dots.map(({ x }) => x));
+      return { width: segment.children.length - 1, dots: dots.map((dot) => ({ ...dot, x: dot.x - start })) };
+    }),
+  }));
+}
+
+async function checkChevrons(browser: Browser, scheme: 'dark' | 'light', phone: boolean) {
+  const page = await browser.newPage({ viewport: { width: phone ? 390 : 1200, height: 900 }, hasTouch: phone });
+  await page.clock.install({ time: 0 });
+  await page.goto(`${url}/gallery.html?entry=EpicProgress&scheme=oodi-default-${scheme}${phone ? '&phone=1' : ''}`);
+  const preview = page.getByTitle('Preview').contentFrame();
+  const root = preview.locator('html');
+  await preview.locator(`html[data-theme="${scheme}"]`).waitFor();
+  const moves = async (main: Locator) =>
+    (await readChevrons(main)).segments.some(({ dots }) => dots.some(({ opacity }) => opacity < 1));
+  for (const [i, name] of ['EpicProgress', 'TaskProgress'].entries()) {
+    const main = preview.locator(`[data-entry="${name}"]`);
+    await main.evaluate((el) => el.scrollIntoView());
+    await poll(() => moves(main), { message: `${name} moves` });
+    await page.clock.pauseAt(60_000 * (i + 1));
+    // Sizes only: the gallery can still be settling its scroll position.
+    const sizes = () => main.locator('svg, [role="img"], [role="group"]').evaluateAll((all) =>
+      all.map((el) => [el.clientWidth, el.clientHeight]));
+    const layout = await sizes();
+    const first = await readChevrons(main);
+    assert(first.segments.length > 2);
+    if (name === 'EpicProgress') assert(first.segments.some(({ width }) => width === 1), 'a single column');
+    const still = main.locator('path:not([data-group="running"] path)');
+    const others = () => still.evaluateAll((paths) => paths.map((path) => path.outerHTML));
+    const before = await others();
+    for (let n = 0; n < 24; n++) {
+      const { step, segments } = await readChevrons(main);
+      assert.equal(step, first.step + n);
+      segments.forEach(({ width, dots }, j) => {
+        assert.equal(dots.length, 3 * width);
+        for (const { x, y, opacity } of dots) {
+          const d = (step % (width + 9)) - x - Math.abs(y - 1);
+          const expected = d === 0 || d === 4 ? 0.3 : d === 1 || d === 5 ? 0.62 : 1;
+          assert.equal(opacity, expected, `${name} segment ${j} dot ${x},${y} at step ${step}`);
+        }
+      });
+      if (n === 5 && process.env.OODI_TEST_SHOTS) {
+        const file = `${name}-${browser.browserType().name()}-${scheme}-${phone ? 'phone' : 'desktop'}.png`;
+        await main.screenshot({ path: `${process.env.OODI_TEST_SHOTS}/${file}` });
+      }
+      await page.clock.runFor(92);
+    }
+    assert.deepEqual(await others(), before, 'other segments and legends stay still');
+    assert.deepEqual(await sizes(), layout, 'motion leaves the layout alone');
+
+    // Both opt-outs show solid dots until motion returns.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await poll(async () => !(await moves(main)), { message: 'reduced motion shows solid dots' });
+    await page.clock.runFor(920);
+    assert(!(await moves(main)));
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await poll(() => moves(main));
+    await root.evaluate((el) => el.setAttribute('data-no-animations', ''));
+    await poll(async () => !(await moves(main)), { message: 'animations = false shows solid dots' });
+    await page.clock.runFor(920);
+    assert(!(await moves(main)));
+    await root.evaluate((el) => el.removeAttribute('data-no-animations'));
+    await poll(() => moves(main));
+    await page.clock.resume();
+  }
+  await page.close();
+}
+
 const browser = await launchBrowser();
 try {
   const other = await launchBrowser(webkit);
@@ -324,6 +404,8 @@ try {
       const name = engine.browserType().name();
       await step(`gallery links and touch resizing in ${name}`, () => galleryPosition(engine));
       await step(`Orbit motion and visibility in ${name}`, () => checkOrbit(engine));
+      await step(`progress chevrons in dark on desktop in ${name}`, () => checkChevrons(engine, 'dark', false));
+      await step(`progress chevrons in light on a phone in ${name}`, () => checkChevrons(engine, 'light', true));
       await step(`pressing a tooltip takes precedence over hover in ${name}`, () => tooltipPresses(engine));
     }
   } finally {
@@ -1193,20 +1275,24 @@ try {
     assert(!filled.equals(await plot.screenshot()), 'forced colors show progress');
     await show('EpicProgress');
     const large = main.getByText(/999,997 of 1,000,000 finished/).locator('..');
-    const groups = large.locator('svg[aria-hidden="true"] path');
+    const groups = large.locator('svg[aria-hidden="true"] [data-group]');
     assert.deepEqual(await groups.evaluateAll((paths) => paths.map((p) => p.dataset.group)), ['finished', 'running', 'needs', 'remaining']);
+    // Hold the running dots still between the screenshots.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await poll(() => groups.nth(1).locator('path').evaluateAll((paths) =>
+      paths.every((path) => getComputedStyle(path).strokeOpacity === '1')));
     const before = await large.screenshot();
     await groups.nth(2).evaluate((el) => { el.style.visibility = 'hidden'; });
     assert(!before.equals(await large.screenshot()), 'one decision is visible even in forced colors');
-    await page.emulateMedia({ forcedColors: 'none' });
+    await page.emulateMedia({ forcedColors: 'none', reducedMotion: null });
     const legend = main.getByRole('group', { name: 'Epic progress' }).first();
     assert.deepEqual(await legend.getByText(/^\d+ /).allTextContents(), ['4 finished', '3 running', '1 needs you', '2 remaining']);
     await phone.click();
     await poll(() => main.evaluate(() => innerWidth > 768));
     await show('TaskProgress');
-    assert.equal(await main.getByRole('img', { name: /^Task progress/ }).count(), 5);
-    const review = main.getByRole('img', { name: /Review 1 running/ });
-    const segments = review.locator('svg[aria-hidden="true"] path');
+    assert.equal(await main.getByRole('img', { name: /^Task progress/ }).count(), 6);
+    const review = main.getByRole('img', { name: /Review 1 running, Checks/ });
+    const segments = review.locator('svg[aria-hidden="true"] [data-group]');
     assert.deepEqual(await segments.evaluateAll(paths => paths.map(p => p.dataset.group)),
       ['finished', 'finished', 'finished', 'running', 'remaining', 'remaining']);
     const widths = await segments.evaluateAll(paths => paths.map(p => p.getBoundingClientRect().width));
