@@ -30,6 +30,7 @@ function Reference({
   tooltip: string;
   variant: BadgeProps['variant'];
   icon?: BadgeProps['icon'];
+  hanging?: BadgeProps['hanging'];
   children: string;
   [key: `data-${string}`]: string | number | undefined;
 }) {
@@ -88,6 +89,7 @@ export function NeedsYouBadge({ epic, count }: { epic: number; count: number }) 
       aria-label={`${text} in E${epic}`}
       tooltip={`Show what needs you in E${epic}`}
       variant="warning"
+      hanging
       icon={null}
       data-epic-needs-you={epic}
     >

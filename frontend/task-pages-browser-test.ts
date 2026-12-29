@@ -13,7 +13,7 @@ import path from 'node:path';
 import { webkit, type Browser, type Locator, type Page } from 'playwright';
 import type { EpicView } from './src/generated/protocol';
 import {
-  checkContrast, hasFocus, launchBrowser, poll, schemes, setColorScheme, settled, signIn, step, testDevices, touchMisses, waitForAsync,
+  checkContrast, hasFocus, launchBrowser, poll, schemes, setColorScheme, settled, signIn, step, testDevices, textBox, touchMisses, waitForAsync,
 } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -215,6 +215,57 @@ try {
       await capture('progress');
       await page.setViewportSize({ width, height });
     });
+    await step(`${scheme} ${device.name}: epic estimates stay in place when highlighted`, () => onTablet(async () => {
+      await show(page, '/epics');
+      const measure = async (warn: number) => {
+        await page.evaluate(async ({ warn, title }) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          const state = useStore.getState();
+          useStore.setState({ config: { ...state.config, epic_context_warn_tokens: warn } });
+          state.setEpics([3100, 8900, 72000, 640].map((tokens, i) => ({
+            ...state.epics[0], id: i + 1, tokens, title: i % 2 ? 'Short' : title,
+          })));
+        }, { warn, title: LONG_TITLE });
+        await page.locator('[data-epic-row="4"]').waitFor();
+        await settled(page);
+        return Promise.all([1, 2, 3, 4].map(async (id) => {
+          const row = page.locator(`[data-epic-row="${id}"]`);
+          const tokens = row.locator('[data-epic-tokens]');
+          const title = row.locator('button > span > span').first();
+          return {
+            level: await tokens.getAttribute('data-epic-token-level'),
+            text: await tokens.evaluate(textBox),
+            whole: await tokens.evaluate((el) => [...el.querySelectorAll('span')].every((part) => part.scrollWidth <= part.clientWidth || !part.clientWidth && getComputedStyle(part).display === 'inline')),
+            // The pill's box, or the plain text's.
+            box: (await tokens.locator(':scope > *').boundingBox())!,
+            row: (await row.boundingBox())!,
+            title: (await title.boundingBox())!,
+            cut: await title.evaluate((el) => [el, ...el.querySelectorAll('*')].some((part) => part.scrollWidth > part.clientWidth && part.clientWidth > 0)),
+          };
+        }));
+      };
+      const plain = await measure(0);
+      const mixed = await measure(40000);
+      await capture('estimates');
+      const all = await measure(300);
+      assert.deepEqual(mixed.map((row) => row.level), ['normal', 'normal', 'warning', 'normal']);
+      assert(all.every((row) => row.level !== 'normal'));
+      assert(plain[0].cut && plain[2].cut, 'the long titles are cut off');
+      const close = (a: number, b: number, what: string, most = 0.1) =>
+        assert(Math.abs(a - b) <= most, `${what}: ${a} and ${b}`);
+      for (const rows of [plain, mixed, all])
+        rows.forEach((row, i) => {
+          close(row.text.right, plain[0].text.right, `estimate ${i + 1} ends in line`);
+          // The pill's heavier type is a fraction of a pixel wider.
+          close(row.text.left, plain[i].text.left, `estimate ${i + 1} starts in place`, 1);
+          assert(row.whole, `estimate ${i + 1} is cut off`);
+          close(row.text.top, plain[i].text.top, `estimate ${i + 1} stays on its line`);
+          close(row.title.width, plain[i].title.width, `title ${i + 1} keeps its width`, 1);
+          close(row.row.height, plain[i].row.height, `row ${i + 1} keeps its height`);
+          assert(row.box.x >= row.title.x + row.title.width + 4, 'the pill is clear of the title');
+          assert(row.box.x + row.box.width <= row.row.x + row.row.width + 0.1, 'the pill stays in its row');
+        });
+    }));
     await step(`${scheme} ${device.name}: epic sections`, () => onTablet(async () => {
       await show(page, '/epics');
       const list = page.locator('[data-epic-row="1"]');

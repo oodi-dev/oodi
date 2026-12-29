@@ -108,7 +108,7 @@ export function AppNav({
                 }
                 meta={
                   !count && (warning || isTasks || count === undefined) ? undefined : warning ? (
-                    <Badge variant="warning" icon={null} data-page-count={page}>
+                    <Badge variant="warning" hanging icon={null} data-page-count={page}>
                       {count}
                     </Badge>
                   ) : (
