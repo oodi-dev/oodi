@@ -16,6 +16,9 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Running segments in task and epic progress show moving chevrons, unless
+  animations are off. All segments now fill three rows of dots
+  ([#738](https://github.com/oodi-dev/oodi/pull/738)).
 - Tabs load task descriptions and reports when you open a task, reducing
   the data sent on startup and reconnect
   ([#735](https://github.com/oodi-dev/oodi/pull/735)).
