@@ -225,6 +225,18 @@ try {
       assert(!(await moving()), 'animations = false shows solid dots');
       await animate(true);
       await poll(moving, { message: 'the running step moves again' });
+      const setAttention = (attention: object | null) => page.evaluate(async (attention) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const { tasks } = useStore.getState();
+        useStore.setState({ tasks: [tasks[0], { ...tasks[1], attention }] });
+      }, attention);
+      await setAttention({ reason: 'blocked', message: null, pane_id: null, since: 0 });
+      const waiting = detail.getByRole('img', { name: /Task progress .*Research needs you/ });
+      await waiting.waitFor();
+      assert.equal(await waiting.locator('[data-group="running"]').count(), 0);
+      assert.equal(await waiting.locator('path').count(), 10, 'one still path per step');
+      await setAttention(null);
+      await poll(moving, { message: 'the step moves once it runs again' });
       assert.equal(await progress.getByText('Research').isVisible(), false);
       await capture('progress');
       await page.setViewportSize({ width, height });

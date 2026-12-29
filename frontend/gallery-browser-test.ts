@@ -358,6 +358,11 @@ async function checkChevrons(browser: Browser, scheme: 'dark' | 'light', phone: 
     const still = main.locator('path:not([data-group="running"] path)');
     const others = () => still.evaluateAll((paths) => paths.map((path) => path.outerHTML));
     const before = await others();
+    if (name === 'EpicProgress') {
+      const swatches = await main.getByRole('group', { name: 'Epic progress' }).first().locator('span > svg > path')
+        .evaluateAll((paths) => paths.map((path) => path.getAttribute('d')!.split('M').length - 1));
+      assert.deepEqual(swatches, [24, 24, 24, 24], 'legends fill three rows in every state');
+    }
     for (let n = 0; n < 24; n++) {
       const { step, segments } = await readChevrons(main);
       assert.equal(step, first.step + n);
@@ -391,6 +396,21 @@ async function checkChevrons(browser: Browser, scheme: 'dark' | 'light', phone: 
     assert(!(await moves(main)));
     await root.evaluate((el) => el.removeAttribute('data-no-animations'));
     await poll(() => moves(main));
+
+    // Out of view, a full pass changes nothing.
+    const advances = async () => {
+      const { segments } = await readChevrons(main);
+      await page.clock.runFor(92);
+      return JSON.stringify(segments) !== JSON.stringify((await readChevrons(main)).segments);
+    };
+    assert(await advances());
+    await main.evaluate((el) => { el.style.transform = 'translateY(-300vh)'; });
+    await poll(async () => !(await advances()), { message: 'offscreen plots stop' });
+    const { segments: stopped } = await readChevrons(main);
+    await page.clock.runFor(9200);
+    assert.deepEqual((await readChevrons(main)).segments, stopped);
+    await main.evaluate((el) => el.style.removeProperty('transform'));
+    await poll(advances, { message: 'plots back in view move' });
     await page.clock.resume();
   }
   await page.close();
@@ -400,12 +420,13 @@ const browser = await launchBrowser();
 try {
   const other = await launchBrowser(webkit);
   try {
-    for (const engine of [browser, other]) {
+    // Both engines together cover each scheme at each width.
+    for (const [engine, desktop, touch] of [[browser, 'dark', 'light'], [other, 'light', 'dark']] as const) {
       const name = engine.browserType().name();
       await step(`gallery links and touch resizing in ${name}`, () => galleryPosition(engine));
       await step(`Orbit motion and visibility in ${name}`, () => checkOrbit(engine));
-      await step(`progress chevrons in dark on desktop in ${name}`, () => checkChevrons(engine, 'dark', false));
-      await step(`progress chevrons in light on a phone in ${name}`, () => checkChevrons(engine, 'light', true));
+      await step(`progress chevrons in ${desktop} on desktop in ${name}`, () => checkChevrons(engine, desktop, false));
+      await step(`progress chevrons in ${touch} on a phone in ${name}`, () => checkChevrons(engine, touch, true));
       await step(`pressing a tooltip takes precedence over hover in ${name}`, () => tooltipPresses(engine));
     }
   } finally {
