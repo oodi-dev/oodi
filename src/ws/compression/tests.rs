@@ -53,6 +53,24 @@ async fn ping(client: &mut Client) {
 }
 
 #[tokio::test]
+async fn concurrent_control_tabs_start_with_their_own_color_mode() {
+    let (state, url, _) = server(false).await;
+    // Queue both writers before either tab can register.
+    let guard = state.read().await;
+    let (light, dark) = tokio::join!(
+        connect_async(format!("{url}/control?deflate=remote&color_mode=light")),
+        connect_async(format!("{url}/control?deflate=remote&color_mode=dark")),
+    );
+    drop(guard);
+    for (socket, mode) in [(light, "light"), (dark, "dark")] {
+        let (mut client, _) = socket.unwrap();
+        assert_eq!(decode(next(&mut client).await, false)["type"], "client");
+        let config = decode(next(&mut client).await, true);
+        assert_eq!(config["config"]["color_mode"], mode);
+    }
+}
+
+#[tokio::test]
 async fn control_initial_broadcasts_and_reconnect() {
     for relay in [false, true] {
         let (state, url, _) = server(relay).await;

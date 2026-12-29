@@ -170,10 +170,11 @@ pub(super) fn initial_messages(
     (events, messages)
 }
 
-async fn snapshot(state: &AppState) -> (tokio::sync::broadcast::Receiver<String>, Vec<String>) {
-    let state = state.clone();
+async fn snapshot(
+    mgr: tokio::sync::OwnedRwLockReadGuard<crate::session::manager::SessionManager>,
+) -> (tokio::sync::broadcast::Receiver<String>, Vec<String>) {
     // Subscribe and serialize the full task list off the async runtime.
-    tokio::task::spawn_blocking(move || initial_messages(&state.blocking_read()))
+    tokio::task::spawn_blocking(move || initial_messages(&mgr))
         .await
         .expect("control snapshot")
 }
@@ -182,7 +183,7 @@ async fn resynchronize(
     events: &mut tokio::sync::broadcast::Receiver<String>,
     state: &AppState,
 ) -> Vec<String> {
-    let (next, messages) = snapshot(state).await;
+    let (next, messages) = snapshot(state.clone().read_owned().await).await;
     *events = next;
     messages
 }
@@ -212,14 +213,13 @@ async fn handle_socket(
 ) {
     let (mut ws_tx, mut ws_rx) = socket.split();
     let encoding = super::compression::Encoding::new(query.deflate.as_deref(), relayed);
-    let client = {
-        let mut mgr = state.write().await;
-        if let Some(mode) = query.color_mode {
-            set_system_color_mode(&mut mgr, mode);
-        }
-        mgr.register_client()
-    };
-    let (mut events, initial) = snapshot(&state).await;
+    let mut mgr = state.clone().write_owned().await;
+    if let Some(mode) = query.color_mode {
+        set_system_color_mode(&mut mgr, mode);
+    }
+    let client = mgr.register_client();
+    // Keep another tab's color change behind this tab's first config.
+    let (mut events, initial) = snapshot(tokio::sync::OwnedRwLockWriteGuard::downgrade(mgr)).await;
     let off = crate::surfaces::Off::client(relayed);
     let (reply_tx, mut replies) = tokio::sync::mpsc::channel::<String>(32);
     let keepalive = super::keepalive::Keepalive::new();
