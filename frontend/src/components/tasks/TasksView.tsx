@@ -145,7 +145,7 @@ import { TaskGroups, useFoldedGroups } from './TaskGroups';
 import { Badge } from '../../ui/Badge';
 import { Banner } from '../../ui/Banner';
 import { Collapsible } from '../../ui/Collapsible';
-import { Dialog } from '../../ui/Dialog';
+import { Dialog, DialogBody } from '../../ui/Dialog';
 import { Button, IconButton } from '../../ui/Button';
 import { Divider } from '../../ui/Divider';
 import { EmptyState } from '../../ui/EmptyState';
@@ -2294,6 +2294,7 @@ const TaskReport = memo(function TaskReport({
   // TaskDetail is keyed by task. Follow acceptance until the first manual toggle.
   const [override, setOverride] = useState<boolean>();
   const [maximized, setMaximized] = useState(false);
+  const reader = useRef<HTMLDivElement>(null);
   const open = override ?? !accepted;
   useImperativeHandle(
     ref,
@@ -2337,10 +2338,24 @@ const TaskReport = memo(function TaskReport({
           <AgentMarkdown text={source} />
         </div>
       </Collapsible>
-      <Dialog open={maximized} onClose={() => setMaximized(false)} title="Report" size="L" actions={copyButton}>
-        <div className="min-w-0 overflow-x-auto wrap-anywhere">
+      <Dialog
+        open={maximized}
+        onClose={() => setMaximized(false)}
+        title="Report"
+        size="L"
+        actions={copyButton}
+        flush
+        initialFocus={reader}
+      >
+        <DialogBody
+          ref={reader}
+          tabIndex={-1}
+          role="region"
+          aria-label="Report contents"
+          className="pt-2.5 wrap-anywhere"
+        >
           <AgentMarkdown text={source} />
-        </div>
+        </DialogBody>
       </Dialog>
     </section>
   );

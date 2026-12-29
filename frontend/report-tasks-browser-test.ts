@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { launchBrowser, settled, takesConversion, testBinary, waitForAsync, writeConfig } from './browser-test-utils';
+import { expectPageHints, launchBrowser, settled, takesConversion, testBinary, waitForAsync, writeConfig } from './browser-test-utils';
 
 const { OODI_AUTH_TOKEN, OODI_TEST_URL, OODI_TEST_AGENTS } = process.env;
 assert(OODI_AUTH_TOKEN && OODI_TEST_URL && OODI_TEST_AGENTS);
@@ -100,6 +100,7 @@ try {
   assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
   await trigger.focus();
   await settled(page);
+  await expectPageHints(page, ['u: toggle report', 'Z: maximize report']);
   await page.keyboard.press('u');
   await settled(page);
   assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
@@ -170,7 +171,14 @@ try {
   await reader.getByRole('heading', { name: 'Final report' }).waitFor();
   assert(await reader.evaluate(el => el.clientWidth === innerWidth && el.clientHeight === innerHeight));
   assert.equal(await reader.getByRole('button', { name: 'Accept' }).count(), 0);
-  await reader.getByText('Conclusion', { exact: true }).scrollIntoViewIfNeeded();
+  const conclusion = reader.getByText('Conclusion', { exact: true });
+  assert(await conclusion.evaluate(el => el.getBoundingClientRect().top > innerHeight));
+  await page.keyboard.press('End');
+  await waitForAsync(page, () => {
+    const body = document.activeElement;
+    return body && body.scrollTop > 0 && body.scrollTop + body.clientHeight >= body.scrollHeight - 1;
+  });
+  assert(await conclusion.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
   await page.evaluate(() => navigator.clipboard.writeText(''));
   await reader.getByRole('button', { name: 'Copy Markdown' }).click();
   await settled(page);
