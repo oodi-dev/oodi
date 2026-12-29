@@ -842,7 +842,12 @@ export function NewTaskForm({
     if (spec.outcome.type === 'pull_request') lastMerge.current = spec.outcome.merge;
     else lastAccept.current = spec.outcome.accept;
   }, [spec.outcome]);
-  useEffect(() => onBusyChange?.(!!submitting), [submitting, onBusyChange]);
+  useEffect(() => {
+    if (!submitting) return;
+    onBusyChange?.(true);
+    // A successful save can unmount the form before it renders idle.
+    return () => onBusyChange?.(false);
+  }, [submitting, onBusyChange]);
 
   const update = (change: Partial<TaskSpec>) => edit((prev) => ({ ...prev, spec: { ...prev.spec, ...change } }));
   const canSubmit = !submitting && pending === null && spec.title.trim() !== '' && spec.repo.trim() !== '';

@@ -1715,6 +1715,12 @@ try {
   const notDraft = cli(['edit', '2', 'Not a draft']);
   assert.notEqual(notDraft.status, 0);
   assert.match(notDraft.stderr, /isn't a draft/);
+  // A previous save must not lock the next opening if its request fails.
+  await page.route(`**/api/tasks/${draftId}`, route => route.fulfill({ status: 503 }), { times: 1 });
+  await editButton.click();
+  await draftForm.getByRole('button', { name: 'Retry loading details' }).waitFor();
+  await draftForm.getByRole('button', { name: 'Close', exact: true }).click();
+  await draftForm.waitFor({ state: 'hidden' });
   // Changed settings are saved with the draft instead.
   await editDraft(draftId);
   await draftTitle.waitFor();
