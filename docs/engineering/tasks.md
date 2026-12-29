@@ -330,7 +330,12 @@ together and records `task.accepted` in team mode. Plain cleanup leaves
 `accepted` false.
 The text stays in the step history until deletion. In the frontend,
 `reportText` in `frontend/src/lib/tasks.ts` mirrors `Task::report_text`.
-The detail renders it through the same `AgentMarkdown` component as chat.
+The desktop detail renders it with `AgentMarkdown` inline and in a size L
+`Dialog`. The report starts open until accepted. A manual toggle (`u` or
+the Report button) overrides that default across revisions and acceptance
+until the keyed `TaskDetail` unmounts. Maximize (`Z`) leaves the inline
+state alone. Both views copy the original Markdown.
+
 Tasks and Needs you keep report readiness independent of live requests.
 `pendingTaskAgents` checks the task's agent panes in the session snapshot.
 Only `blocked` means a pending request. Background `waiting` resumes on its

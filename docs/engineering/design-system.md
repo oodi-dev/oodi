@@ -435,7 +435,8 @@ Up and Down step, Shift steps by ten, and Home and End go to the bounds when set
 The minus and plus buttons work by touch and pointer without extra Tab stops.
 
 **Disclosures and progress.** Give `Collapsible` a `label` without interactive
-children. Space or Enter toggles it. Use `defaultOpen` for the initial state,
+children. Put controls that stay visible when collapsed in `actions`, beside
+the trigger. Space or Enter toggles the trigger. Use `defaultOpen` for the initial state,
 or `open` and `onOpenChange` when the page also controls it. If focus is
 inside a panel when it closes, it returns to the trigger.
 

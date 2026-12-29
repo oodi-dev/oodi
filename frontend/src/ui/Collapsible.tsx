@@ -7,6 +7,8 @@ import { cn } from './cn';
 export interface CollapsibleProps {
   /** The button's content, without controls of its own. */
   label: ReactNode;
+  /** Controls beside the trigger, also available when closed. */
+  actions?: ReactNode;
   children: ReactNode;
   open?: boolean;
   defaultOpen?: boolean;
@@ -16,7 +18,7 @@ export interface CollapsibleProps {
   ref?: Ref<HTMLDivElement>;
 }
 
-export function Collapsible({ label, children, disabled, className, ...props }: CollapsibleProps) {
+export function Collapsible({ label, actions, children, disabled, className, ...props }: CollapsibleProps) {
   const trigger = useRef<HTMLButtonElement>(null);
   // An action inside the panel can close it while it still has keyboard focus.
   const panel = useCallback((node: HTMLDivElement | null) => {
@@ -26,7 +28,10 @@ export function Collapsible({ label, children, disabled, className, ...props }: 
     };
   }, []);
   return (
-    <Base.Root {...props} className={cn('min-w-0', className)}>
+    <Base.Root
+      {...props}
+      className={cn('min-w-0', actions && 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1', className)}
+    >
       <Base.Trigger
         ref={trigger}
         aria-disabled={disabled || undefined}
@@ -41,7 +46,10 @@ export function Collapsible({ label, children, disabled, className, ...props }: 
         <ChevronRight aria-hidden className="size-4 shrink-0 group-aria-expanded/disclosure:rotate-90" />
         <span className="min-w-0 wrap-anywhere">{label}</span>
       </Base.Trigger>
-      <Base.Panel ref={panel}>{children}</Base.Panel>
+      {actions && <div className="flex items-center gap-1">{actions}</div>}
+      <Base.Panel ref={panel} className={actions ? 'col-span-full min-w-0' : undefined}>
+        {children}
+      </Base.Panel>
     </Base.Root>
   );
 }

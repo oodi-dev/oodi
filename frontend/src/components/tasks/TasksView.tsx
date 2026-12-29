@@ -4,16 +4,29 @@ import {
   useCallback,
   useEffect,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent,
   type ReactNode,
+  type Ref,
 } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FilterMiss } from './FilterMiss';
-import { ArrowLeft, ChevronDown, ChevronUp, CircleAlert, ListTodo, Plus, Search, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronUp,
+  CircleAlert,
+  Copy,
+  ListTodo,
+  Maximize2,
+  Plus,
+  Search,
+  X,
+} from 'lucide-react';
 import clsx from 'clsx';
 import { useOnePane } from '../../hooks/useOnePane';
 import { getAnimations } from '../../state/configDefaults';
@@ -131,6 +144,8 @@ import { BlockedAgents } from './BlockedAgents';
 import { TaskGroups, useFoldedGroups } from './TaskGroups';
 import { Badge } from '../../ui/Badge';
 import { Banner } from '../../ui/Banner';
+import { Collapsible } from '../../ui/Collapsible';
+import { Dialog } from '../../ui/Dialog';
 import { Button, IconButton } from '../../ui/Button';
 import { Divider } from '../../ui/Divider';
 import { EmptyState } from '../../ui/EmptyState';
@@ -426,6 +441,7 @@ export function TasksView({
     [epics],
   );
   const now = useNow(15_000);
+  const reportKeys = useRef<ReportKeys>(null);
   const timelineKeys = useRef<TimelineKeys>(null);
   const [timelineNav, setTimelineNav] = useState<TimelineNav | null>(null);
   const [timeMode, setTimeMode] = useTimeMode('all', 'active');
@@ -1405,6 +1421,20 @@ export function TasksView({
       run: (ctx) => setDescriptionOpen(ctx.detail!.description.open ? null : ctx.detail!.task.id),
     },
     {
+      action: 'task-toggle-report',
+      keys: ['u'],
+      label: 'toggle report',
+      when: inDetail(({ task }) => !!reportText(task)),
+      run: () => reportKeys.current?.toggle(),
+    },
+    {
+      action: 'task-maximize-report',
+      keys: ['Z'],
+      label: 'maximize report',
+      when: inDetail(({ task }) => !!reportText(task)),
+      run: () => reportKeys.current?.maximize(),
+    },
+    {
       action: 'task-reports',
       keys: ['V'],
       label: (ctx) => (ctx.detail && allReportsOpen(ctx.detail) ? 'hide reports' : 'show reports'),
@@ -1696,6 +1726,7 @@ export function TasksView({
               agentInput={agentInput}
               onAgentEscape={focusDetail}
               descriptionOpen={descriptionOpen === selected.id}
+              reportKeys={reportKeys}
               reportsOpen={reportSteps(selected, reportsOpen)}
               onReportToggleShown={onReportToggleShown}
               onDescriptionToggleShown={setDescriptionToggle}
@@ -1897,6 +1928,7 @@ interface DetailProps {
   /** Whether its description shows whole, and whether its toggle shows. */
   descriptionOpen: boolean;
   onDescriptionToggleShown: (shown: boolean) => void;
+  reportKeys: Ref<ReportKeys>;
   /** Its step reports showing all, by step index, and what reports whether each has a Show more. */
   reportsOpen: number[];
   onReportToggleShown: (task: number, id: string, shown: boolean) => void;
@@ -1923,6 +1955,7 @@ function TaskDetail({
   onAgentEscape,
   descriptionOpen,
   onDescriptionToggleShown,
+  reportKeys,
   reportsOpen,
   onReportToggleShown,
   timeMode,
@@ -2211,7 +2244,7 @@ function TaskDetail({
           )}
         </div>
       )}
-      <TaskReport source={reportText(task)} />
+      <TaskReport source={reportText(task)} accepted={!!task.accepted} ref={reportKeys} />
       {/* After the agent while stacked. */}
       <div className="order-2 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
         <TaskFacts task={task} now={now} act={act} isBusy={isBusy} />
@@ -2244,7 +2277,32 @@ function TaskDetail({
   );
 }
 
-const TaskReport = memo(function TaskReport({ source }: { source: string | null }) {
+interface ReportKeys {
+  toggle: () => void;
+  maximize: () => void;
+}
+
+const TaskReport = memo(function TaskReport({
+  source,
+  accepted,
+  ref,
+}: {
+  source: string | null;
+  accepted: boolean;
+  ref: Ref<ReportKeys>;
+}) {
+  // TaskDetail is keyed by task. Follow acceptance until the first manual toggle.
+  const [override, setOverride] = useState<boolean>();
+  const [maximized, setMaximized] = useState(false);
+  const open = override ?? !accepted;
+  useImperativeHandle(
+    ref,
+    () => ({
+      toggle: () => setOverride(!open),
+      maximize: () => setMaximized(true),
+    }),
+    [open],
+  );
   if (!source) return null;
   const copy = async () => {
     try {
@@ -2254,17 +2312,36 @@ const TaskReport = memo(function TaskReport({ source }: { source: string | null 
       useStore.getState().showToast('Could not copy the report', 'error');
     }
   };
+  const copyButton = <IconButton size="sm" label="Copy Markdown" icon={<Copy />} onClick={copy} />;
   return (
     <section data-task-markdown className="min-w-0 wrap-anywhere">
-      <div className="flex flex-wrap items-center gap-2">
-        <Text variant="label">Report</Text>
-        <Button size="sm" onClick={copy}>
-          Copy Markdown
-        </Button>
-      </div>
-      <div className="mt-2 min-w-0 overflow-x-auto">
-        <AgentMarkdown text={source} />
-      </div>
+      <Collapsible
+        label="Report"
+        open={open}
+        onOpenChange={setOverride}
+        actions={
+          <>
+            {copyButton}
+            <IconButton
+              size="sm"
+              label="Maximize report"
+              shortcut="Z"
+              data-page-action="task-maximize-report"
+              icon={<Maximize2 />}
+              onClick={() => setMaximized(true)}
+            />
+          </>
+        }
+      >
+        <div className="mt-2 min-w-0 overflow-x-auto">
+          <AgentMarkdown text={source} />
+        </div>
+      </Collapsible>
+      <Dialog open={maximized} onClose={() => setMaximized(false)} title="Report" size="L" actions={copyButton}>
+        <div className="min-w-0 overflow-x-auto wrap-anywhere">
+          <AgentMarkdown text={source} />
+        </div>
+      </Dialog>
     </section>
   );
 });
