@@ -37,6 +37,9 @@ export default function Progress() {
       <div className="max-w-36">
         <Example total={30} finished={17} running={3} needs={3} />
       </div>
+      <div className="max-w-36">
+        <Example total={60} finished={12} running={40} needs={2} />
+      </div>
     </div>
   );
 }

@@ -28,6 +28,15 @@ export default function Progress() {
       <Example status="Not started" steps={review.slice(2).map(({ label }) => ({ label, kind: 'remaining' }))} />
       <Example status="Review 1: working" steps={review} />
       <Example
+        status="Reviews 1 and 2: working"
+        steps={[
+          { label: 'Implement', kind: 'finished' },
+          { label: 'Review 1', kind: 'running' },
+          { label: 'Review 2', kind: 'running' },
+          { label: 'Merge', kind: 'remaining' },
+        ]}
+      />
+      <Example
         status="Ready to accept"
         steps={[
           { label: 'Research', kind: 'finished' },

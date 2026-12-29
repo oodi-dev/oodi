@@ -16,6 +16,9 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Running segments in task and epic progress show moving chevrons, unless
+  animations are off. All segments now fill three rows of dots
+  ([#738](https://github.com/oodi-dev/oodi/pull/738)).
 - Tabs transfer less data when opening terminals over Tailscale and when
   loading chats and the task list over Tailscale or oodi connect
   ([#737](https://github.com/oodi-dev/oodi/pull/737)).

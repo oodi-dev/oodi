@@ -215,7 +215,33 @@ try {
       const detail = page.locator('[data-task-detail="2"]');
       const progress = detail.getByRole('img', { name: /Task progress .*Research running.*Review 8 remaining/ });
       await checkHeader(detail.getByText(/0 of 10 steps done/), progress, detail.locator('[data-page-action="task-cancel"]'));
-      assert.equal(await progress.locator('path').count(), 10);
+      assert.equal(await progress.locator('[data-group]').count(), 10);
+      const running = progress.locator('[data-group="running"]');
+      const moving = () => running.locator('path').evaluateAll((paths) =>
+        paths.some((path) => Number(path.getAttribute('stroke-opacity') ?? 1) < 1));
+      const animate = (animations: boolean) => page.evaluate(async (animations) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.setState({ config: { ...useStore.getState().config, animations } });
+      }, animations);
+      await animate(true);
+      await poll(moving, { message: 'the running step moves' });
+      await animate(false);
+      await page.locator(':root[data-no-animations]').waitFor();
+      assert(!(await moving()), 'animations = false shows solid dots');
+      await animate(true);
+      await poll(moving, { message: 'the running step moves again' });
+      const setAttention = (attention: object | null) => page.evaluate(async (attention) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const { tasks } = useStore.getState();
+        useStore.setState({ tasks: [tasks[0], { ...tasks[1], attention }] });
+      }, attention);
+      await setAttention({ reason: 'blocked', message: null, pane_id: null, since: 0 });
+      const waiting = detail.getByRole('img', { name: /Task progress .*Research needs you/ });
+      await waiting.waitFor();
+      assert.equal(await waiting.locator('[data-group="running"]').count(), 0);
+      assert.equal(await waiting.locator('path').count(), 10, 'one still path per step');
+      await setAttention(null);
+      await poll(moving, { message: 'the step moves once it runs again' });
       assert.equal(await progress.getByText('Research').isVisible(), false);
       await capture('progress');
       await page.setViewportSize({ width, height });
