@@ -104,7 +104,7 @@ try {
         const step = {
           kind: 'implement', stage: null, agent, pane_id: chat, launched: true, started_at: now - 3600, ended_at: null,
           report_id: null, report_preview: null, head: null, restarted: false, reminded: false, models: [], chat: null,
-          usage: null, attempts: [], waits: [], model_window: null,
+          usage: null, attempts: [], waits: [],
         };
         const task = (id: number, outcome: object, epic: number) => ({
           id, title, detail_version: '1', report_step: null, repo: '/r', repo_name: 'r',
@@ -112,7 +112,7 @@ try {
           planner_questions: 'ask', implementer_questions: 'ask', reviewer_questions: 'decide', interface: 'tui',
           permissions: 'auto', created_at: now - 3600, finished_at: null, phase: 'running', steps: [step],
           workspace: null, planner_pane: null, implementer_pane: chat, pr: null, merge_requested_at: null,
-          merge_duration: null, merge_armed: false, marked_ready: null, attention: null, waits: [], usage: null,
+          merge_duration: null, marked_ready: null, attention: null, waits: [], usage: null,
           check_rounds: [], request: null, dependencies: [], cancel_reason: null, epic,
         });
         useStore.setState({

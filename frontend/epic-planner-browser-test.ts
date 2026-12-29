@@ -22,7 +22,7 @@ import {
 } from './browser-test-utils';
 import { checkReferences } from './epic-reference-checks';
 import type { Locator, Page } from 'playwright';
-import type { EpicView, NewEpic, TaskView, Workspace } from './src/generated/protocol';
+import type { EpicView, NewEpic, Task, Workspace } from './src/generated/protocol';
 
 async function checkFirstTip(form: Locator, name: string) {
   const tip = form.getByRole('button', { name, exact: true });
@@ -82,7 +82,8 @@ const rest = async (method: string, route: string, body?: unknown) => {
   }
   return { status: response.status, body: parsed };
 };
-const tasks = async () => (await rest('GET', '/api/tasks')).body as TaskView[];
+type TaskSummary = Pick<Task, 'id' | 'title' | 'epic' | 'phase' | 'limit_wait'>;
+const tasks = async () => (await rest('GET', '/api/tasks')).body as TaskSummary[];
 const workspaces = async () => (await rest('GET', '/api/workspaces')).body as Workspace[];
 const planner = async (epic: number) =>
   (await workspaces()).find(
@@ -781,7 +782,7 @@ try {
       message: 'the planner never finished its review commands',
     });
     const started = (await tasks()).find((t) => t.epic === 5 && t.title === 'Started')!;
-    const detail = (await rest('GET', `/api/tasks/${started.id}`)).body as TaskView;
+    const detail = (await rest('GET', `/api/tasks/${started.id}`)).body as Task;
     assert.deepEqual(
       detail.stages.map((stage) => stage.reviewer?.cli ?? 'self'),
       ['codex', 'self', 'claude'],
@@ -801,12 +802,12 @@ try {
         stages: via === 'CLI' ? [{ reviewer: null }] : [],
       });
       assert.equal(made.status, 200, JSON.stringify(made.body));
-      const { id } = made.body as TaskView;
+      const { id } = made.body as { id: number };
       await poll(async () => !!(await tasks()).find((t) => t.id === id)?.limit_wait, {
         timeout: 30_000,
         message: `${via} never reached a usage hold`,
       });
-      return (await rest('GET', `/api/tasks/${id}`)).body as TaskView & { worktree: string };
+      return (await rest('GET', `/api/tasks/${id}`)).body as Task & { worktree: string };
     };
     const paused = await launch('CLI');
     assert.equal(paused.limit_wait?.step, 0);
@@ -865,9 +866,9 @@ try {
       outcome: { type: 'pull_request', merge: 'manual' },
     });
     assert.equal(made.status, 200, JSON.stringify(made.body));
-    const { id } = made.body as TaskView;
+    const { id } = made.body as { id: number };
     writeFileSync(agentFile('conflicting-task'), String(id));
-    const current = async () => (await rest('GET', `/api/tasks/${id}`)).body as TaskView;
+    const current = async () => (await rest('GET', `/api/tasks/${id}`)).body as Task;
     const ready = async (count: number) => {
       await poll(
         async () => {
@@ -919,7 +920,7 @@ try {
       assert.equal(step.kind, 'resolve_conflicts');
       assert.equal(step.pane_id, task.implementer_pane);
       assert.equal(git('show', `${step.head}:base.txt`), `Base ${round}`);
-      assert.equal(task.outcome.merge, 'manual');
+      assert.deepEqual(task.outcome, { type: 'pull_request', merge: 'manual' });
       assert.equal(task.merge_requested_at, null);
     }
     assert.doesNotMatch(readFileSync(path.join(gh, 'log'), 'utf8'), /^pr merge |dequeuePullRequest/m);

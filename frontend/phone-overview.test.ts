@@ -6,8 +6,10 @@ import { delivered } from './src/lib/tasks';
 
 const epic = { id: 2, state: 'open' } as EpicView;
 const closed = { id: 1, state: 'closed' } as EpicView;
+const request: Task['request'] = { profile: null, repo: null, fallback_repo: null, base: null, permissions: null };
+const defaults: Partial<Task> = { request, steps: [], dependencies: [], epic: 2, detail_version: 'initial', report_step: null };
 const task = (id: number, phase: Task['phase'], fields: object = {}) =>
-  ({ id, phase, request: {}, steps: [], dependencies: [], epic: 2, ...fields }) as Task;
+  ({ ...defaults, id, phase, ...fields }) as Task;
 const ids = (tasks: Task[]) => tasks.map((t) => t.id);
 
 test('questions take precedence over decisions and each pane belongs to at most one row', () => {
@@ -84,7 +86,7 @@ test('quiet starts require open epics, a present profile and satisfied dependenc
   const tasks = [
     task(1, 'done', { accepted: true, finished_at: 10 }),
     task(2, 'draft', { epic: 1 }),
-    task(3, 'draft', { request: { profile: 'missing' } }),
+    task(3, 'draft', { request: { ...request, profile: 'missing' } }),
     task(4, 'blocked', { epic: null }),
     task(5, 'draft', { epic: null }),
     after(6, 1),

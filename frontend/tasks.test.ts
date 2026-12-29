@@ -95,6 +95,13 @@ function task(id: number, change: Partial<Task> = {}): Task {
     planner_questions: spec.planner_questions,
     implementer_questions: spec.implementer_questions,
     reviewer_questions: spec.reviewer_questions,
+    interface: 'tui',
+    permissions: 'auto',
+    blocked: null,
+    released_workspace: null,
+    epic: null,
+    owner: null,
+    limit_wait: null,
     created_at: 0,
     finished_at: null,
     phase: 'running',
@@ -105,7 +112,6 @@ function task(id: number, change: Partial<Task> = {}): Task {
     pr: null,
     merge_requested_at: null,
     merge_duration: null,
-    merge_armed: false,
     marked_ready: false,
     attention: null,
     waits: [],
@@ -387,23 +393,11 @@ test('stopped agent details preserve failures without duplicating the heading', 
 
 test('goes to the pane the task waits in, else the current agent, else the shell', () => {
   expect(focusPane(task(1, { attention }), workspace())).toBe('agent');
-  const step = {
-    kind: 'review' as const,
-    stage: 0,
-    agent: emptySpec().implementer,
-    pane_id: 'reviewer',
-    launched: true,
-    started_at: 0,
-    ended_at: null,
-    report_id: null,
-    report_preview: null,
-    head: null,
-    restarted: false,
-  };
-  expect(focusPane(task(1, { steps: [step], implementer_pane: 'impl' }), workspace())).toBe('reviewer');
+  const review = { ...step('review', false), stage: 0, pane_id: 'reviewer' };
+  expect(focusPane(task(1, { steps: [review], implementer_pane: 'impl' }), workspace())).toBe('reviewer');
   expect(focusPane(task(1, { phase: 'ready', implementer_pane: 'impl' }), workspace())).toBe('impl');
   expect(focusPane(task(1), workspace())).toBe('shell');
-  expect(taskStatus(task(1, { steps: [step] }))).toBe('Review 1: working');
+  expect(taskStatus(task(1, { steps: [review] }))).toBe('Review 1: working');
   expect(taskStatus(task(1, { attention }))).toBe('Waiting for an answer');
   const pr = {
     number: 7,
@@ -448,10 +442,13 @@ function step(kind: Task['steps'][number]['kind'], ended = true): Task['steps'][
     report_id: null,
     report_preview: null,
     head: null,
+    changes_from: null,
+    changes_base: null,
     restarted: false,
     reminded: false,
+    dismissed: false,
+    adopted: false,
     models: [],
-    model_window: null,
     chat: null,
     usage: null,
     attempts: [],
@@ -1049,7 +1046,7 @@ test('step time counts every attempt and splits off waiting', () => {
     ...step('implement'),
     started_at: 100,
     ended_at: 200,
-    attempts: [{ started_at: 10, ended_at: 70, pane_id: null, usage: usage(5), model_window: null }],
+    attempts: [{ agent: null, started_at: 10, ended_at: 70, pane_id: null, usage: usage(5), model_window: null }],
     waits: [
       { since: 40, until: 60, reason: 'question' as const },
       { since: 150, until: null, reason: 'blocked' as const },

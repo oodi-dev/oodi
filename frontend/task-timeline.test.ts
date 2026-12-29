@@ -1,7 +1,7 @@
 // Run with `just test-frontend` (bun test).
 import { expect, test } from 'bun:test';
 import { timelineLayout } from './src/ui/timelineLayout';
-import type { Step, TaskView as Task, Workspace } from './src/generated/protocol';
+import type { StepView as Step, TaskView as Task, Workspace } from './src/generated/protocol';
 import { emptySpec, matchesTaskFilter } from './src/lib/tasks';
 import {
   BREAK_PX,
@@ -41,17 +41,20 @@ function step(change: Partial<Step>): Step {
     launched: true,
     started_at: 0,
     ended_at: null,
-    report: null,
-    reported_at: null,
+    report_id: null,
+    report_preview: null,
     head: null,
+    changes_from: null,
+    changes_base: null,
     restarted: false,
     reminded: false,
+    dismissed: false,
+    adopted: false,
     models: [],
     chat: null,
     usage: null,
     attempts: [],
     waits: [],
-    model_window: null,
     ...change,
   };
 }
@@ -61,9 +64,17 @@ function task(change: Partial<Task> = {}): Task {
   return {
     id: 1,
     title: 'Add a timeline',
-    body: '',
+    detail_version: 'initial',
+    report_step: null,
     repo: '/r',
     repo_name: null,
+    readiness: null,
+    queued: null,
+    queue_position: null,
+    limit_wait: null,
+    epic: null,
+    owner: null,
+    released_workspace: null,
     requested_base: 'main',
     plan: null,
     implementer: spec.implementer!,
@@ -87,7 +98,6 @@ function task(change: Partial<Task> = {}): Task {
     pr: null,
     merge_requested_at: null,
     merge_duration: null,
-    merge_armed: false,
     marked_ready: null,
     attention: null,
     waits: [],
@@ -97,7 +107,7 @@ function task(change: Partial<Task> = {}): Task {
     dependencies: [],
     cancel_reason: null,
     ...change,
-  } as Task;
+  };
 }
 
 const usage = (input: number, cost: number | null = null) => ({
@@ -121,7 +131,7 @@ test('a merged task: setup, attempts, waits, checks, and the merge queue', () =>
         started_at: 20,
         ended_at: 200,
         usage: usage(300, 3),
-        attempts: [{ started_at: 10, ended_at: 15, pane_id: null, usage: usage(100, 1), model_window: null }],
+        attempts: [{ agent: null, started_at: 10, ended_at: 15, pane_id: null, usage: usage(100, 1), model_window: null }],
       }),
       step({
         kind: 'review',
@@ -372,7 +382,7 @@ test("a restarted step's attempt without telemetry has no usage, and an open rou
         kind: 'fix_checks',
         started_at: 80,
         usage: usage(100),
-        attempts: [{ started_at: 40, ended_at: 70, pane_id: null, usage: usage(100), model_window: null }],
+        attempts: [{ agent: null, started_at: 40, ended_at: 70, pane_id: null, usage: usage(100), model_window: null }],
       }),
     ],
     check_rounds: [
@@ -559,7 +569,7 @@ test('a task across midnight is on both days, clipped to each, and marked where 
 test("a running task's days follow the clock, and drafts are on no day", () => {
   inZone('America/New_York', () => {
     const start = local(2026, 11, 1, 20);
-    const running = task({ id: 2, created_at: start, phase: 'implementing', steps: [step({ started_at: start })] });
+    const running = task({ id: 2, created_at: start, steps: [step({ started_at: start })] });
     // Indexed once, an hour in.
     const index = dayIndex([taskSegments(running, start + 3600), taskSegments(task({ phase: 'draft' }), start)]);
     expect(index.tasks[1]).toEqual({ days: new Set(), openFrom: null });
@@ -649,7 +659,7 @@ test('a span of more than 4,000 days keeps its newest days, finished or running'
     const finished = indexDays(dayIndex([taskSegments(done, end)]), end);
     expect(finished.length).toBeGreaterThan(4000);
     expect(finished[finished.length - 1]).toBe(last);
-    const running = task({ created_at: start, phase: 'implementing', steps: [step({ started_at: start })] });
+    const running = task({ created_at: start, steps: [step({ started_at: start })] });
     const index = dayIndex([taskSegments(running, start + 60)]);
     const days = indexDays(index, end);
     expect(days[days.length - 1]).toBe(last);
