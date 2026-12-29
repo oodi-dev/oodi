@@ -14,6 +14,12 @@ actions, saved state, and API types can change in any release.
   Accepted reports start collapsed
   ([#732](https://github.com/oodi-dev/oodi/pull/732)).
 
+### Changed
+
+- Remote tabs transfer less data when opening terminals, chats and the task
+  list over Tailscale or oodi connect
+  ([T546](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A546-compress-remote-sockets)).
+
 ### Fixed
 
 - Pane switches on slower connections no longer wait behind the entire task

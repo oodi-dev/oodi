@@ -1,0 +1,71 @@
+/** Serve reaches the server over loopback, but the tab sees its public hostname. */
+export function outputUrl(address: string): string {
+  if (typeof DecompressionStream === 'undefined') return address;
+  const url = new URL(address);
+  const host = url.hostname.replace(/\.$/, '');
+  const local =
+    host === 'localhost' || host.endsWith('.localhost') || host === '[::1]' || /^127\.\d+\.\d+\.\d+$/.test(host);
+  url.searchParams.set('deflate', local ? 'relay' : 'remote');
+  return url.href;
+}
+
+export function openOutputSocket(address: string): WebSocket {
+  const socket = new WebSocket(outputUrl(address));
+  socket.binaryType = 'arraybuffer';
+  return socket;
+}
+
+type Handlers = {
+  text: (data: string) => void;
+  /** Only pane sockets carry terminal bytes. */
+  binary?: (bytes: Uint8Array) => void;
+};
+
+/** Keep text and raw bytes synchronous unless an earlier frame is still inflating. */
+export function receiveOutput(socket: WebSocket, { text, binary }: Handlers): () => void {
+  let tagged = false;
+  let disposed = false;
+  let pending: Promise<void> | undefined;
+  const handle = (data: string | ArrayBuffer) => {
+    if (disposed) return;
+    if (typeof data === 'string') {
+      if (binary && data === '{"type":"compression","format":"deflate"}') tagged = true;
+      else text(data);
+      return;
+    }
+    if (binary && (!tagged || new Uint8Array(data)[0] === 0)) {
+      binary(new Uint8Array(data, tagged ? 1 : 0));
+      return;
+    }
+    return inflate(data, binary ? 1 : 0).then((decoded) => {
+      if (disposed) return;
+      if (binary) binary(new Uint8Array(decoded));
+      else text(new TextDecoder().decode(decoded));
+    });
+  };
+  socket.onmessage = ({ data }) => {
+    if (disposed) return;
+    const work = pending ? pending.then(() => handle(data)) : handle(data);
+    if (!work) return;
+    pending = work;
+    work.then(
+      () => {
+        if (pending === work) pending = undefined;
+      },
+      (error) => {
+        if (disposed) return;
+        disposed = true;
+        console.warn('oodi: failed to decode socket output', error);
+        socket.close();
+      },
+    );
+  };
+  return () => {
+    disposed = true;
+  };
+}
+
+async function inflate(data: ArrayBuffer, offset: number) {
+  const input = new Blob([new Uint8Array(data, offset)]);
+  return new Response(input.stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
+}

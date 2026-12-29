@@ -1,3 +1,4 @@
+pub mod compression;
 pub mod control;
 pub mod editor;
 pub mod files;

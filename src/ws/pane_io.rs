@@ -19,6 +19,7 @@ use crate::{
 
 #[derive(Deserialize)]
 pub struct PaneParams {
+    deflate: Option<String>,
     cols: Option<u16>,
     rows: Option<u16>,
     /// Read-only mirror attach for Recent windows thumbnails. A mirror subscribes to
@@ -56,8 +57,7 @@ pub async fn handle(
     let cols = params.cols.unwrap_or(config::DEFAULT_PTY_COLS);
     let rows = params.rows.unwrap_or(config::DEFAULT_PTY_ROWS);
     let mirror = is_truthy(&params.mirror);
-    // Relay bandwidth is what compression saves; locally it would only cost CPU.
-    let deflater = tunneled.map(|_| crate::connect::PaneDeflater::new());
+    let encoding = super::compression::Encoding::new(params.deflate.as_deref(), tunneled.is_some());
 
     ws.max_message_size(64 * 1024)
         .on_upgrade(move |socket| async move {
@@ -68,7 +68,7 @@ pub async fn handle(
                 rows,
                 mirror,
                 params.viewer,
-                deflater,
+                encoding,
                 state,
                 principal,
             ))
@@ -117,7 +117,7 @@ async fn handle_socket(
     rows: u16,
     mirror: bool,
     viewer: ViewerMode,
-    mut deflater: Option<crate::connect::PaneDeflater>,
+    encoding: super::compression::Encoding,
     state: AppState,
     principal: Option<crate::auth::Principal>,
 ) {
@@ -202,18 +202,12 @@ async fn handle_socket(
         let mut pending = replay;
         let mut replaying = true;
         let mut owner = *owner_rx.borrow_and_update();
-        let mut first = vec![if mirror {
+        let first = if mirror {
             current_size_frame(size)
         } else {
             owner_frame(owner, viewer_id)
-        }];
-        if deflater.is_some() {
-            first.insert(
-                0,
-                Message::Text(crate::connect::PANE_COMPRESSION_FRAME.into()),
-            );
-        }
-        for frame in first {
+        };
+        for frame in encoding.pane_header().into_iter().chain([first]) {
             if !send_frame(&mut ws_tx, frame).await {
                 return;
             }
@@ -231,10 +225,7 @@ async fn handle_socket(
             }
             for event in coalesce(std::mem::take(&mut pending)) {
                 let frame = match event {
-                    Output::Data(bytes) => match deflater.as_mut() {
-                        Some(deflater) => Message::Binary(deflater.frame(&bytes).into()),
-                        None => Message::Binary(bytes),
-                    },
+                    Output::Data(bytes) => encoding.pane(bytes).await,
                     Output::Size(cols, rows) => Message::Text(size_frame(cols, rows).into()),
                 };
                 if !send_frame(&mut ws_tx, frame).await {
@@ -395,9 +386,9 @@ const MAX_FRAME: usize = 1 << 20;
 
 /// Merges runs of output into frames of up to `MAX_FRAME`. A replay is
 /// thousands of small reads, and each frame costs a message, plus a deflate
-/// flush and an inflate step when relayed. Sizes stay between the bytes they
+/// and an inflate step when compressed. Sizes stay between the bytes they
 /// separate.
-fn coalesce(events: Vec<crate::pty::replay::Output>) -> Vec<crate::pty::replay::Output> {
+pub(super) fn coalesce(events: Vec<crate::pty::replay::Output>) -> Vec<crate::pty::replay::Output> {
     use crate::pty::replay::Output;
     fn flush(out: &mut Vec<Output>, run: &mut Vec<axum::body::Bytes>, len: &mut usize) {
         match run.len() {

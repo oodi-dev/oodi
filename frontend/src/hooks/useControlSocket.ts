@@ -14,6 +14,7 @@ import { plainNotification } from '../lib/notificationText';
 import { atLeast, dismissNotification } from '../lib/notifications';
 import { DISPLAY_PREFIX } from '../state/displayPreferences';
 import { SYSTEM_LIGHT_QUERY, systemColorMode } from '../state/startupTheme';
+import { openOutputSocket, receiveOutput } from '../lib/socketOutput';
 import { onWake, PING, resuming, watchSocket } from '../lib/liveness';
 import { outageLost, type ControlOutage, UNANSWERED } from '../lib/connectionState';
 
@@ -202,7 +203,9 @@ export function useControlSocket() {
 
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       reconnectTimer = null;
-      const socket = new WebSocket(`${protocol}//${window.location.host}/ws/control?color_mode=${systemColorMode()}`);
+      const socket = openOutputSocket(
+        `${protocol}//${window.location.host}/ws/control?color_mode=${systemColorMode()}`,
+      );
       ws = socket;
       wsRef.current = socket;
       if (outage) {
@@ -255,9 +258,9 @@ export function useControlSocket() {
         if (osWanted) offerOsNotifications(showToast);
       };
 
-      socket.onmessage = (ev) => {
-        if (ws !== socket) return;
-        const msg: ServerMessage = JSON.parse(ev.data);
+      const receive = (data: string) => {
+        if (disposed || ws !== socket) return;
+        const msg: ServerMessage = JSON.parse(data);
         if (msg.type === 'client') {
           clientId = msg.id;
           useStore.getState().updateAgentTelemetry([], true);
@@ -429,11 +432,13 @@ export function useControlSocket() {
         }
       };
 
+      const disposeOutput = receiveOutput(socket, { text: receive });
       socket.onerror = (ev) => {
         console.error('[oodi] control socket error:', ev);
       };
 
       const lost = (reason: 'close' | 'wake' | 'timeout' | 'manual') => {
+        disposeOutput();
         if (ws !== socket) return;
         ws = null;
         clearTimeout(retryGuard);

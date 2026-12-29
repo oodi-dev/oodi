@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use super::event::{AgentCli, HostCommand, HostMessage, HostSettings, ServerToHost};
 use super::store::{ChatServerMessage, Expiry, Launch, PaneChat, Shown};
+use crate::ws::compression::Encoding;
 use crate::ws::control::broadcast_state;
 use crate::ws::control::ServerMessage;
 use crate::ws::keepalive::{self, Keepalive};
@@ -537,6 +538,7 @@ async fn read_saved(
 
 #[derive(Deserialize)]
 pub struct FollowQuery {
+    deflate: Option<String>,
     /// The chat the browser has, and its last event.
     chat: Option<Uuid>,
     since: Option<u64>,
@@ -571,17 +573,19 @@ pub async fn browser(
     State(state): State<AppState>,
     Path(pane_id): Path<Uuid>,
     Query(query): Query<FollowQuery>,
+    tunneled: Option<axum::Extension<crate::connect::Tunneled>>,
     principal: Option<axum::Extension<crate::auth::Principal>>,
 ) -> Response {
     let principal = principal.map(|axum::Extension(p)| p);
     if state.read().await.find_pane(pane_id).is_none() {
         return StatusCode::NOT_FOUND.into_response();
     }
+    let encoding = Encoding::new(query.deflate.as_deref(), tunneled.is_some());
     let since = query.chat.zip(query.since);
     ws.max_message_size(MAX_CLIENT_MESSAGE)
         .max_frame_size(MAX_CLIENT_MESSAGE)
         .on_upgrade(move |socket| async move {
-            let socket = browser_socket(state, pane_id, since, socket);
+            let socket = browser_socket(state, pane_id, since, socket, encoding);
             crate::team::while_valid(principal, socket).await;
         })
 }
@@ -615,15 +619,36 @@ async fn follow(
     }
 }
 
+async fn send_browser(
+    sink: &mut futures_util::stream::SplitSink<WebSocket, Message>,
+    encoding: Encoding,
+    message: ChatServerMessage,
+) -> Result<(), ()> {
+    let text = if matches!(message, ChatServerMessage::Snapshot { .. }) {
+        tokio::task::spawn_blocking(move || serde_json::to_string(&message))
+            .await
+            .map_err(|_| ())?
+    } else {
+        serde_json::to_string(&message)
+    }
+    .map_err(|_| ())?;
+    let frame = encoding.json(text).await;
+    tokio::time::timeout(Duration::from_secs(10), sink.send(frame))
+        .await
+        .map_err(|_| ())?
+        .map_err(|_| ())
+}
+
 async fn browser_socket(
     state: AppState,
     pane_id: Uuid,
     since: Option<(Uuid, u64)>,
     socket: WebSocket,
+    encoding: Encoding,
 ) {
     let (mut ws_tx, mut ws_rx) = socket.split();
     let (snapshot, mut rx) = follow(&state, pane_id, since).await;
-    if send_json(&mut ws_tx, &snapshot).await.is_err() {
+    if send_browser(&mut ws_tx, encoding, snapshot).await.is_err() {
         return;
     }
     let keepalive = Keepalive::new();
@@ -638,12 +663,12 @@ async fn browser_socket(
                 }
             } => {
                 let message = match frame {
-                    Ok(text) => Message::Text(text.to_string().into()),
+                    Ok(text) => encoding.json(text.to_string()).await,
                     // Lagged, or the chat was replaced: start over.
                     Err(_) => {
                         let (snapshot, next) = follow(&state, pane_id, None).await;
                         rx = next;
-                        if send_json(&mut ws_tx, &snapshot).await.is_err() {
+                        if send_browser(&mut ws_tx, encoding, snapshot).await.is_err() {
                             break;
                         }
                         continue;
@@ -656,7 +681,7 @@ async fn browser_socket(
             }
             reply = replies.recv() => {
                 let Some(reply) = reply else { break };
-                if send_json(&mut ws_tx, &reply).await.is_err() {
+                if send_browser(&mut ws_tx, encoding, reply).await.is_err() {
                     break;
                 }
             }

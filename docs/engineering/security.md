@@ -38,6 +38,23 @@ server with `--tailscale`, on a saved port (`tailnet-port`, chosen below the
 ephemeral port ranges); its card polls the status while shown.
 Never print credentials, put them in URLs, or bypass this middleware for new APIs.
 
+## WebSocket compression
+
+The browser's hostname hint only selects [output encoding](architecture.md#remote-socket-compression).
+It confers no authority. Only the tunnel marks a request relayed. Authentication,
+Host, Origin and surface restrictions apply before compression. Cookies,
+authentication headers and pairing exchanges stay outside the compressed data.
+
+Each server message starts with an empty dictionary, including live pane
+output. An attacker who can influence one message and observe encrypted
+traffic lengths cannot use it to probe another message's dictionary. A single
+replay, chat or task can still mix untrusted text with sensitive content.
+An observer able to vary that text repeatedly and measure lengths could infer
+matches within that message. Keep credentials out of these messages and avoid
+reflecting attacker-controlled strings alongside secrets. The shared cache
+matches entire equal payloads after client-specific filtering. It keeps a
+bounded amount of plaintext and encoded output in server memory.
+
 ## Backups
 
 A backup (`src/backup/`, `POST /api/server/backup` and `…/{id}/saved`) holds the
@@ -148,7 +165,7 @@ config without them (never probing or spawning them, nor the Health tab's
 checks), `oodi open-editor` naming one gets 403 and runs `$EDITOR`, and
 `client_event` rewrites each control socket's config (`relayed`, no
 `browser`, `editors` without those off, `editor` falling back to `native`),
-which the store's surface setters check, toasting why. Relayed pane output is compressed (see `/ws/pane`).
+which the store's surface setters check, toasting why.
 `connect/status.rs` keeps what Settings' Connect section shows (`ConnectStatus`:
 the tunnel's state, the certificate, ACME renewal, the passkeys), updated by
 the tunnel, the ACME maintainer, and `Passkeys`, and pushed as
