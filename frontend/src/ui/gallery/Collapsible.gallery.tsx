@@ -11,6 +11,16 @@ export default function Collapsibles() {
       <Collapsible label="Closed epics" open={open} onOpenChange={setOpen}>
         <Button onClick={() => setOpen(false)}>Hide closed epics</Button>
       </Collapsible>
+      <Collapsible
+        label="Report"
+        actions={
+          <Button size="sm" onClick={() => setOpen(true)}>
+            Show closed epics
+          </Button>
+        }
+      >
+        <Text>Three epics finished this week.</Text>
+      </Collapsible>
       <States states={['rest', 'hover', 'focus', 'pressed', 'disabled']}>
         {(state) => (
           <div className="grid gap-2 sm:grid-cols-2">

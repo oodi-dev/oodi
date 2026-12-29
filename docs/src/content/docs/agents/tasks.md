@@ -781,6 +781,8 @@ allows:
 | `h` | Show the chat, or the terminal instead |
 | `=` | Fit the agent's terminal to this screen |
 | `v` | Show the whole description, or only its first three lines |
+| `u` | Collapse or expand the task's report |
+| `Z` | Maximize the task's report |
 | `V` | Show every step's report whole, or only their first lines |
 | `+`/`-` | Wall clock or active time on the task's timeline |
 
@@ -940,8 +942,14 @@ and any reviews. With **Reviewer revises**, the reviewer updates the full
 report. With **Researcher revises**, findings go back to the researcher
 for a **Revise** step.
 
-Open the task to read the latest version. **Copy Markdown** copies its
-source. Expand earlier steps to compare versions. Choose **Add review**
+Open the task to read the latest version. On a computer, click **Report**
+or press `u` to collapse or expand it. Accepted reports start collapsed.
+Your choice holds while you stay on the task, even through revisions or
+acceptance. **Maximize report** (`Z`) works even when collapsed. Press
+`Esc` or choose **Close** to return. **Copy Markdown** copies the source
+in either view.
+
+Expand earlier steps to compare versions. Choose **Add review**
 to request another pass, or **Accept** (`m`) to finish and remove the
 worktree. If cleanup would discard work or stop programs, review the
 warning and choose **Back** to save your work or **Discard and accept**

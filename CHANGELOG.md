@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- Collapse desktop task reports with `u` or maximize them with `Z`.
+  Accepted reports start collapsed
+  ([#732](https://github.com/oodi-dev/oodi/pull/732)).
+
 ### Fixed
 
 - Highlighted counts in the sidebar and token estimates in the epic list line
