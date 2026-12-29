@@ -12,7 +12,7 @@ named after the repo. That place is the task's workspace (`src/workspaces/`,
 `Task::workspace`, `Workspace::owner`): its repository root and name, base and
 base commit, branch, worktree, session, window, and shell pane, in a
 `Workspaces` store saved to [`oodi.db`](sessions.md#sqlite) and broadcast as
-`ServerMessage::Workspaces` on connect and every change. Its lock is taken
+`ServerMessage::Workspaces` on the control socket. Its lock is taken
 after the tasks' (`Tasks` holds the store too), so a task and its workspace
 change together (the epics lock comes after the tasks' and before the
 workspaces'); readers take both as one snapshot (`Placed`, from
@@ -62,17 +62,20 @@ the next server. An active standalone workspace whose window was closed
 stays windowless until **Open**.
 
 `Tasks` (on `SessionManager`) keeps tasks and steps in separate tables.
-`Tasks::subscribe` supplies a full `tasks` list with `replace: true` on connect
-and after lag. Both `publish` and the usage `flush` compare the current
+`Tasks::subscribe` supplies full `tasks` and `workspaces` lists with
+`replace: true` [on connect and after lag](architecture.md#command-results-and-connection-recovery).
+Both `publish` and the usage `flush` compare the current
 `TaskView`s by ID with the last broadcast. Compare the whole view so a
 change in readiness, repository label or queue position reaches tabs too.
 Ignore the two server-only fields `merge_in_flight` and `model_requests`.
 
-With `replace: false`, `tasks` holds only new and changed views. When IDs
-or their order change, `order` lists every current ID in server order.
-Drop missing IDs, even when the new order is empty. A null `order` keeps
-the previous order and membership. Every message replaces `slots`, even
-if only the limit changed or was lifted.
+`Workspaces::publish` compares complete workspace records, including owner,
+Git state and window and pane IDs cleared by `forget_closed`. Both stores
+use `ws::control::list_changes`. With `replace: false`, the list holds only
+new and changed records. When IDs or their order change, `order` lists every
+current ID in server order. Drop missing IDs, even when the new order is
+empty. A null `order` keeps the previous order and membership. Every `tasks`
+message replaces `slots`, even if only the limit changed or was lifted.
 
 `create_task` and `task_action` are control commands. The WebSocket, REST (`tasks/api.rs`), and
 MCP use `tasks/control.rs` to create tasks. Its `TaskState` sums a task up for

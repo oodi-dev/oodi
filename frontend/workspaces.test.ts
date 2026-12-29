@@ -2,6 +2,7 @@
 import { expect, test } from 'bun:test';
 import type { Workspace } from './src/generated/protocol';
 import {
+  applyWorkspaces,
   describeReason,
   groupWorkspaces,
   isStale,
@@ -44,6 +45,26 @@ function workspace(id: number, change: Partial<Workspace> = {}): Workspace {
     ...change,
   };
 }
+
+test('workspace updates keep unchanged rows and follow server membership and order', () => {
+  const update = { type: 'workspaces' as const, replace: false, order: null, workspaces: [] };
+  const first = workspace(3);
+  const second = workspace(1);
+  const initial = applyWorkspaces([workspace(8)], { ...update, replace: true, workspaces: [first, second] });
+  expect(initial).toEqual([first, second]);
+  const changed = workspace(1, { owner: { task: 7 } });
+  const edited = applyWorkspaces(initial, { ...update, workspaces: [changed] });
+  expect(edited).toEqual([first, changed]);
+  expect(edited[0]).toBe(first);
+  expect(initial[1]).toBe(second);
+  const added = workspace(4);
+  const next = applyWorkspaces(edited, { ...update, workspaces: [added], order: [4, 1] });
+  expect(next).toEqual([added, changed]);
+  expect(applyWorkspaces(next, { ...update, order: [1, 4] })).toEqual([changed, added]);
+  expect(applyWorkspaces(next, { ...update, order: [4] })).toEqual([added]);
+  expect(applyWorkspaces(next, { ...update, order: [] })).toEqual([]);
+  expect(applyWorkspaces(next, { ...update, replace: true })).toEqual([]);
+});
 
 test('stale once merged and clean for the days, standalone and active only', () => {
   const quiet = workspace(1, { quiet_since: NOW - 3 * DAY });

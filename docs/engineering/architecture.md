@@ -89,11 +89,13 @@ Control commands may carry `request_id`; each gets a `command_result` with the
 same id and an optional error, sent only to its originating socket. State remains
 server-authoritative and shared, including active window/pane selection; session
 navigation in the URL is per browser. Lagging control sockets resnapshot config,
-state and the full [task list](tasks.md). Both on connect and after lag,
-`initial_messages` gets the event receiver and task list together from
-`Tasks::subscribe`. Under `sending`, it broadcasts any pending task changes
-to existing tabs, then subscribes at that exact snapshot. This keeps earlier
-updates out of the new receiver, including while serializing the full list.
+state and the full [task and workspace lists](tasks.md). On connect and
+after lag, `initial_messages` gets both lists and one event receiver from
+`Tasks::subscribe`. It locks task `sending` and publishes pending task
+changes, then `Workspaces::subscribe` locks workspace `sending` and publishes
+pending workspace changes. Subscribe under both locks so existing tabs get
+those changes and the new receiver starts just after both snapshots.
+Serialize the full lists after releasing the locks.
 Lagging PTY sockets disconnect and reconnect to a fresh replay.
 Sockets can die without closing (a laptop that slept, a VPN route change):
 the server pings control, pane, and editor sockets (`ws/keepalive.rs`) and
