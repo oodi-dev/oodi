@@ -592,8 +592,8 @@ try {
     const detail = page.locator(`[data-task-detail="${task.id}"]`);
     await detail.locator('[data-task-step-tokens]').waitFor();
     const launched = (await store<TaskView[]>(page, 'tasks')).find((t) => t.id === task.id)!;
-    const quoted = launched.steps.find((s) => s.launched)!.quoted!;
-    assert.equal(quoted.tokens, (await epic(page))!.tokens);
+    assert(!('quoted' in launched.steps.find((s) => s.launched)!));
+    assert.equal(await detail.locator('[data-task-step-tokens]').getAttribute('data-task-step-tokens'), String((await epic(page))!.tokens));
     await detail.locator('[data-task-epic-link]').click();
     await page.waitForURL(/\/epics\/1$/);
   });

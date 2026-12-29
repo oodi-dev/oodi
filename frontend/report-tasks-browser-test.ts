@@ -44,6 +44,7 @@ try {
   await settled(page);
   assert.equal(await form.getByRole('combobox', { name: 'Merging' }).count(), 0);
   await form.getByRole('textbox', { name: 'Title' }).fill('Compare measurements');
+  await form.getByRole('textbox', { name: 'Description' }).fill('Compare the two measurements.');
   await form.getByRole('textbox', { name: 'Repository' }).fill(repo);
   await form.getByRole('combobox', { name: 'Revisions' }).click();
   await page.getByRole('option', { name: 'Researcher revises' }).click();
@@ -151,8 +152,20 @@ try {
   resume.resolve();
   await page.getByText(/Cannot accept the report because/).first().waitFor();
   assert.equal(await dialog.count(), 0);
+  // Opening a task loads its text independently of its actions and list entry.
+  const fail = Promise.withResolvers<void>();
+  await page.route('**/api/tasks/1', async route => {
+    await fail.promise;
+    await route.fulfill({ status: 503 });
+  }, { times: 1 });
   await page.goto(`${OODI_TEST_URL}/tasks/1`);
+  await detail.getByText('Loading task details…').waitFor();
   await accept.waitFor();
+  assert.equal(await report.count(), 0);
+  fail.resolve();
+  await detail.getByRole('alert').getByText('Couldn’t load task details').waitFor();
+  await detail.getByRole('button', { name: 'Retry loading details' }).click();
+  await report.getByRole('heading', { name: 'Final report' }).waitFor();
   await page.setViewportSize({ width: 375, height: 720 });
   await settled(page);
   await report.locator('table').waitFor();
@@ -179,6 +192,41 @@ try {
     return body && body.scrollTop > 0 && body.scrollTop + body.clientHeight >= body.scrollHeight - 1;
   });
   assert(await conclusion.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
+  // A change elsewhere in the task must not interrupt a maximized reader.
+  const contents = reader.getByRole('region', { name: 'Report contents' });
+  const scroll = await contents.evaluate(el => el.scrollTop);
+  const stillReading = async () => {
+    assert(await reader.isVisible());
+    assert(await conclusion.isVisible());
+    assert.equal(await contents.evaluate(el => el.scrollTop), scroll);
+    assert(await detail.getByText('Compare the two measurements.').isVisible());
+  };
+  const refresh = (version: string) => page.evaluate(async version => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    useStore.setState(({ tasks }) => ({
+      tasks: tasks.map(t => t.id === 1 ? { ...t, detail_version: version } : t),
+    }));
+  }, version);
+  const refreshing = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route('**/api/tasks/1', async route => {
+    refreshing.resolve();
+    await release.promise;
+    await route.fulfill({ status: 503 });
+  }, { times: 1 });
+  await refresh('unrelated');
+  await refreshing.promise;
+  await stillReading();
+  release.resolve();
+  await detail.getByText('Couldn’t load task details').waitFor();
+  await stillReading();
+  await page.route('**/api/tasks/1', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), body: 'Updated description.' } });
+  }, { times: 1 });
+  await refresh('updated');
+  await detail.getByText('Updated description.').waitFor();
+  assert.equal(await contents.evaluate(el => el.scrollTop), scroll);
   await page.evaluate(() => navigator.clipboard.writeText(''));
   await reader.getByRole('button', { name: 'Copy Markdown' }).click();
   await settled(page);

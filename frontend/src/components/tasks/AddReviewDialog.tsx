@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReviewStage, TaskView as Task } from '../../generated/protocol';
 import { useLateAnswer } from '../../hooks/useLateAnswer';
-import { taskRef, defaultAgent, reportText } from '../../lib/tasks';
+import { taskRef, defaultAgent, reportId } from '../../lib/tasks';
 import { Banner } from '../../ui/Banner';
 import { Button } from '../../ui/Button';
 import { Dialog } from '../../ui/Dialog';
@@ -20,7 +20,7 @@ interface Props {
 /** Like the task's last stage, else a reviewer of another agent. */
 function defaultStage(task: Task | null): ReviewStage {
   // A findings-only reviewer may finish without supplying the missing report.
-  if (task?.readiness === 'report' && !reportText(task)) return { reviewer: null, fixer: 'reviewer' };
+  if (task?.readiness === 'report' && !reportId(task)) return { reviewer: null, fixer: 'reviewer' };
   return (
     task?.stages[task.stages.length - 1] ?? {
       reviewer: defaultAgent(task?.implementer.cli === 'codex' ? 'claude' : 'codex'),

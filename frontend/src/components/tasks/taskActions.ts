@@ -2,7 +2,7 @@ import type {
   Attention,
   PaneSnapshot,
   RunningProgram,
-  Step,
+  StepView as Step,
   TaskView as Task,
   Workspace,
 } from '../../generated/protocol';
@@ -16,7 +16,7 @@ import {
   dependents,
   focusPane,
   followsUp,
-  reportText,
+  reportId,
   stagesStarted,
   stepLabel,
   taskRefs,
@@ -57,7 +57,7 @@ export function taskAbilities(task: Task, workspace: Workspace | null | undefine
   const attention = task.attention;
   const current = currentStep(task);
   const open = prOpen(task);
-  const accept = task.phase === 'ready' && task.readiness === 'report' && !!reportText(task);
+  const accept = task.phase === 'ready' && task.readiness === 'report' && !!reportId(task);
   return {
     start: draft,
     startBlocked: draft && epicClosed,
@@ -68,7 +68,7 @@ export function taskAbilities(task: Task, workspace: Workspace | null | undefine
     delete: draft || finished,
     retry: !draft && !!attention && ['error', 'pr_closed', 'missing'].includes(attention.reason),
     accept,
-    createFromReport: accept || (task.accepted && !!reportText(task)),
+    createFromReport: accept || (task.accepted && !!reportId(task)),
     merge: task.phase === 'ready' && open && task.merge_requested_at == null,
     cleanUp:
       (finished || task.phase === 'ready' || task.phase === 'merged') &&
@@ -206,7 +206,7 @@ export function confirmAccept(task: Task, panes: PaneSnapshot[]): ConfirmSpec {
     title: `Accept report ${taskRef(task.id)} anyway?`,
     description: `Accepting stops the task’s agents and removes the worktree. You won’t be able to answer pending requests. ${request}`,
     actionLabel: 'Accept anyway',
-    subject: `${subject(task)}-${task.steps.length}-${requestKey(panes)}`,
+    subject: `${subject(task)}-${task.steps.length}-${reportId(task)}-${requestKey(panes)}`,
   };
 }
 
@@ -220,7 +220,7 @@ export function confirmAcceptReport(task: Task, tasks: Task[]): ConfirmSpec {
       (waiting.length ? ` ${taskRefs(waiting)} no longer ${waiting.length > 1 ? 'wait' : 'waits'} for it.` : ''),
     actionLabel: 'Accept',
     actionVariant: 'primary',
-    subject: `${subject(task)}-${task.steps.length}`,
+    subject: `${subject(task)}-${task.steps.length}-${reportId(task)}`,
   };
 }
 
@@ -319,7 +319,7 @@ export function confirmCleanUp(task: Task, tasks: Task[], workspace: Workspace |
         ? ` Removes the local and remote branch ${workspace.branch ?? ''} only if the merged pull request includes all its commits.`
         : ` The branch ${workspace?.branch ?? ''} stays.`) +
       (task.phase === 'ready' && task.outcome.type === 'report'
-        ? reportText(task)
+        ? reportId(task)
           ? ' This ends the task without accepting the report. You cannot accept it later. Choose Accept instead to deliver the report.'
           : ' This ends the task without a report.'
         : '') +
@@ -394,7 +394,7 @@ export function stepAbilities(
         : null,
     goToPane: !draft && !agentPane && paneExists(pane) ? pane : null,
     remind: asking && !!current?.launched,
-    markDone: !!current && !current.report,
+    markDone: !!current && !current.report_id,
     // Queued, it hasn't started.
     restart: !!current && !task.queued,
     fixChecks: readyOpen && (task.pr?.checks === 'failure' || !!task.pr?.failed.length),

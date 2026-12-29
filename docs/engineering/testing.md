@@ -656,7 +656,9 @@ On macOS or Linux run the isolated release benchmark with
 `cargo test --release --bin oodi compression_cost -- --ignored --nocapture`.
 It measures payload bytes and mean process CPU time over ten encodes without
 cache hits, serialization or network I/O. The fixtures use colored build
-logs and a mix of skill instructions and Rust code in a chat and a task list.
+logs and a mix of skill instructions and Rust code in a chat and 225 task
+descriptions. The initial control messages include the [task list](tasks.md)
+but omit descriptions and reports, which load when a task opens.
 A separate fixture compares 300 short spinner redraws with the former
 sync-flushed relay stream. Pane totals include the compression announcement
 and binary framing, excluding unchanged text frames.

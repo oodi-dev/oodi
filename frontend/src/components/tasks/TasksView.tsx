@@ -35,7 +35,7 @@ import type {
   AcceptMode,
   MergeMode,
   Report,
-  Step,
+  StepView as Step,
   TaskView as Task,
   TaskAction,
   Workspace,
@@ -99,6 +99,7 @@ import {
   type TaskRow,
   type TaskStage,
 } from '../../lib/tasks';
+import { useTaskDetails } from './useTaskDetails';
 import { NewTaskDialog } from './NewTaskDialog';
 import type { NewRequest } from '../../lib/newItem';
 
@@ -802,6 +803,7 @@ export function TasksView({
   const paneExists = (paneId: string | null) =>
     !!paneId && allSessions.some((s) => s.windows.some((w) => w.panes.some((p) => p.id === paneId)));
   const detailTask = showDetail ? selected : undefined;
+  const details = useTaskDetails(detailTask);
   const detailStep =
     detailTask && stepAbilities(detailTask, taskWorkspace(detailTask, workspaces), paneExists, pending);
   const agentPane = detailStep?.agentPane ?? null;
@@ -819,7 +821,7 @@ export function TasksView({
           chat: agentChat,
           fit: agentPane && agentChat !== 'shown' ? agentClaim : null,
           description: {
-            shown: !!detailTask.body && descriptionToggle,
+            shown: !!details.data?.body && descriptionToggle,
             open: descriptionOpen === detailTask.id,
           },
           timeline: taskSegments(detailTask, now).length > 0,
@@ -1424,14 +1426,14 @@ export function TasksView({
       action: 'task-toggle-report',
       keys: ['u'],
       label: 'toggle report',
-      when: inDetail(({ task }) => !!reportText(task)),
+      when: inDetail(({ task }) => !!reportText(task, details.data)),
       run: () => reportKeys.current?.toggle(),
     },
     {
       action: 'task-maximize-report',
       keys: ['Z'],
       label: 'maximize report',
-      when: inDetail(({ task }) => !!reportText(task)),
+      when: inDetail(({ task }) => !!reportText(task, details.data)),
       run: () => reportKeys.current?.maximize(),
     },
     {
@@ -1713,6 +1715,7 @@ export function TasksView({
             <TaskDetail
               key={selected.id}
               task={selected}
+              details={details}
               tasks={tasks}
               now={now}
               act={(action) => act(selected.id, action)}
@@ -1908,6 +1911,7 @@ export function TaskListRow({
 }
 
 interface DetailProps {
+  details: ReturnType<typeof useTaskDetails>;
   task: Task;
   tasks: Task[];
   now: number;
@@ -1942,6 +1946,7 @@ interface DetailProps {
 }
 
 function TaskDetail({
+  details: { data, notice },
   task,
   tasks,
   now,
@@ -2191,10 +2196,11 @@ function TaskDetail({
           </div>
         )}
       </div>
-      {task.body && (
+      {notice}
+      {data?.body && (
         // TaskDetail is keyed by task, so another task starts collapsed.
         <CollapsibleText
-          text={task.body}
+          text={data.body}
           lines={3}
           open={descriptionOpen}
           onOpenChange={() => run('task-description')}
@@ -2244,10 +2250,10 @@ function TaskDetail({
           )}
         </div>
       )}
-      <TaskReport source={reportText(task)} accepted={!!task.accepted} ref={reportKeys} />
+      <TaskReport source={reportText(task, data)} accepted={!!task.accepted} ref={reportKeys} />
       {/* After the agent while stacked. */}
       <div className="order-2 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-        <TaskFacts task={task} now={now} act={act} isBusy={isBusy} />
+        <TaskFacts data={data} task={task} now={now} act={act} isBusy={isBusy} />
         <TaskDependencies task={task} tasks={tasks} act={act} isBusy={isBusy} />
         <TaskTimelineRow
           task={task}
@@ -2261,6 +2267,7 @@ function TaskDetail({
           task={task}
           rows={rows}
           reports={{
+            data,
             changes: step.changes ? (index) => run('task-step-changes', { changesTo: index }) : undefined,
             open: reportsOpen,
             toggle: (step) => run('task-reports', { reportTo: step }),
@@ -2443,7 +2450,13 @@ const ACCEPT_LABELS: Record<AcceptMode, string> = {
 const USAGE_TIP =
   'Tokens in and out, cost when the agent reports it, and tool calls, from the agents’ telemetry, summed over the task’s steps, restarted attempts included. Active time leaves out the time the task waited for you. “—” means no telemetry: Antigravity reports none.';
 
-function TaskFacts({ task, now, act, isBusy }: { task: Task; now: number } & Pick<DetailProps, 'act' | 'isBusy'>) {
+function TaskFacts({
+  task,
+  now,
+  act,
+  isBusy,
+  data,
+}: { task: Task; now: number; data: DetailProps['details']['data'] } & Pick<DetailProps, 'act' | 'isBusy'>) {
   const time = taskTime(task, now);
   const workspace = useTaskWorkspace(task);
   const epic = useStore((s) => (task.epic == null ? undefined : s.epics.find((e) => e.id === task.epic)));
@@ -2451,13 +2464,13 @@ function TaskFacts({ task, now, act, isBusy }: { task: Task; now: number } & Pic
   // launched step's.
   const running = task.phase === 'running';
   const current = running ? task.steps[task.steps.length - 1] : [...task.steps].reverse().find((step) => step.launched);
-  const quoted = current?.launched ? current.quoted : undefined;
+  const quoted = current?.launched ? data?.steps[task.steps.indexOf(current)]?.quoted : undefined;
   const cleanedUp = workspace?.phase === 'cleaned_up';
   const mergeMode = task.outcome.type === 'pull_request' ? task.outcome.merge : null;
   const acceptMode = task.outcome.type === 'report' ? task.outcome.accept : null;
   const slots = useStore((s) => s.taskSlots);
   const switchable = !['draft', 'merged', 'done', 'canceled'].includes(task.phase) && !unstarted(task) && !cleanedUp;
-  const profile = task.request && 'profile' in task.request ? task.request.profile.trim() : null;
+  const profile = task.request?.profile?.trim();
   const branch = workspace?.branch;
   const base = workspace?.base ?? task.requested_base;
   const remember = useRemember();
@@ -2653,6 +2666,7 @@ function rowView(task: Task, row: TaskRow, progress: RowProgress, reports?: Step
       const { step } = row;
       const real = 'agent' in step ? step : undefined;
       const index = real ? task.steps.indexOf(real) : -1;
+      const report = real?.report_id && reports?.data?.steps[index]?.report;
       const agent = stepAgent(task, step);
       let state: string | null = null;
       if (!real) state = 'planned';
@@ -2663,7 +2677,7 @@ function rowView(task: Task, row: TaskRow, progress: RowProgress, reports?: Step
         label,
         description: [agent && agentLabel(agent, real?.models, real?.launched), state].filter(Boolean).join(' · '),
         status,
-        details: real && (real.launched || real.attempts.length > 0 || real.report || real.changes_from) && (
+        details: real && (real.launched || real.attempts.length > 0 || report || real.changes_from) && (
           <div className="flex flex-col gap-0.5">
             <StepStats task={task} step={real} />
             {real.changes_from && real.head && reports?.changes && (
@@ -2679,10 +2693,10 @@ function rowView(task: Task, row: TaskRow, progress: RowProgress, reports?: Step
                 </Button>
               </div>
             )}
-            {real.report && (
+            {report && (
               // Keyed by its id, so a new report reports its Show more again.
               <div data-task-report key={reportIds(task)[index]}>
-                <StepReport report={real.report} step={label} index={index} reports={reports} />
+                <StepReport report={report} step={label} index={index} reports={reports} />
               </div>
             )}
           </div>
@@ -2730,14 +2744,15 @@ function StepStats({ task, step }: { task: Task; step: Step }) {
 
 /** The detail's step reports: which show all, and the page keys' handlers. */
 interface StepReports {
+  data: DetailProps['details']['data'];
   changes?: (index: number) => void;
   open: number[];
   toggle: (step: number) => void;
   onToggleShown: (step: number, shown: boolean) => void;
 }
 
-/** Names each step's report, by its index and summary; null for steps without one. */
-const reportIds = (task: Task) => task.steps.map((step, i) => (step.report ? `${i}:${step.report.summary}` : null));
+/** Names each step's report, by its index and content ID; null for steps without one. */
+const reportIds = (task: Task) => task.steps.map((step, i) => (step.report_id ? `${i}:${step.report_id}` : null));
 
 /** The steps of `task` whose report `set` names. */
 const reportSteps = (task: Task, set: { task: number; ids: string[] } | null) => {
