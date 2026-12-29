@@ -75,3 +75,47 @@ for (const path of ['/ws/pane/id?mirror=1', '/ws/chat/id?chat=id&since=3', '/ws/
     expect(seen).not.toContain('stale');
   });
 }
+
+for (const pane of [false, true]) {
+  test(`handler errors keep queued ${pane ? 'pane' : 'JSON'} messages flowing`, async () => {
+    const seen: string[] = [];
+    const errors: unknown[] = [];
+    const original = globalThis.reportError;
+    globalThis.reportError = (error) => errors.push(error);
+    const done = Promise.withResolvers<void>();
+    const socket = { close: () => done.reject(new Error('socket closed')) } as WebSocket;
+    const receive = (data: string) => {
+      seen.push(data);
+      if (data === 'end') done.resolve();
+      else if (data !== 'next') throw new Error(data);
+    };
+    const dispose = receiveOutput(socket, {
+      text: receive,
+      binary: pane ? (bytes) => receive(new TextDecoder().decode(bytes)) : undefined,
+    });
+    const send = (data: unknown) => socket.onmessage!({ data } as MessageEvent);
+    try {
+      if (pane) send(header);
+      send('plain');
+      send(compressed('compressed', pane));
+      send('queued text');
+      send(compressed('next', pane));
+      send('end');
+      await done.promise;
+      expect(seen).toEqual(['plain', 'compressed', 'queued text', 'next', 'end']);
+      expect(errors).toEqual([new Error('plain'), new Error('compressed'), new Error('queued text')]);
+    } finally {
+      dispose();
+      globalThis.reportError = original;
+    }
+  });
+}
+
+test('invalid UTF-8 closes a compressed JSON socket', async () => {
+  const seen: string[] = [];
+  const client = connection(false, seen);
+  client.send(new Uint8Array(deflateSync(new Uint8Array([0xff]))).buffer);
+  client.send('stale');
+  await client.closed;
+  expect(seen).toEqual([]);
+});

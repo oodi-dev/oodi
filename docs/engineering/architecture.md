@@ -100,7 +100,8 @@ and text otherwise. A pane first announces
 message with one byte (0 raw, 1 deflate). Without the announcement binary
 messages are raw terminal bytes. Pane text and all client frames stay unchanged.
 
-Messages below 1 KiB skip compression. Larger ones go to blocking workers
+Pane output below 128 bytes and JSON below 1 KiB skip compression.
+Larger messages go to blocking workers
 (up to four encodes at once) and stay plain if compression would expand them.
 A FIFO shares in-flight and finished results for identical input bytes and
 frame type, after per-client config changes. It retains up to 32 entries and
@@ -108,7 +109,8 @@ frame type, after per-client config changes. It retains up to 32 entries and
 Each socket awaits its writes in order. The browser handles plain output
 synchronously unless an earlier message is inflating. Liveness watches the
 original events immediately. Decode failures close the socket, and reconnects
-discard pending work and start with a new queue.
+discard pending work and start with a new queue. Application handler errors
+are reported to the browser and subsequent messages still run.
 
 ## Command results and connection recovery
 

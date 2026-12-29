@@ -5,7 +5,6 @@ use crate::tasks::tests::manager;
 use crate::AppState;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
-#[cfg(unix)]
 use std::io::Read;
 use tokio_tungstenite::{connect_async, tungstenite::Message as Frame};
 use uuid::Uuid;
@@ -171,9 +170,17 @@ async fn chat_snapshot_live_and_resume() {
 #[cfg(unix)]
 #[tokio::test]
 async fn pane_replay_and_live_echo() {
-    let (_state, url, pane) = server(false).await;
+    for relay in [false, true] {
+        check_pane(relay).await;
+    }
+}
+
+#[cfg(unix)]
+async fn check_pane(relay: bool) {
+    let (_state, url, pane) = server(relay).await;
     let url = format!("{url}/pane/{pane}?deflate=");
-    let (mut shell, _) = connect_async(format!("{url}remote")).await.unwrap();
+    let hint = if relay { "relay" } else { "remote" };
+    let (mut shell, _) = connect_async(format!("{url}{hint}")).await.unwrap();
     assert_eq!(next(&mut shell).await, Frame::text(PANE_HEADER));
     shell
         .send(Frame::binary(b"printf '%65536sDONE%d\\n' x 42\r".to_vec()))
@@ -200,7 +207,7 @@ async fn pane_replay_and_live_echo() {
         }
     }
     for hint in ["remote", "relay", "remote"] {
-        let tagged = hint == "remote";
+        let tagged = relay || hint == "remote";
         let (mut client, _) = connect_async(format!("{url}{hint}&mirror=1"))
             .await
             .unwrap();
@@ -235,6 +242,34 @@ async fn pane_replay_and_live_echo() {
                 break;
             }
         }
+    }
+}
+
+fn redraws() -> Vec<Bytes> {
+    (0..300)
+        .map(|i| {
+            let spinner = ["⠋", "⠙", "⠹", "⠸"][i % 4];
+            let row = format!("\r\x1b[2K\x1b[36m{spinner}\x1b[0m Reviewing changes in the working tree ({i:03})\r\n");
+            Bytes::from(format!("\x1b[6A{}", row.repeat(6)))
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn relayed_redraws_compress_independently() {
+    let encoding = Encoding::new(Some("relay"), true);
+    for redraw in redraws() {
+        assert!(redraw.len() < 1024);
+        let Message::Binary(frame) = encoding.pane(redraw.clone()).await else {
+            panic!("expected pane data");
+        };
+        assert_eq!(frame[0], 1);
+        assert!(frame.len() < redraw.len() / 2);
+        let mut decoded = Vec::new();
+        flate2::read::ZlibDecoder::new(&frame[1..])
+            .read_to_end(&mut decoded)
+            .unwrap();
+        assert_eq!(decoded, redraw);
     }
 }
 
@@ -275,12 +310,13 @@ async fn compression_cost() {
 
     fn measure(label: &str, frames: &[Bytes], pane: bool) {
         let plain: usize = frames.iter().map(Bytes::len).sum();
+        let threshold = if pane { MIN_PANE_BYTES } else { MIN_JSON_BYTES };
         let start = cpu_ms();
         let mut wire = 0;
         for _ in 0..10 {
             wire = if pane { PANE_HEADER.len() } else { 0 };
             for data in frames {
-                wire += if data.len() < MIN_BYTES {
+                wire += if data.len() < threshold {
                     data.len() + usize::from(pane)
                 } else {
                     encode(data, pane).map_or(data.len() + usize::from(pane), |out| out.len())
@@ -311,6 +347,21 @@ async fn compression_cost() {
         })
         .collect();
     measure("replay", &frames, true);
+
+    let redraws = redraws();
+    measure("redraws", &redraws, true);
+    // Former relay protocol: one raw stream, sync-flushed with a u32 per frame.
+    let mut stream = flate2::Compress::new(Compression::new(6), false);
+    let mut wire = r#"{"type":"compression","format":"deflate-raw"}"#.len();
+    for data in &redraws {
+        let mut out = Vec::with_capacity(2048);
+        stream
+            .compress_vec(data, &mut out, flate2::FlushCompress::Sync)
+            .unwrap();
+        assert!(out.len() < out.capacity());
+        wire += 4 + out.len();
+    }
+    println!("redraws with former relay stream: {wire} bytes");
 
     let mut mgr = manager();
     let session = mgr.create_session(None).await;

@@ -6,7 +6,9 @@ use std::io::Write;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use tokio::sync::Semaphore;
 
-const MIN_BYTES: usize = 1024;
+// Skip typing echo, but compress the short redraws of terminal apps.
+const MIN_PANE_BYTES: usize = 128;
+const MIN_JSON_BYTES: usize = 1024;
 pub const PANE_HEADER: &str = r#"{"type":"compression","format":"deflate"}"#;
 
 #[derive(Clone, Copy)]
@@ -30,8 +32,10 @@ impl Encoding {
         if !self.deflate {
             return Message::Binary(bytes);
         }
-        if let Some(encoded) = compressed(&bytes, true).await {
-            return Message::Binary(encoded);
+        if bytes.len() >= MIN_PANE_BYTES {
+            if let Some(encoded) = compressed(&bytes, true).await {
+                return Message::Binary(encoded);
+            }
         }
         let mut raw = Vec::with_capacity(1 + bytes.len());
         raw.push(0);
@@ -40,7 +44,7 @@ impl Encoding {
     }
 
     pub async fn json(self, json: String) -> Message {
-        if self.deflate && json.len() >= MIN_BYTES {
+        if self.deflate && json.len() >= MIN_JSON_BYTES {
             let bytes = Bytes::from(json);
             if let Some(encoded) = compressed(&bytes, false).await {
                 return Message::Binary(encoded);
@@ -94,9 +98,6 @@ impl Recent {
 }
 
 async fn compressed(input: &Bytes, pane: bool) -> Option<Bytes> {
-    if input.len() < MIN_BYTES {
-        return None;
-    }
     static RECENT: LazyLock<Mutex<Recent>> = LazyLock::new(Default::default);
     static SLOTS: Semaphore = Semaphore::const_new(4);
     let permit = SLOTS.acquire().await.ok()?;

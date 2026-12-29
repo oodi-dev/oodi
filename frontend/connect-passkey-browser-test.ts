@@ -168,6 +168,15 @@ try {
   assert(bearer.status === 401, `Bearer over the relay: ${bearer.status}`);
   assert(bearer.headers.get('x-oodi-login') === 'passkey', 'the 401 should ask for a passkey');
 
+  let compressedPane = false;
+  page.on('websocket', (socket) => {
+    const url = new URL(socket.url());
+    if (!url.pathname.startsWith('/ws/pane/') || url.searchParams.get('deflate') !== 'relay') return;
+    socket.on('framereceived', ({ payload }) => {
+      if (Buffer.isBuffer(payload) && payload[0] === 1) compressedPane = true;
+    });
+  });
+
   // Enroll through a one-time link; the app opens signed in.
   const link = cli('connect-enroll');
   assert(link.startsWith(`${origin}/connect/enroll#code=`), 'expected an enrollment link');
@@ -186,8 +195,10 @@ try {
   assert(!new URL(spent.url()).hash, 'spent code remained in address');
   await spent.close();
   await page.locator('.wterm').first().click();
-  await page.keyboard.type('echo relayed-$((40 + 2))\n');
+  compressedPane = false;
+  await page.keyboard.type("printf '%384s\\nrelayed-%d\\n' x 42\n");
   await page.waitForFunction(() => document.body.innerText.includes('relayed-42'));
+  await poll(() => compressedPane, { message: 'compressed live output on the relayed pane' });
   const cookies = await context.cookies();
   assert(
     cookies.some((c) => c.name === '__Host-oodi_session' && c.httpOnly && c.secure && c.sameSite === 'Strict'),

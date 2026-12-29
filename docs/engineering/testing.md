@@ -650,12 +650,16 @@ exit 1.
 
 `compression-browser-test.ts` requests the remote encoding on a loopback
 stack and checks pane replay, a config change, a chat snapshot and reconnects.
+`connect-passkey-browser-test.ts` checks that a live redraw compresses through
+the relay listener with the loopback hostname hint.
 On macOS or Linux run the isolated release benchmark with
 `cargo test --release --bin oodi compression_cost -- --ignored --nocapture`.
 It measures payload bytes and mean process CPU time over ten encodes without
 cache hits, serialization or network I/O. The fixtures use colored build
-logs and a mix of skill instructions and Rust code in a chat and a task list. The pane total includes the
-compression announcement and binary tags, excluding unchanged text frames.
+logs and a mix of skill instructions and Rust code in a chat and a task list.
+A separate fixture compares 300 short spinner redraws with the former
+sync-flushed relay stream. Pane totals include the compression announcement
+and binary framing, excluding unchanged text frames.
 
 ### Typing beside a busy pane
 

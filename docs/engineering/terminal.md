@@ -10,8 +10,9 @@
   resize the PTY. Followers and mirrors apply the sizes in stream order. A
   local resize would reflow and clear the prompt without a shell redraw.
   [Remote output compression](architecture.md#remote-socket-compression)
-  applies to replay and live data after coalescing. No write waits for
-  more output. The browser applies `size`, `ready` and input mode changes in
+  applies to replay and live data after coalescing. Short redraws of at
+  least 128 bytes can compress, while typing echo usually skips the encoder.
+  No write waits for more output. The browser applies `size`, `ready` and input mode changes in
   order with the bytes around them, including on mirror sockets.
   `portable-pty` only opens the PTY and spawns the shell: oodi keeps its own
   close-on-exec master fd, sizes it with `TIOCSWINSZ`, and reaps the shell with

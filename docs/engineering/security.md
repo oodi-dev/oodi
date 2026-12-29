@@ -45,10 +45,17 @@ It confers no authority. Only the tunnel marks a request relayed. Authentication
 Host, Origin and surface restrictions apply before compression. Cookies,
 authentication headers and pairing exchanges stay outside the compressed data.
 
-Each server message starts with an empty dictionary, including live pane
-output. An attacker who can influence one message and observe encrypted
-traffic lengths cannot use it to probe another message's dictionary. A single
-replay, chat or task can still mix untrusted text with sensitive content.
+The former oodi connect pane stream kept a dictionary across writes.
+An observer who could influence later output and measure encrypted lengths
+could probe for matches with earlier sensitive terminal output. To remove
+that cross-message leak, even live pane output starts each message with an
+empty dictionary. Repeated redraws can therefore cost more bandwidth over
+oodi connect, especially when most repetition is across frames. In the
+[spinner benchmark](testing.md#remote-sockets), 300 redraws took about
+28 KB with independent messages and 10 KB with the former stream, down
+from 115 KB plain.
+
+A single replay, chat or task can still mix untrusted text with sensitive content.
 An observer able to vary that text repeatedly and measure lengths could infer
 matches within that message. Keep credentials out of these messages and avoid
 reflecting attacker-controlled strings alongside secrets. The shared cache

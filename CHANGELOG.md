@@ -16,9 +16,9 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
-- Remote tabs transfer less data when opening terminals, chats and the task
-  list over Tailscale or oodi connect
-  ([T546](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A546-compress-remote-sockets)).
+- Tabs transfer less data when opening terminals over Tailscale and when
+  loading chats and the task list over Tailscale or oodi connect
+  ([#737](https://github.com/oodi-dev/oodi/pull/737)).
 
 ### Fixed
 

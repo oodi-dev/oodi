@@ -26,21 +26,33 @@ export function receiveOutput(socket: WebSocket, { text, binary }: Handlers): ()
   let tagged = false;
   let disposed = false;
   let pending: Promise<void> | undefined;
+  // Report application errors as a native message listener would. Keep draining the queue.
+  const deliver = (data: string | Uint8Array) => {
+    try {
+      if (typeof data === 'string') text(data);
+      else binary?.(data);
+    } catch (error) {
+      if (typeof reportError === 'function') reportError(error);
+      else
+        queueMicrotask(() => {
+          throw error;
+        });
+    }
+  };
   const handle = (data: string | ArrayBuffer) => {
     if (disposed) return;
     if (typeof data === 'string') {
       if (binary && data === '{"type":"compression","format":"deflate"}') tagged = true;
-      else text(data);
+      else deliver(data);
       return;
     }
     if (binary && (!tagged || new Uint8Array(data)[0] === 0)) {
-      binary(new Uint8Array(data, tagged ? 1 : 0));
+      deliver(new Uint8Array(data, tagged ? 1 : 0));
       return;
     }
     return inflate(data, binary ? 1 : 0).then((decoded) => {
       if (disposed) return;
-      if (binary) binary(new Uint8Array(decoded));
-      else text(new TextDecoder().decode(decoded));
+      deliver(binary ? new Uint8Array(decoded) : new TextDecoder('utf-8', { fatal: true }).decode(decoded));
     });
   };
   socket.onmessage = ({ data }) => {
