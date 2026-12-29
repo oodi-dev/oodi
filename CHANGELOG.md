@@ -17,7 +17,7 @@ actions, saved state, and API types can change in any release.
 ### Fixed
 
 - Workspace changes use less bandwidth on servers with many workspaces
-  ([T548](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A548-workspace-deltas)).
+  ([#734](https://github.com/oodi-dev/oodi/pull/734)).
 - Pane switches on slower connections no longer wait behind the entire task
   history on each task update
   ([#733](https://github.com/oodi-dev/oodi/pull/733)).
