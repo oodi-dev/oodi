@@ -56,7 +56,7 @@ type Task = {
     reminded: boolean;
     usage: { requests: number; tool_calls: number } | null;
     waits: { reason: string; until: number | null }[];
-    report?: unknown;
+    report_id: string | null;
   }[];
   usage: { tool_calls: number } | null;
 };
@@ -943,9 +943,9 @@ try {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const tasks = useStore.getState().tasks as Task[];
     useStore.setState({
-      tasks: tasks.map((t) => (t.id === 1 ? { ...t, steps: t.steps.map((s) => ({ ...s, report: null })) } : t)),
+      tasks: tasks.map((t) => (t.id === 1 ? { ...t, steps: t.steps.map((s) => ({ ...s, report_id: null })) } : t)),
     });
-    return tasks.find((t) => t.id === 1)!.steps.map((s) => s.report);
+    return tasks.find((t) => t.id === 1)!.steps.map((s) => s.report_id);
   });
   await settled(page);
   await findings.waitFor({ state: 'detached' });
@@ -954,7 +954,7 @@ try {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const tasks = useStore.getState().tasks as Task[];
     useStore.setState({
-      tasks: tasks.map((t) => (t.id === 1 ? { ...t, steps: t.steps.map((s, i) => ({ ...s, report: reports[i] })) } : t)),
+      tasks: tasks.map((t) => (t.id === 1 ? { ...t, steps: t.steps.map((s, i) => ({ ...s, report_id: reports[i] })) } : t)),
     });
   }, reports);
   await settled(page);
@@ -965,27 +965,26 @@ try {
   await findings.waitFor();
   await pressKey(page, 'V');
   // Reports replaced in place (new summaries) still offer V: each new one says it has a Show more.
+  await page.route('**/api/tasks/1', async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    for (const step of data.steps) if (step.report) step.report.summary += ' (again)';
+    await route.fulfill({ response, json: data });
+  }, { times: 1 });
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const tasks = useStore.getState().tasks as Task[];
     useStore.setState({
-      tasks: tasks.map((t) =>
-        t.id !== 1
-          ? t
-          : {
-              ...t,
-              steps: t.steps.map((s) => {
-                const report = s.report as { summary: string } | null | undefined;
-                return report ? { ...s, report: { ...report, summary: `${report.summary} (again)` } } : s;
-              }),
-            },
-      ),
+      tasks: tasks.map((t) => t.id !== 1 ? t : {
+        ...t, detail_version: 'replacement',
+        steps: t.steps.map((s) => ({ ...s, report_id: s.report_id && s.report_id + '-new' })),
+      }),
     });
   });
+  await detail.getByText('Decided and noted it. (again)').waitFor();
   await settled(page);
   await expectPageHints(page, ['V: show reports']);
   await findings.waitFor({ state: 'detached' });
-  await detail.getByText('Decided and noted it.').waitFor();
   // Every step taken shows how long it took.
   for (const time of await detail.locator('[data-task-step] [data-task-time]').allTextContents()) {
     assert.match(time, /^(\d+s|\d+m \d+s)$/);
@@ -1367,18 +1366,18 @@ try {
     state.navigateFn('/tasks');
     return true;
   });
+  const longSummary = 'a'.repeat(200);
+  await phone.route('**/api/tasks/1', async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.steps[0].report.summary = longSummary;
+    await route.fulfill({ response, json: data });
+  });
   await phone.locator('[data-task-row="1"]').click();
   await phone.waitForURL(/\/tasks\/1$/);
   const phoneDetail = phone.locator('[data-task-detail="1"]');
   assert.equal(await phone.locator('[data-task-row="1"]').count(), 0, 'the list gives way to the task');
   assert((await phoneDetail.boundingBox())!.width > 300, 'the task takes the width');
-  const longSummary = 'a'.repeat(200);
-  await phone.evaluate(async (summary) => {
-    const { useStore } = await import('/src/state/store.tsx' as string);
-    const [task] = useStore.getState().tasks;
-    const [step, ...rest] = task.steps;
-    useStore.setState({ tasks: [{ ...task, steps: [{ ...step, report: { ...step.report, summary } }, ...rest] }] });
-  }, longSummary);
   const phoneStep = phoneDetail.locator('[data-task-step="implement"]');
   await phoneStep.getByRole('button', { name: 'Show more' }).click();
   const summary = phoneStep.getByText(longSummary, { exact: true });
@@ -1712,13 +1711,21 @@ try {
   assert.equal(edited.status, 0, edited.stderr);
   assert.equal(draftOf().title, 'Draft edited');
   assert.equal(draftOf().request.fallback_repo, parent);
+  await draftDetail.locator('[data-task-description]').getByText('Edited body.').waitFor();
   const notDraft = cli(['edit', '2', 'Not a draft']);
   assert.notEqual(notDraft.status, 0);
   assert.match(notDraft.stderr, /isn't a draft/);
+  // A previous save must not lock the next opening if its request fails.
+  await page.route(`**/api/tasks/${draftId}`, route => route.fulfill({ status: 503 }), { times: 1 });
+  await editButton.click();
+  await draftForm.getByRole('button', { name: 'Retry loading details' }).waitFor();
+  await draftForm.getByRole('button', { name: 'Close', exact: true }).click();
+  await draftForm.waitFor({ state: 'hidden' });
   // Changed settings are saved with the draft instead.
   await editDraft(draftId);
   await draftTitle.waitFor();
   assert.equal(await draftTitle.inputValue(), 'Draft edited');
+  assert.equal(await draftForm.getByRole('textbox', { name: 'Description' }).inputValue(), 'Edited body.');
   await draftForm.getByRole('combobox', { name: 'Merging' }).click();
   await page.getByRole('option', { name: 'Merge once checks pass' }).click();
   await draftForm.getByRole('button', { name: 'Save draft' }).click();
@@ -1767,7 +1774,33 @@ try {
   await secondForm.waitFor({ state: 'hidden' });
   assert.equal(secondOf().request.profile, undefined);
   assert.equal(secondOf().request.repo, repo);
+  // The dependency saves first. Undo it after the rest of the edit is refused.
   await editDraft(second.id);
+  await secondForm.getByRole('combobox', { name: 'Wait for' }).click();
+  await page.getByRole('option', { name: `T${draftId} Draft edited` }).click();
+  await secondTitle.fill('x'.repeat(201));
+  await secondForm.getByRole('button', { name: 'Save draft' }).click();
+  await secondForm.getByRole('alert').getByText(/title is longer than 200 characters/).waitFor();
+  assert.deepEqual(secondOf().dependencies, [{ task: Number(draftId), on_cancel: 'cancel' }]);
+  await secondForm.getByRole('button', { name: `Don't wait for T${draftId}` }).click();
+  await secondTitle.fill('Second draft');
+  await secondForm.getByRole('button', { name: 'Save draft' }).click();
+  await secondForm.waitFor({ state: 'hidden' });
+  assert.deepEqual(secondOf().dependencies, []);
+  await editDraft(second.id);
+  // Membership can change in another tab while the draft stays open.
+  const startSecond = secondForm.getByRole('button', { name: 'Start', exact: true });
+  await startSecond.waitFor();
+  const parked = await page.request.post(`${url}/api/epics`, { headers, data: { title: 'Parked drafts' } });
+  assert(parked.ok());
+  const { id: parkingEpic } = await parked.json();
+  const moveSecond = (epic: number | null) =>
+    command(page, { type: 'task_action', id: second.id, action: { type: 'set_epic', epic } });
+  await moveSecond(parkingEpic);
+  await command(page, { type: 'epic_action', id: parkingEpic, action: { type: 'close' } });
+  await poll(() => startSecond.isDisabled());
+  await moveSecond(null);
+  await poll(() => startSecond.isEnabled());
   await secondForm.getByRole('button', { name: 'Delete', exact: true }).click();
   await confirmation.getByRole('button', { name: 'Delete', exact: true }).click();
   await page.locator(`[data-task-row="${second.id}"]`).waitFor({ state: 'detached' });

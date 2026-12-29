@@ -12,7 +12,7 @@ named after the repo. That place is the task's workspace (`src/workspaces/`,
 `Task::workspace`, `Workspace::owner`): its repository root and name, base and
 base commit, branch, worktree, session, window, and shell pane, in a
 `Workspaces` store saved to [`oodi.db`](sessions.md#sqlite) and broadcast as
-`ServerMessage::Workspaces` on connect and every change. Its lock is taken
+`ServerMessage::Workspaces` on the control socket. Its lock is taken
 after the tasks' (`Tasks` holds the store too), so a task and its workspace
 change together (the epics lock comes after the tasks' and before the
 workspaces'); readers take both as one snapshot (`Placed`, from
@@ -62,17 +62,31 @@ the next server. An active standalone workspace whose window was closed
 stays windowless until **Open**.
 
 `Tasks` (on `SessionManager`) keeps tasks and steps in separate tables.
-`Tasks::subscribe` supplies a full `tasks` list with `replace: true` on connect
-and after lag. Both `publish` and the usage `flush` compare the current
+`Tasks::subscribe` supplies full `tasks` and `workspaces` lists with
+`replace: true` [on connect and after lag](architecture.md#command-results-and-connection-recovery).
+Both `publish` and the usage `flush` compare the current
 `TaskView`s by ID with the last broadcast. Compare the whole view so a
 change in readiness, repository label or queue position reaches tabs too.
-Ignore the two server-only fields `merge_in_flight` and `model_requests`.
+`tasks/view.rs` builds the views directly from borrowed tasks. Both full
+lists and updates omit descriptions (including the draft request's copy),
+reports, quoted epic context and per-attempt usage. Keep total step usage
+and the timeline's preview of up to 120 characters from the first line.
+`report_id` fingerprints each report including findings. `detail_version`
+covers the descriptions, report IDs and quoted context. Changes to these
+fields reach an open task even when its preview and status stay the same.
+Usage alone leaves the version unchanged.
 
-With `replace: false`, `tasks` holds only new and changed views. When IDs
-or their order change, `order` lists every current ID in server order.
-Drop missing IDs, even when the new order is empty. A null `order` keeps
-the previous order and membership. Every message replaces `slots`, even
-if only the limit changed or was lifted.
+The browser reads the full task through the existing authenticated
+`GET /api/tasks/{id}`, with the same access checks in team mode. Keep
+`Task` and `Step` intact for persistence and automation.
+
+`Workspaces::publish` compares complete workspace records, including owner,
+Git state and window and pane IDs cleared by `forget_closed`. Both stores
+use `ws::control::list_changes`. With `replace: false`, the list holds only
+new and changed records. When IDs or their order change, `order` lists every
+current ID in server order. Drop missing IDs, even when the new order is
+empty. A null `order` keeps the previous order and membership. Every `tasks`
+message replaces `slots`, even if only the limit changed or was lifted.
 
 `create_task` and `task_action` are control commands. The WebSocket, REST (`tasks/api.rs`), and
 MCP use `tasks/control.rs` to create tasks. Its `TaskState` sums a task up for
@@ -339,8 +353,10 @@ permits discarding changes and commits and stopping those programs.
 The cleanup transaction saves `accepted`, `Done` and the cleaned workspace
 together and records `task.accepted` in team mode. Plain cleanup leaves
 `accepted` false.
-The text stays in the step history until deletion. In the frontend,
-`reportText` in `frontend/src/lib/tasks.ts` mirrors `Task::report_text`.
+The text stays in the step history until deletion. `Task::report_step`
+selects the delivery for both `Task::report_text` and the list's zero-based
+`report_step`. The frontend uses its ID for readiness and acceptance and
+reads its Markdown from the loaded task with `reportText`.
 The desktop detail renders it with `AgentMarkdown` inline and in a size L
 `Dialog`. The report starts open until accepted. A manual toggle (`u` or
 the Report button) overrides that default across revisions and acceptance

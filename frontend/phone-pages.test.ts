@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { retryPending, stepReport, taskBar, taskFixes, taskSince } from './src/components/phone/taskPage';
 import { confirmAcceptReport, confirmAutoAccept, confirmAutoMerge, confirmMergeNow, confirmRetry, stepAbilities, taskAbilities } from './src/components/tasks/taskActions';
-import type { AttentionReason, EpicView, SessionSnapshot, Step, TaskView as Task } from './src/generated/protocol';
+import type { AttentionReason, EpicView, SessionSnapshot, StepView as Step, Task as TaskDetail, TaskView as Task } from './src/generated/protocol';
 import { lastWords } from './src/lib/chat/lastWords';
 import type { ChatView, Row } from './src/lib/chat/model';
 import type { LadderState } from './src/lib/ladder';
@@ -9,7 +9,7 @@ import { nextNeed } from './src/lib/phoneNext';
 import { agentState, placeAbove, placeName, placesAbove, subpage, subpagePath } from './src/lib/phonePlaces';
 import { promptState } from './src/lib/chat/prompt';
 import { plain } from './src/lib/plain';
-import { reportStep, reportText, taskOutcome } from './src/lib/tasks';
+import { reportText, taskOutcome } from './src/lib/tasks';
 
 const REPORT = { type: 'report', accept: 'manual' } as const;
 const task = (id: number, more: object = {}) =>
@@ -34,9 +34,9 @@ const task = (id: number, more: object = {}) =>
     ...more,
   }) as unknown as Task;
 const step = (more: object = {}) =>
-  ({ kind: 'implement', stage: null, launched: true, started_at: 10, ended_at: null, report: null, pane_id: 'p', ...more }) as Step;
+  ({ kind: 'implement', stage: null, launched: true, started_at: 10, ended_at: null, report_id: null, pane_id: 'p', ...more }) as Step;
 const done = (summary: string, ended_at = 20) =>
-  step({ ended_at, report: { kind: 'done', summary, findings: null, by_user: false } });
+  step({ ended_at, report_id: summary });
 const pr = (more: object = {}) => ({ forge: 'github', number: 7, status: 'open', failed: [], ...more });
 const stopped = (reason: AttentionReason, more: object = {}) =>
   task(1, { attention: { reason, message: null, pane_id: null, since: 5 }, steps: [step()], ...more });
@@ -91,7 +91,7 @@ describe('the bar', () => {
     const ready = { phase: 'ready', steps: [done('Done')] };
     const merge = task(1, { ...ready, readiness: 'mergeable', pr: pr() });
     expect(barOf(merge)).toBe('merge');
-    expect(barOf(task(1, { ...ready, readiness: 'report', outcome: REPORT }))).toBe('accept');
+    expect(barOf(task(1, { ...ready, report_step: 0, readiness: 'report', outcome: REPORT }))).toBe('accept');
     expect(barOf(task(1, { phase: 'draft' }))).toBe('start');
     expect(barOf(task(1))).toBe('message');
     // Merging before the checks pass is in the menu.
@@ -130,8 +130,10 @@ describe('what a stop offers', () => {
 
   test('says what retrying and accepting do', () => {
     expect(confirmRetry(stopped('pr_closed')).description).toContain('looks at the pull request again');
-    const accepted = task(1, { phase: 'ready', readiness: 'report', outcome: REPORT, steps: [done('Done')] });
+    const accepted = task(1, { phase: 'ready', report_step: 0, readiness: 'report', outcome: REPORT, steps: [done('Done')] });
     const waits = task(2, { phase: 'blocked', dependencies: [{ task: 1, on_cancel: 'cancel' }] });
+    const revised = { ...accepted, steps: [done('Revised')] };
+    expect(confirmAcceptReport(accepted, []).subject).not.toBe(confirmAcceptReport(revised, []).subject);
     expect(confirmAcceptReport(accepted, [accepted, waits]).description).toContain('T2 no longer waits for it.');
   });
 });
@@ -235,32 +237,18 @@ describe('what was said last', () => {
     expect(plain('## Title\n\n- [one](a.md)\n- `__init__`\n\n```ts\nx\n```')).toBe('Title one __init__ x');
   });
 
-  test("is a task's newest report, or a step's", () => {
-    const item = task(1, { steps: [done('First'), done('Second'), step()] });
-    expect(stepReport(item)?.report.summary).toBe('Second');
-    expect(stepReport(item, 0)?.report.summary).toBe('First');
-    expect(stepReport(item, 2)).toBeNull();
-    expect(stepReport(item, 9)).toBeNull();
-  });
-
-  test('is the report that accepting delivers, on a task for one', () => {
-    const research = done('Complete research');
-    const review = (summary: string, by_user = false) =>
-      step({ kind: 'review', stage: 0, report: { kind: 'done', summary, findings: null, by_user } });
-    const of = (steps: Step[], fixer = 'implementer') => task(1, { outcome: REPORT, stages: [{ fixer }], steps });
-    for (const last of [review('Looks good'), review('Marked done by the user.', true)]) {
-      const item = of([research, last]);
-      expect(stepReport(item)?.report.summary).toBe('Complete research');
-      expect(stepReport(item)?.report.summary).toBe(reportText(item)!);
-      // The review stays readable from its step.
-      expect(stepReport(item, 1)?.report.summary).toBe(last.report!.summary);
-    }
-    const skipped = { ...research, report: { ...research.report!, summary: 'Marked done by the user.', by_user: true } };
-    expect(stepReport(of([research, skipped]))?.index).toBe(0);
-    expect(stepReport(of([research, review('Rewritten')], 'reviewer'))?.report.summary).toBe('Rewritten');
-    // Before there is one, the newest.
-    expect(reportStep(of([review('Looks good')]))).toBeUndefined();
-    expect(stepReport(of([review('Looks good')]))?.report.summary).toBe('Looks good');
+  test('reads a selected step, the delivered report, or the latest report from the loaded task', () => {
+    const item = task(1, { steps: [done('a'), done('b'), step()] });
+    const data = { steps: [{ report: { summary: 'Complete research' } }, { report: { summary: 'Looks good' } }, {report: null}] } as TaskDetail;
+    expect(stepReport(item, undefined)).toBeNull();
+    expect(stepReport(item, data)?.report.summary).toBe('Looks good');
+    expect(stepReport(item, data, 0)?.report.summary).toBe('Complete research');
+    expect(stepReport(item, data, 2)).toBeNull();
+    expect(stepReport(item, data, 9)).toBeNull();
+    const delivered = { ...item, outcome: REPORT, report_step: 0 };
+    expect(stepReport(delivered, data)?.report.summary).toBe('Complete research');
+    expect(stepReport(delivered, data)?.report.summary).toBe(reportText(delivered, data)!);
+    expect(stepReport(delivered, data, 1)?.report.summary).toBe('Looks good');
   });
 
   test('is how it ended', () => {

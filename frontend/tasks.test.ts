@@ -1,5 +1,5 @@
 // Run with `just test-frontend` (bun test).
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { additionalRequests, attentionDescription, confirmAccept, confirmCleanUp, confirmRestart, showsAttention, stepAbilities, taskAbilities } from './src/components/tasks/taskActions';
 import { cliLabel, CHAT_AGENTS, TASK_AGENTS } from './src/lib/agents';
 import { AGENT_CLIS, type AttentionReason, type Readiness, type SessionSnapshot, type TaskView as Task, type Workspace } from './src/generated/protocol';
@@ -24,6 +24,7 @@ import {
   formatStepUsage,
   formatTimeSpent,
   groupTasks,
+  loadTaskDetails,
   matchesTaskFilter,
   paneRole,
   pendingTaskAgents,
@@ -79,7 +80,8 @@ function task(id: number, change: Partial<Task> = {}): Task {
   return {
     id,
     title: `Task T${id}`,
-    body: '',
+    detail_version: 'initial',
+    report_step: null,
     repo: '/r',
     repo_name: null,
     readiness: null,
@@ -93,6 +95,13 @@ function task(id: number, change: Partial<Task> = {}): Task {
     planner_questions: spec.planner_questions,
     implementer_questions: spec.implementer_questions,
     reviewer_questions: spec.reviewer_questions,
+    interface: 'tui',
+    permissions: 'auto',
+    blocked: null,
+    released_workspace: null,
+    epic: null,
+    owner: null,
+    limit_wait: null,
     created_at: 0,
     finished_at: null,
     phase: 'running',
@@ -103,7 +112,6 @@ function task(id: number, change: Partial<Task> = {}): Task {
     pr: null,
     merge_requested_at: null,
     merge_duration: null,
-    merge_armed: false,
     marked_ready: false,
     attention: null,
     waits: [],
@@ -202,7 +210,7 @@ test('groups follow their need for attention, with drafts just above finished', 
       phase: 'ready',
       readiness: 'report',
       outcome: { type: 'report' },
-      steps: [{ ...step('implement'), report: { kind: 'done', summary: 'Report', by_user: false, findings: null } }],
+      report_step: 0, steps: [{ ...step('implement'), report_id: 'a' }],
     }),
     task(9, { phase: 'ready', readiness: 'mergeable' }),
     task(10, { attention }),
@@ -265,8 +273,8 @@ test('only live blocked task agents need an answer, even after review', () => {
     implementer_pane: 'researcher',
     planner_pane: 'planner',
     outcome: { type: 'report', accept: 'manual' },
-    steps: [
-      { ...step('implement'), report: { kind: 'done', summary: 'Ready', by_user: false, findings: null } },
+    report_step: 0, steps: [
+      { ...step('implement'), report_id: 'a' },
       { ...step('review'), pane_id: 'reviewer' },
     ],
   });
@@ -385,23 +393,11 @@ test('stopped agent details preserve failures without duplicating the heading', 
 
 test('goes to the pane the task waits in, else the current agent, else the shell', () => {
   expect(focusPane(task(1, { attention }), workspace())).toBe('agent');
-  const step = {
-    kind: 'review' as const,
-    stage: 0,
-    agent: emptySpec().implementer,
-    pane_id: 'reviewer',
-    launched: true,
-    started_at: 0,
-    ended_at: null,
-    report: null,
-    reported_at: null,
-    head: null,
-    restarted: false,
-  };
-  expect(focusPane(task(1, { steps: [step], implementer_pane: 'impl' }), workspace())).toBe('reviewer');
+  const review = { ...step('review', false), stage: 0, pane_id: 'reviewer' };
+  expect(focusPane(task(1, { steps: [review], implementer_pane: 'impl' }), workspace())).toBe('reviewer');
   expect(focusPane(task(1, { phase: 'ready', implementer_pane: 'impl' }), workspace())).toBe('impl');
   expect(focusPane(task(1), workspace())).toBe('shell');
-  expect(taskStatus(task(1, { steps: [step] }))).toBe('Review 1: working');
+  expect(taskStatus(task(1, { steps: [review] }))).toBe('Review 1: working');
   expect(taskStatus(task(1, { attention }))).toBe('Waiting for an answer');
   const pr = {
     number: 7,
@@ -443,13 +439,16 @@ function step(kind: Task['steps'][number]['kind'], ended = true): Task['steps'][
     launched: true,
     started_at: 0,
     ended_at: ended ? 1 : null,
-    report: null,
-    reported_at: null,
+    report_id: null,
+    report_preview: null,
     head: null,
+    changes_from: null,
+    changes_base: null,
     restarted: false,
     reminded: false,
+    dismissed: false,
+    adopted: false,
     models: [],
-    model_window: null,
     chat: null,
     usage: null,
     attempts: [],
@@ -642,24 +641,50 @@ test('report restarts distinguish new agents from follow-ups', () => {
   expect(confirmRestart(task(2), step('implement')).description).toContain('Changes it committed stay.');
 });
 
-test('reports keep the latest complete version through findings and skipped steps', () => {
+test('loading task details rejects failures and wrong tasks and can retry after a revision', async () => {
+  const { signal } = new AbortController();
+  const view = task(3, { report_step: 0, steps: [{ ...step('implement'), report_id: 'a' }] });
+  const detail = { id: 3, body: 'Description', steps: [{ report: { summary: 'Original' } }] };
+  const request = spyOn(globalThis, 'fetch');
+  try {
+    request.mockResolvedValueOnce(Response.json(detail));
+    const first = await loadTaskDetails(3, signal);
+    expect(request).toHaveBeenCalledWith('/api/tasks/3', { signal, cache: 'no-store' });
+    expect(reportText(view, first)).toBe('Original');
+    expect(view).not.toHaveProperty('body');
+    expect(view.steps[0]).not.toHaveProperty('report');
+    request.mockResolvedValueOnce(new Response('', { status: 503 }));
+    expect(await loadTaskDetails(3, signal)).toBeNull();
+    request.mockResolvedValueOnce(Response.json({ ...detail, id: 4 }));
+    expect(await loadTaskDetails(3, signal)).toBeNull();
+    request.mockRejectedValueOnce(new Error('offline'));
+    expect(await loadTaskDetails(3, signal)).toBeNull();
+    detail.steps[0].report.summary = 'Revised';
+    request.mockResolvedValueOnce(Response.json(detail));
+    expect(reportText(view, await loadTaskDetails(3, signal))).toBe('Revised');
+  } finally {
+    request.mockRestore();
+  }
+});
+
+test('lists use the delivered report ID while details read its original Markdown', () => {
   const draft = '    code\r\n';
-  const done = (summary: string, by_user = false) => ({ kind: 'done' as const, summary, by_user, findings: null });
   const t = task(1, {
     outcome: { type: 'report' }, phase: 'ready', readiness: 'report',
+    report_step: 0,
     stages: [{ reviewer: codex, fixer: 'implementer' }, { reviewer: codex, fixer: 'reviewer' }],
-    steps: [{ ...step('implement'), report: done(draft) },
-      { ...step('review'), stage: 0, report: done('Looks good') },
-      { ...step('fix'), report: done('Marked done by the user.', true) }],
+    steps: [{ ...step('implement'), report_id: 'a' }, { ...step('review'), stage: 0, report_id: 'b' },
+      { ...step('fix'), report_id: 'c' }],
   });
-  expect(reportText(t)).toBe(draft);
+  const data = { steps: [draft, 'Looks good', 'Marked done by the user.', 'Revised'].map(summary => ({ report: { summary } })) } as import('./src/generated/protocol').Task;
+  expect(reportText(t, undefined)).toBeNull();
+  expect(reportText(t, data)).toBe(draft);
   expect(taskGroup(t)).toBe('accept');
   expect(needsYouItems([t], []).count).toBe(1);
   expect(taskStage(t)).toBe('report');
-  t.steps.push({ ...step('review'), stage: 1, report: done('Revised') });
-  expect(reportText(t)).toBe('Revised');
-  t.steps.push({ ...step('self_review'), report: done('Final') });
-  expect(reportText(t)).toBe('Final');
+  t.steps.push({ ...step('review'), stage: 1, report_id: 'd' });
+  t.report_step = 3;
+  expect(reportText(t, data)).toBe('Revised');
   const accepted = { ...t, phase: 'done' as const, accepted: true };
   expect(taskAbilities(t, null, false).createFromReport).toBe(true);
   expect(taskAbilities(accepted, null, true).createFromReport).toBe(true);
@@ -669,11 +694,12 @@ test('reports keep the latest complete version through findings and skipped step
   expect(taskStatus(accepted)).toBe('Accepted');
   expect(needsYouItems([accepted], []).count).toBe(0);
   t.steps = t.steps.slice(1, 3);
-  expect(reportText(t)).toBeNull();
+  t.report_step = null;
+  expect(reportText(t, data)).toBeNull();
   expect(taskGroup(t)).toBe('attention');
   expect(taskAbilities(t, null, false).accept).toBe(false);
   expect(taskAbilities(t, null, false).createFromReport).toBe(false);
-  expect(taskCounts([t, { ...t, id: 2, steps: [ { ...step('implement'), report: done(draft) } ] }]).summary)
+  expect(taskCounts([t, { ...t, id: 2, report_step: 0, steps: [ { ...step('implement'), report_id: 'a' } ] }]).summary)
     .toBe('2 started, 1 awaiting acceptance, 1 missing a report');
   expect(confirmCleanUp(t, [], null).description).not.toContain('Choose Accept');
   expect(taskStatus(t)).toContain('add a review');
@@ -779,9 +805,9 @@ test('a decision without an active step marks the first remaining step', () => {
 });
 
 test('a report ends in acceptance, including automatic acceptance', () => {
-  const research = { ...step('implement'), report: { kind: 'done' as const, summary: 'Report', by_user: false, findings: null } };
+  const research = { ...step('implement'), report_id: 'a' };
   const t = task(1, {
-    phase: 'ready', readiness: 'report', outcome: { type: 'report', accept: 'manual' }, stages: [], steps: [research],
+    phase: 'ready', readiness: 'report', outcome: { type: 'report', accept: 'manual' }, stages: [], report_step: 0, steps: [research],
   });
   expect(progressOf(t)).toEqual([{ label: 'Research', kind: 'finished' }, { label: 'Accept report', kind: 'needs' }]);
   t.outcome = { type: 'report', accept: 'auto' };
@@ -796,7 +822,7 @@ test('a missing report needs attention before acceptance is available', () => {
     phase: 'ready', readiness: 'report', outcome: { type: 'report', accept: 'auto' }, stages: [],
     steps: [{
       ...step('implement'),
-      report: { kind: 'done', summary: 'Marked done by the user.', by_user: true, findings: null },
+      report_id: 'skipped',
     }],
   });
   expect(taskAbilities(t, null, false).accept).toBeFalse();
@@ -1020,7 +1046,7 @@ test('step time counts every attempt and splits off waiting', () => {
     ...step('implement'),
     started_at: 100,
     ended_at: 200,
-    attempts: [{ started_at: 10, ended_at: 70, pane_id: null, usage: usage(5), model_window: null }],
+    attempts: [{ agent: null, started_at: 10, ended_at: 70, pane_id: null, usage: usage(5), model_window: null }],
     waits: [
       { since: 40, until: 60, reason: 'question' as const },
       { since: 150, until: null, reason: 'blocked' as const },

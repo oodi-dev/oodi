@@ -1,7 +1,7 @@
-import type { AttentionReason, Report, TaskView as Task } from '../../generated/protocol';
+import type { AttentionReason, Report, Task as TaskDetail, TaskView as Task } from '../../generated/protocol';
 import type { StepAbilities, TaskAbilities } from '../tasks/taskActions';
 import { phoneDelivered } from '../../lib/phoneOverview';
-import { reportStep, taskGroup, taskIsActive, taskState, taskStatus, unfinished } from '../../lib/tasks';
+import { taskGroup, taskIsActive, taskState, taskStatus, unfinished } from '../../lib/tasks';
 
 /** Capture the work being retried before the runner can advance past it. */
 export function retryPending(task: Task) {
@@ -66,12 +66,13 @@ export function taskBar(task: Task, can: TaskAbilities, { asks, agent }: { asks:
 }
 
 /** The report of step `index`, else the one that accepting delivers, else the newest. */
-export function stepReport(task: Task, index?: number): { index: number; report: Report } | null {
-  const delivers = reportStep(task);
-  const at =
-    index ??
-    (delivers ? task.steps.indexOf(delivers) : task.steps.reduce((last, step, i) => (step.report ? i : last), -1));
-  const report = task.steps[at]?.report;
+export function stepReport(
+  task: Task,
+  detail: TaskDetail | null | undefined,
+  index?: number,
+): { index: number; report: Report } | null {
+  const at = index ?? task.report_step ?? task.steps.reduce((last, step, i) => (step.report_id ? i : last), -1);
+  const report = detail?.steps[at]?.report;
   return report ? { index: at, report } : null;
 }
 

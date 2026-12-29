@@ -25,6 +25,8 @@ mod resolution;
 mod runner;
 mod switch;
 mod trust;
+pub(crate) mod view;
+pub use view::TaskView;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -544,7 +546,7 @@ impl StepKind {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Hash, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 pub enum ReportKind {
@@ -553,7 +555,7 @@ pub enum ReportKind {
     Findings,
 }
 
-#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+#[derive(Hash, Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 pub struct Report {
     pub kind: ReportKind,
@@ -1437,13 +1439,18 @@ impl Task {
 
     /// Latest complete report, excluding findings and skipped steps.
     pub fn report_text(&self) -> Option<&str> {
+        self.report_step()
+            .map(|(_, report)| report.summary.as_str())
+    }
+
+    fn report_step(&self) -> Option<(usize, &Report)> {
         self.steps
             .iter()
+            .enumerate()
             .rev()
-            .filter(|s| self.delivers_report(s))
-            .filter_map(|s| s.report.as_ref())
-            .find(|r| r.kind == ReportKind::Done && !(r.by_user && r.summary == MARKED_DONE))
-            .map(|r| r.summary.as_str())
+            .filter(|(_, step)| self.delivers_report(step))
+            .filter_map(|(i, step)| Some((i, step.report.as_ref()?)))
+            .find(|(_, r)| r.kind == ReportKind::Done && !(r.by_user && r.summary == MARKED_DONE))
     }
 
     fn step_summary(&self, step: &Step, text: &str) -> Result<String, String> {
@@ -1738,21 +1745,6 @@ impl Placed {
             .and_then(Workspace::dir)
             .ok_or_else(|| "The task has no repository".into())
     }
-}
-
-/// A task as control sockets get it.
-#[derive(Serialize, Clone, Debug, PartialEq)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub struct TaskView {
-    #[serde(flatten)]
-    pub task: Task,
-    /// The name of the repository `repo` names, for tasks whose workspace
-    /// hasn't resolved it.
-    pub repo_name: Option<String>,
-    /// Where it stands while ready, as `Task::readiness` judges it.
-    pub readiness: Option<Readiness>,
-    /// Its place in line for a slot, from 1, while `queued`.
-    pub queue_position: Option<u32>,
 }
 
 /// For a field where `null` (`Some(None)`) differs from absent (`None`).
@@ -2163,28 +2155,22 @@ impl Tasks {
 
     /// Every task as control sockets get it, and the slots they share.
     pub fn views(&self) -> (Vec<TaskView>, Option<queue::Slots>) {
-        let (tasks, queue) = {
+        let (mut views, queue) = {
             let inner = self.inner.lock().unwrap();
-            (inner.saved.tasks.clone(), inner.queue())
+            let queue = inner.queue();
+            let views: Vec<_> = inner
+                .saved
+                .tasks
+                .iter()
+                .map(|task| TaskView::new(task, queue.position(task.id)))
+                .collect();
+            (views, queue)
         };
-        self.learn_labels(tasks.iter().map(|t| t.repo.as_str()));
+        self.learn_labels(views.iter().map(|v| v.repo.as_str()));
         let inner = self.inner.lock().unwrap();
-        let views = tasks
-            .into_iter()
-            .map(|mut task| {
-                // Ignore server-only changes when comparing views.
-                task.merge_in_flight = false;
-                for step in &mut task.steps {
-                    step.model_requests.clear();
-                }
-                TaskView {
-                    repo_name: inner.labels.get(&task.repo).cloned().flatten(),
-                    readiness: task.readiness(),
-                    queue_position: queue.position(task.id),
-                    task,
-                }
-            })
-            .collect();
+        for view in &mut views {
+            view.repo_name = inner.labels.get(&view.repo).cloned().flatten();
+        }
         (views, queue.slots)
     }
 
@@ -3053,12 +3039,12 @@ impl Tasks {
         self.wake.clone()
     }
 
-    /// Start the control stream exactly after this full list. Publish any
-    /// pending changes first so every tab shares the same baseline.
-    pub fn subscribe(&self) -> (broadcast::Receiver<String>, String) {
+    /// Publish pending changes to existing tabs, then subscribe under both
+    /// sending locks so the stream starts exactly after both full lists.
+    pub fn subscribe(&self) -> (broadcast::Receiver<String>, String, String) {
         let mut sent = self.sending.lock().unwrap();
         self.send_changes(&mut sent);
-        let events = self.events.subscribe();
+        let (events, workspaces) = self.workspaces.subscribe();
         let message = crate::ws::control::ServerMessage::Tasks {
             tasks: sent.tasks.clone(),
             slots: sent.slots,
@@ -3066,7 +3052,11 @@ impl Tasks {
             order: None,
         };
         drop(sent);
-        (events, serde_json::to_string(&message).unwrap())
+        (
+            events,
+            serde_json::to_string(&message).unwrap(),
+            serde_json::to_string(&workspaces).unwrap(),
+        )
     }
 
     pub fn changes(&self) -> watch::Receiver<()> {
@@ -3084,18 +3074,8 @@ impl Tasks {
 
     fn send_changes(&self, sent: &mut Published) {
         let (tasks, slots) = self.views();
-        let id = |view: &TaskView| view.task.id;
-        let order = tasks
-            .iter()
-            .map(id)
-            .ne(sent.tasks.iter().map(id))
-            .then(|| tasks.iter().map(id).collect());
-        let before: HashMap<_, _> = sent.tasks.iter().map(|v| (id(v), v)).collect();
-        let changed: Vec<_> = tasks
-            .iter()
-            .filter(|view| before.get(&id(view)) != Some(view))
-            .cloned()
-            .collect();
+        let (changed, order) =
+            crate::ws::control::list_changes(&sent.tasks, &tasks, |view| view.id);
         if changed.is_empty() && order.is_none() && slots == sent.slots {
             return;
         }
@@ -5254,7 +5234,7 @@ pub(crate) mod tests {
             .map(|id| Task { id, ..done.clone() })
             .chain([running])
             .collect();
-        let (mut events, _) = tasks.subscribe();
+        let (mut events, _, _) = tasks.subscribe();
         tasks.record_usage(pane, &[sample("claude", 15, tokens(100.0, 10.0))]);
         tasks.flush();
         let update = events.try_recv().unwrap();
@@ -5290,7 +5270,7 @@ pub(crate) mod tests {
         });
         let request = [(15, "claude", "opus")];
         mgr.tasks.record_models(pane, &request);
-        let (mut events, _) = mgr.tasks.subscribe();
+        let (mut events, _, _) = mgr.tasks.subscribe();
         mgr.tasks.record_models(pane, &request);
         mgr.tasks.update(id, |task| task.merge_in_flight = true);
         let other = create(&mgr, spec()).unwrap();
@@ -5308,33 +5288,14 @@ pub(crate) mod tests {
         tasks.set_max_active(1);
         tasks.open_queue();
         let [active, next, last] = [0; 3].map(|_| create(&mgr, spec()).unwrap());
-        let (mut events, full) = tasks.subscribe();
+        let (mut events, full, _) = tasks.subscribe();
         let full: Value = serde_json::from_str(&full).unwrap();
         assert_eq!(full["replace"], true);
         let mut list = full["tasks"].as_array().unwrap().clone();
         let mut apply = |expected: &[TaskId]| {
             let update: Value = serde_json::from_str(&events.try_recv().unwrap()).unwrap();
             assert_eq!(update["type"], "tasks");
-            assert_eq!(update["replace"], false);
-            let changed = update["tasks"].as_array().unwrap();
-            let ids: Vec<_> = changed.iter().map(|v| v["id"].as_u64().unwrap()).collect();
-            assert_eq!(ids, expected);
-            // Like applyTasks, keep the previous membership when order is null.
-            let order = update["order"]
-                .as_array()
-                .cloned()
-                .unwrap_or_else(|| list.iter().map(|v| v["id"].clone()).collect());
-            list = order
-                .iter()
-                .map(|id| {
-                    changed
-                        .iter()
-                        .chain(&list)
-                        .find(|v| v["id"] == *id)
-                        .unwrap()
-                        .clone()
-                })
-                .collect();
+            crate::ws::control::tests::apply_update(&mut list, &update, "tasks", expected);
             let (views, slots) = tasks.views();
             assert_eq!(json!(list), json!(views));
             assert_eq!(update.get("slots"), Some(&json!(slots)));
@@ -5376,10 +5337,10 @@ pub(crate) mod tests {
         let mgr = manager();
         let tasks = &mgr.tasks;
         let id = create(&mgr, spec()).unwrap();
-        let (mut existing, _) = tasks.subscribe();
+        let (mut existing, _, _) = tasks.subscribe();
         // A writer dropped inner but hasn't reached publish yet.
         tasks.inner.lock().unwrap().saved.tasks[0].title = "Pending".into();
-        let (new, full) = tasks.subscribe();
+        let (new, full, _) = tasks.subscribe();
         let title = |message: &str| {
             serde_json::from_str::<serde_json::Value>(message).unwrap()["tasks"][0]["title"].clone()
         };

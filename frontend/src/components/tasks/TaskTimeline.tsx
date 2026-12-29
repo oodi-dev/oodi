@@ -156,7 +156,7 @@ function SegmentDetails({ segment, now }: { segment: Segment; now: number }) {
   if (step && !wait) lines.push(formatStepUsage(segment.usage));
   if (round) lines.push(checksSummary(round, !task || waitsForChecks(task)));
   if (segment.after?.length) lines.push(`After ${taskRefs(segment.after)}`);
-  const summary = step && !wait && !segment.faded ? step.report?.summary.split('\n', 1)[0] : null;
+  const summary = step && !wait && !segment.faded ? step.report_preview : null;
   return (
     <span className="flex flex-col gap-0.5">
       <Text variant="inherit" weight="semibold">

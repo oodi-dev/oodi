@@ -238,6 +238,8 @@ fn generated_protocol_is_current() {
         crate::epics::control::NewEpic::decl(&config),
         crate::epics::control::EpicAction::decl(&config),
         crate::tasks::Task::decl(&config),
+        crate::tasks::view::StepView::decl(&config),
+        crate::tasks::view::DraftSettings::decl(&config),
         crate::tasks::TaskView::decl(&config),
         crate::tasks::TaskAction::decl(&config),
         ConfigUpdate::decl(&config),

@@ -19,9 +19,14 @@ actions, saved state, and API types can change in any release.
 - The process viewer uses less bandwidth on remote connections by sending
   only changes after the initial snapshot
   ([#736](https://github.com/oodi-dev/oodi/pull/736)).
+- Tabs load task descriptions and reports when you open a task, reducing
+  the data sent on startup and reconnect
+  ([#735](https://github.com/oodi-dev/oodi/pull/735)).
 
 ### Fixed
 
+- Workspace changes use less bandwidth on servers with many workspaces
+  ([#734](https://github.com/oodi-dev/oodi/pull/734)).
 - Pane switches on slower connections no longer wait behind the entire task
   history on each task update
   ([#733](https://github.com/oodi-dev/oodi/pull/733)).
