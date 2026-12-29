@@ -27,6 +27,7 @@ import type {
   Wait,
   Workspace,
 } from '../generated/protocol';
+import { applyList } from '../protocol/messages';
 import { cliLabel } from './agents';
 import { FORGES } from './forges';
 import { formatCost, formatTokens } from './agentUsage';
@@ -34,13 +35,7 @@ import type { ProgressStep } from '../ui/TaskProgress';
 import type { StateShape } from '../ui/StateDot';
 
 export function applyTasks(previous: Task[], message: Extract<ServerMessage, { type: 'tasks' }>): Task[] {
-  const { tasks, replace, order } = message;
-  if (replace) return tasks;
-  const changed = new Map(tasks.map((task) => [task.id, task]));
-  if (!order) return changed.size ? previous.map((task) => changed.get(task.id) ?? task) : previous;
-  // The server lists all surviving IDs, including any additions in this update.
-  const byId = new Map(previous.map((task) => [task.id, task]));
-  return order.map((id) => changed.get(id) ?? byId.get(id)!);
+  return applyList(previous, message.tasks, message);
 }
 
 /** The same authenticated detail that task show reads. */

@@ -603,8 +603,7 @@ the theme’s accent text and body colors for contrast in either scheme.
 
 ## Notification toasts
 
-`useControlSocket` applies [task updates](tasks.md) by ID with `applyTasks`.
-Pass the complete result to both `setTasks` and `clearTaskToasts` so a
+Pass the complete result of `applyTasks` to both `setTasks` and `clearTaskToasts` so a
 change to one task leaves another task's alerts in place.
 
 Use `levelShape` to choose the mark independently of priority. Neutral
@@ -852,6 +851,11 @@ Only explicit navigation to the same row bumps `rowReveal` in `fileStore`,
 so another `G` reveals it and canceling a confirmation leaves it alone.
 
 ## Frontend lifetime and routing
+
+`useControlSocket.ts` applies [task and workspace updates](tasks.md) by ID.
+`applyTasks` and `applyWorkspaces` use `applyList` to preserve unchanged
+records and follow the server's order. Give the store the complete lists
+so navigation and filters can combine them with sessions and epics.
 
 `useControlSocket.ts` mirrors pushed `sessions`, `all_sessions`, and `config`
 into the Zustand store. `App.tsx` derives the active session/window route from

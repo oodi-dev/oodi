@@ -271,7 +271,7 @@ mod tests {
         let done = finished();
         tasks.inner.lock().unwrap().saved.tasks =
             (1..=519).map(|id| Task { id, ..done.clone() }).collect();
-        let (_, full) = tasks.subscribe();
+        let (_, full, _) = tasks.subscribe();
         let list: Value = serde_json::from_str(&full).unwrap();
         let first = &list["tasks"][0];
         assert!(first.get("body").is_none());
@@ -313,7 +313,7 @@ mod tests {
         let mgr = manager();
         let tasks = &mgr.tasks;
         tasks.inner.lock().unwrap().saved.tasks = vec![finished()];
-        let (mut events, full) = tasks.subscribe();
+        let (mut events, full, _) = tasks.subscribe();
         let first = serde_json::from_str::<Value>(&full).unwrap()["tasks"][0].clone();
         let mut update = |change: fn(&mut Task)| {
             tasks.update(1, change);

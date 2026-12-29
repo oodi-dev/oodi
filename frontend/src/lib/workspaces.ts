@@ -1,12 +1,21 @@
 import type {
   CleanupReason,
   RunningProgram,
+  ServerMessage,
   TaskAction,
   Workspace,
   WorkspaceAction,
   WorkspaceError,
 } from '../generated/protocol';
+import { applyList } from '../protocol/messages';
 import { cliLabel } from './agents';
+
+export function applyWorkspaces(
+  previous: Workspace[],
+  message: Extract<ServerMessage, { type: 'workspaces' }>,
+): Workspace[] {
+  return applyList(previous, message.workspaces, message);
+}
 
 /** The Workspaces tab's groups, in order: stale ones sort after the rest still in use. */
 export type WorkspaceGroup = 'active' | 'tasks' | 'planners' | 'stale' | 'cleaned_up';
