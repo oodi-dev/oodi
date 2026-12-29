@@ -2998,7 +2998,15 @@ order: number[] | null,
 /**
  * How many hold a slot; `None` without `[tasks] max-active`.
  */
-slots: Slots | null, } | { "type": "workspaces", workspaces: Array<Workspace>, } | { "type": "epics", epics: Array<EpicView>, } | { "type": "task_profiles", profiles: Array<TaskProfile>, } | { "type": "members", members: Array<MemberName>, };
+slots: Slots | null, } | { "type": "workspaces", workspaces: Array<Workspace>,
+/**
+ * Replace the entire list, even when empty.
+ */
+replace: boolean,
+/**
+ * On membership or order changes, the remaining IDs in display order.
+ */
+order: number[] | null, } | { "type": "epics", epics: Array<EpicView>, } | { "type": "task_profiles", profiles: Array<TaskProfile>, } | { "type": "members", members: Array<MemberName>, };
 
 // prettier-ignore
 export type FileBrowserMode = "files" | "git" | "process";
