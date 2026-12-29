@@ -5,7 +5,7 @@ import { terminalTransparency, useTerminalOptions } from './TerminalPane';
 import type { ClientConfig } from '../state/types';
 import { STARTUP_THEME } from '../state/startupTheme';
 import { DEFAULT_PTY_COLS, DEFAULT_PTY_ROWS } from '../state/configDefaults';
-import { paneMessageHandler } from '../lib/paneSocket';
+import { openOutputSocket, receiveOutput } from '../lib/socketOutput';
 import { onWake, PING, watchSocket } from '../lib/liveness';
 
 interface Props {
@@ -131,9 +131,9 @@ export function MirrorPane({ paneId, tileOrder, config: configOverride, visible,
         replayReadyRef.current = false;
         setInitialReplayRendered(false);
         term.setPaused(true);
-        ws = new WebSocket(url);
-        const messages = paneMessageHandler({
-          // Relayed output inflates asynchronously, so it can land after disposal.
+        ws = openOutputSocket(url);
+        const disposeOutput = receiveOutput(ws, {
+          // Compressed output inflates asynchronously, so it can land after disposal.
           binary: (bytes) => {
             if (!disposed) term.write(bytes);
           },
@@ -160,14 +160,12 @@ export function MirrorPane({ paneId, tileOrder, config: configOverride, visible,
         });
         const socket = ws;
         const lost = () => {
-          messages.dispose();
+          disposeOutput();
           if (disposed || ws !== socket || timer) return;
           timer = window.setTimeout(connect, 2000);
         };
         ws.onclose = lost;
         ws.onerror = () => socket.close();
-        ws.binaryType = 'arraybuffer';
-        ws.onmessage = messages.onMessage;
         watchSocket(socket, PING, () => {
           lost();
           socket.close();

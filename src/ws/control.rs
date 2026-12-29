@@ -22,6 +22,7 @@ use crate::AppState;
 
 #[derive(Deserialize)]
 pub struct ControlQuery {
+    deflate: Option<String>,
     /// The browser's system color mode, so the first config already matches it.
     color_mode: Option<ColorMode>,
 }
@@ -41,8 +42,7 @@ pub async fn handle(
     let principal = principal.map(|Extension(p)| p);
     let member = principal.and_then(|p| p.member());
     ws.on_upgrade(move |socket| async move {
-        let mode = query.color_mode;
-        let socket = handle_socket(socket, state, mode, relayed, caller, principal);
+        let socket = handle_socket(socket, state, query, relayed, caller, principal);
         crate::audit::request(principal, crate::team::acting(member, socket)).await;
     })
 }
@@ -100,7 +100,7 @@ pub(crate) fn list_changes<T: Clone + PartialEq>(
     (changed, order)
 }
 
-fn initial_messages(
+pub(super) fn initial_messages(
     mgr: &crate::session::manager::SessionManager,
 ) -> (tokio::sync::broadcast::Receiver<String>, Vec<String>) {
     let (events, tasks, workspaces) = mgr.tasks.subscribe();
@@ -190,12 +190,20 @@ fn initial_messages(
     (events, messages)
 }
 
+async fn snapshot(
+    mgr: tokio::sync::OwnedRwLockReadGuard<crate::session::manager::SessionManager>,
+) -> (tokio::sync::broadcast::Receiver<String>, Vec<String>) {
+    // Subscribe and serialize the full task list off the async runtime.
+    tokio::task::spawn_blocking(move || initial_messages(&mgr))
+        .await
+        .expect("control snapshot")
+}
+
 async fn resynchronize(
     events: &mut tokio::sync::broadcast::Receiver<String>,
     state: &AppState,
 ) -> Vec<String> {
-    let mgr = state.read().await;
-    let (next, messages) = initial_messages(&mgr);
+    let (next, messages) = snapshot(state.clone().read_owned().await).await;
     *events = next;
     messages
 }
@@ -218,22 +226,20 @@ fn drain_events(
 async fn handle_socket(
     socket: WebSocket,
     state: AppState,
-    color_mode: Option<ColorMode>,
+    query: ControlQuery,
     relayed: bool,
     caller: TaskCaller,
     principal: Option<crate::auth::Principal>,
 ) {
     let (mut ws_tx, mut ws_rx) = socket.split();
-    // Subscribe and snapshot under one guard; never hold it during socket I/O.
-    let (client, mut events, initial) = {
-        let mut mgr = state.write().await;
-        if let Some(mode) = color_mode {
-            set_system_color_mode(&mut mgr, mode);
-        }
-        let client = mgr.register_client();
-        let (events, messages) = initial_messages(&mgr);
-        (client, events, messages)
-    };
+    let encoding = super::compression::Encoding::new(query.deflate.as_deref(), relayed);
+    let mut mgr = state.clone().write_owned().await;
+    if let Some(mode) = query.color_mode {
+        set_system_color_mode(&mut mgr, mode);
+    }
+    let client = mgr.register_client();
+    // Keep another tab's color change behind this tab's first config.
+    let (mut events, initial) = snapshot(tokio::sync::OwnedRwLockWriteGuard::downgrade(mgr)).await;
     let off = crate::surfaces::Off::client(relayed);
     let (reply_tx, mut replies) = tokio::sync::mpsc::channel::<String>(32);
     let keepalive = super::keepalive::Keepalive::new();
@@ -246,12 +252,10 @@ async fn handle_socket(
         loop {
             for json in pending.drain(..) {
                 let json = crate::surfaces::client_event(json, relayed, off);
+                let frame = encoding.json(json).await;
                 if !matches!(
-                    tokio::time::timeout(
-                        std::time::Duration::from_secs(10),
-                        ws_tx.send(Message::Text(json.into()))
-                    )
-                    .await,
+                    tokio::time::timeout(std::time::Duration::from_secs(10), ws_tx.send(frame))
+                        .await,
                     Ok(Ok(()))
                 ) {
                     return;

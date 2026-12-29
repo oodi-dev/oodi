@@ -646,13 +646,35 @@ view at the bottom. If not, `viewMs` is null and `lastTokenInView` and
 `finalGapPx` tell where following stopped. Either failure makes the script
 exit 1.
 
+### Remote sockets
+
+`compression-browser-test.ts` requests the remote encoding on a loopback
+stack and checks pane replay, a config change, a chat snapshot and reconnects.
+`connect-passkey-browser-test.ts` checks that a live redraw compresses through
+the relay listener with the loopback hostname hint.
+On macOS or Linux run the isolated release benchmark with
+`cargo test --release --bin oodi compression_cost -- --ignored --nocapture`.
+It measures payload bytes and mean process CPU time over ten encodes without
+cache hits, serialization or network I/O. The fixtures use colored build
+logs and a mix of skill instructions and Rust code in a chat and 225 task
+descriptions. The initial control messages include the [task list](tasks.md)
+but omit descriptions and reports, which load when a task opens.
+A separate fixture compares 300 short spinner redraws with the former
+sync-flushed relay stream. Pane totals include the compression announcement
+and binary framing, excluding unchanged text frames.
+
 ### Typing beside a busy pane
 
 ```sh
 bun frontend/typing-bench.ts 4 300
+BENCH_DEFLATE=1 bun frontend/typing-bench.ts 4 300
 BENCH_CHROMIUM_ARGS=--disable-features=DeferRendererTasksAfterInput bun frontend/typing-bench.ts 4 300
 BENCH_FRAMES=0 bun frontend/typing-bench.ts 1 300
 ```
+
+`BENCH_DEFLATE=1` requests the remote encoding over loopback. The probe
+checks neighbor bytes after measurement so it does no extra inflation while
+typing. Network latency is still local.
 
 Arguments are independent stacks and measured keys per condition (defaults
 shown first). It needs `python3` for `typing-fixture.py`. Two panes sit side by

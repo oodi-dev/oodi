@@ -44,7 +44,10 @@ the same way (`Transcript`, 32 MiB). The server (`Chats` on
 `SessionManager`, `store.rs`) keeps a copy per pane for browsers
 (`/ws/chat/{pane}`), automation, and `<state dir>/chats/<id>.jsonl`,
 appended by a saver, compacted past twice the budget, and pruned after 30
-days unchanged. A chat without a host (it ended, crashed, or oodi
+days unchanged. [Remote output compression](architecture.md#remote-socket-compression)
+applies to browser snapshots, including partial resumes and lag recovery, and
+live pushes and replies. The host protocol stays plain. Reconnects use the
+last event applied to the chat, so queued frames can be discarded on close. A chat without a host (it ended, crashed, or oodi
 restarted) is read-only until `resume` starts a host with `--resume` on the
 agent's session id (`PaneChat`, saved with the pane). The host's state is
 the pane's agent status, as `Authority::Host`, above hooks and screens.

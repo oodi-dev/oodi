@@ -14,6 +14,7 @@
   "chat-session-browser-test.ts": 360,
   "command-palette-browser-test.ts": 16,
   "confirm-actions-browser-test.ts": 15,
+  "compression-browser-test.ts": 14,
   "connect-passkey-browser-test.ts": 20,
   "dialogs-browser-test.ts": 60,
   "epic-planner-browser-test.ts": 180,

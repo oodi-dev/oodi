@@ -3,7 +3,7 @@ import { PaneTerminal, type PaneTerminalOptions } from '../lib/paneTerminal';
 import { useStore } from '../state/store';
 import { announceWallpaperKeyboardCursor } from '../lib/wallpaperInteraction';
 import { clipboardImage, pasteImage } from '../lib/pasteImage';
-import { paneMessageHandler } from '../lib/paneSocket';
+import { openOutputSocket, receiveOutput } from '../lib/socketOutput';
 import { inputKey, terminalInput, type InputSocket } from '../lib/terminalInput';
 import type { ConnectionState } from '../lib/connectionState';
 import { onWake, PING, resuming, watchSocket } from '../lib/liveness';
@@ -245,17 +245,16 @@ export function usePaneTerminal({
         const size = proposal() ?? { cols: term.cols, rows: term.rows };
         reported = `${size.cols}x${size.rows}`;
         viewer = viewerMode();
-        const socket = new WebSocket(
+        const socket = openOutputSocket(
           `${protocol}//${window.location.host}/ws/pane/${paneId}?cols=${size.cols}&rows=${size.rows}&viewer=${viewer}`,
         );
         ws = socket;
-        socket.binaryType = 'arraybuffer';
         socket.onopen = () => {
           if (disposed || ws !== socket) return;
           updateViewer();
           setConnectionError(null);
         };
-        const messages = paneMessageHandler({
+        const disposeOutput = receiveOutput(socket, {
           binary: (bytes) => {
             if (disposed || ws !== socket) return;
             term.write(bytes);
@@ -309,9 +308,8 @@ export function usePaneTerminal({
             }
           },
         });
-        socket.onmessage = messages.onMessage;
         const lost = () => {
-          messages.dispose();
+          disposeOutput();
           if (disposed || ws !== socket) return;
           // The server hands the size back; take it again after the replay.
           if (ready && owner) claimPendingRef.current = true;
