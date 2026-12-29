@@ -12,7 +12,7 @@ actions, saved state, and API types can change in any release.
 
 - Collapse desktop task reports with `u` or maximize them with `Z`.
   Accepted reports start collapsed
-  ([T542](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A542-task-report-views)).
+  ([#732](https://github.com/oodi-dev/oodi/pull/732)).
 
 ### Fixed
 
