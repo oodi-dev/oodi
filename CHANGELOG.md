@@ -14,6 +14,12 @@ actions, saved state, and API types can change in any release.
   Accepted reports start collapsed
   ([#732](https://github.com/oodi-dev/oodi/pull/732)).
 
+### Changed
+
+- Tabs load task descriptions and reports when you open a task, reducing
+  the data sent on startup and reconnect
+  ([#735](https://github.com/oodi-dev/oodi/pull/735)).
+
 ### Fixed
 
 - Workspace changes use less bandwidth on servers with many workspaces

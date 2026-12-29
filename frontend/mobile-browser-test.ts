@@ -861,9 +861,9 @@ try {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const agent = { cli: 'claude', model: null, effort: null };
     const step = (kind: string, start: number, end: number) => ({
-      kind, stage: null, agent, pane_id: null, launched: true, started_at: start, ended_at: end, report: null,
-      reported_at: null, head: null, restarted: false, reminded: false, models: [], chat: null, usage: null,
-      attempts: [], waits: [], model_window: null,
+      kind, stage: null, agent, pane_id: null, launched: true, started_at: start, ended_at: end, report_id: null,
+      report_preview: null, head: null, restarted: false, reminded: false, models: [], chat: null, usage: null,
+      attempts: [], waits: [],
     });
     // Local midnight `days` days ago, plus `hours`.
     const at = (days: number, hours: number) => {
@@ -877,13 +877,14 @@ try {
     for (let i = 0; i < 16; i++) {
       const end = at(1 + Math.floor(i / 4), 16 - (i % 4) * 2);
       tasks.push({
-        id: i + 1, title: `A task with a title too long for a phone ${i + 1}`, body: '', repo: '/r', repo_name: 'r',
+        id: i + 1, title: `A task with a title too long for a phone ${i + 1}`, repo: '/r', repo_name: 'r',
+        detail_version: 'initial', report_step: null,
         requested_base: 'main', plan: null, implementer: agent, planner_implements: false, stages: [],
         outcome: { type: 'pull_request', merge: 'manual' }, planner_questions: 'ask', implementer_questions: 'ask', reviewer_questions: 'decide',
         interface: 'tui', permissions: 'auto', created_at: end - 3600, finished_at: end, phase: 'done',
         steps: [step('implement', end - 3500, end - 1800), step('review', end - 1800, end - 60)],
         workspace: null, planner_pane: null, implementer_pane: null, pr: null, merge_requested_at: null,
-        merge_duration: null, merge_armed: false, marked_ready: null, attention: null, waits: [], usage: null,
+        merge_duration: null, marked_ready: null, attention: null, waits: [], usage: null,
         check_rounds: [], request: null, dependencies: [], cancel_reason: null,
       });
     }
@@ -999,8 +1000,12 @@ try {
   await checkTimeline('wall clock');
   await narrow.getByRole('radio', { name: 'Active time', exact: true }).click();
   await timelineAll.getByRole('button', { name: 'Next day', exact: true }).click();
+  await narrow.route('**/api/tasks/1', route => route.fulfill({
+    json: { id: 1, body: 'Opened from the timeline.', steps: [{ report: null }, { report: null }] },
+  }), { times: 1 });
   await timelineLabel.click();
   await narrow.waitForURL(/\/tasks\/1$/);
+  await narrow.locator('[data-task-description]').getByText('Opened from the timeline.').waitFor();
   await narrow.locator('[data-task-timeline="1"] [data-timeline-track="1"]').waitFor();
   await narrow.getByRole('button', { name: 'Timeline', exact: true }).click();
   await narrow.getByRole('radio', { name: 'List', exact: true }).click();
