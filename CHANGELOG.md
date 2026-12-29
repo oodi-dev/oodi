@@ -8,6 +8,8 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+## [0.0.270] - 2026-12-29
+
 ### Added
 
 - Collapse desktop task reports with `u` or maximize them with `Z`.
