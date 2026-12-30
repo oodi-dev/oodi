@@ -241,8 +241,10 @@ function Asking({ pane, layout, changed, ...props }: RowProps & { layout: number
     !connection.isAnswering(row);
   // A press that began while disabled cannot become an answer.
   const pressedLayout = useStill(ready ? layout : -1);
+  // A focused button can still have Space held when the next request arrives.
   return (
     <AgentRow
+      key={`${pane.chat?.id}/${row?.key}`}
       {...props}
       request={row}
       more={more}

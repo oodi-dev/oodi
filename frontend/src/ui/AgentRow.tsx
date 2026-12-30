@@ -103,6 +103,11 @@ export function AgentRow({ ref, logo, title, context, age, message, output, requ
                 className="min-h-11 min-w-11 py-1 whitespace-pre-wrap"
                 variant="secondary"
                 disabled={!onAnswer}
+                onKeyDown={(event) => {
+                  // Space activates on release, when the wait may already be over.
+                  if ((!onAnswer || event.repeat) && (event.key === ' ' || event.key === 'Enter'))
+                    event.preventDefault();
+                }}
                 onClick={() => onAnswer?.(answer)}
               >
                 <span className="flex min-w-0 flex-col wrap-anywhere">

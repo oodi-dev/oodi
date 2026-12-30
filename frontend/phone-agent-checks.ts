@@ -271,9 +271,29 @@ export async function checkAgents(source: Page, name: string, pane: string, shel
     assert.equal(answers[1].request_id, 'pick');
     assert.deepEqual(answers[1].answers, { color: 'Amber' });
   });
+  await step(name + ': holding Space cannot bypass the wait or approve a replacement request', async () => {
+    show(permit);
+    await allow.waitFor();
+    await allow.focus();
+    assert(await allow.isDisabled());
+    await page.keyboard.down('Space');
+    await poll(() => allow.isEnabled());
+    await page.keyboard.up('Space');
+    await settled(page);
+    assert.equal(answers.length, 2);
+    await allow.focus();
+    await page.keyboard.down('Space');
+    show({ ...permit, seq: 3, title: 'Run something else?' });
+    await asking.getByText(/Run something else/).waitFor();
+    await poll(() => allow.isEnabled());
+    await page.keyboard.up('Space');
+    await settled(page);
+    assert.equal(answers.length, 2);
+  });
   await step(name + ': losing a request or connection during a press', async () => {
     await page.setViewportSize({ width: 320, height: 568 });
     show(permit);
+    await asking.getByText(/cd web/).waitFor();
     for (const replace of [true, false]) {
       await poll(() => allow.isEnabled());
       await allow.scrollIntoViewIfNeeded();
