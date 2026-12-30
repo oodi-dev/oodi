@@ -22,7 +22,7 @@ export function ChatRows({
 }: {
   view: ChatView | null;
   loaded: boolean;
-  reveal: (key: string) => void;
+  reveal?: (key: string) => void;
   math: boolean;
   openPath?: OpenPath;
 }) {
@@ -86,7 +86,7 @@ const RowView = memo(function RowView({
   row: Row;
   rev: number;
   math: boolean;
-  reveal: (key: string) => void;
+  reveal?: (key: string) => void;
 }) {
   switch (row.kind) {
     case 'user':
@@ -130,6 +130,7 @@ const RowView = memo(function RowView({
             {row.outcome ? ` · ${row.outcome}` : ''}
           </MessageNotice>
         );
+      if (!reveal) return null;
       return (
         <ActionLink
           data-chat-marker={row.kind}

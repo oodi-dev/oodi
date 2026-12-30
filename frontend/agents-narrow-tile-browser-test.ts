@@ -1,5 +1,6 @@
 /** Live panes tiles fit their chrome to narrow terminals. Run with `bun browser-test-stack.ts agents-narrow-tile-browser-test.ts`. */
 import assert from 'node:assert/strict';
+import type { SessionSnapshot } from './src/generated/protocol';
 import type { Locator, Page } from 'playwright';
 import { launchBrowser, settled, step, waitForAsync } from './browser-test-utils';
 
@@ -89,7 +90,7 @@ const waitForTile = (page: Page, pane: string) =>
     page,
     (pane) =>
       document
-        .querySelector(`[data-agent-tile="${pane}"] [data-agent-mirror] .btm-wterm`)
+        .querySelector(`[data-agent-tile="${pane}"] [data-agent-mirror] :is(.btm-wterm, [data-agent-chat])`)
         ?.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
     pane,
   );
@@ -113,11 +114,14 @@ const tileGeometry = (page: Page, pane: string) =>
     const title = tile.querySelector<HTMLElement>('[data-agent-title]')!;
     const state = tile.querySelector<HTMLElement>('[data-agent-state]');
     const mirror = tile.querySelector<HTMLElement>('[data-agent-mirror]')!.getBoundingClientRect();
-    const term = tile.querySelector<HTMLElement>('[data-agent-mirror] .btm-wterm')!.getBoundingClientRect();
+    const term = tile
+      .querySelector<HTMLElement>('[data-agent-mirror] :is(.btm-wterm, [data-agent-chat])')!
+      .getBoundingClientRect();
     const buttons = [...tile.querySelectorAll('[data-page-action], [data-page-actions]')].filter(
       (el) => el.getBoundingClientRect().width > 0,
     );
     return {
+      chat: !!tile.querySelector('[data-agent-chat]'),
       width: box.width,
       mirrorTop: tile.querySelector('[data-agent-mirror]')!.getBoundingClientRect().top - box.top,
       // CHROME_H in PagesView.tsx, which packing reserves, less the terminal's inset.
@@ -189,7 +193,7 @@ const expectPacked = async (page: Page, allowScroll = true) => {
   return area;
 };
 
-/** A chat tile names its pane and keeps its 28 px buttons inside; a compact one shows its state beside one menu. */
+/** A tile names its pane and keeps its 28 px buttons inside; a compact one shows its state beside one menu. */
 const expectReadable = (geometry: Awaited<ReturnType<typeof tileGeometry>>) => {
   const detail = JSON.stringify(geometry);
   assert.equal(geometry.chrome, 60, detail);
@@ -199,7 +203,8 @@ const expectReadable = (geometry: Awaited<ReturnType<typeof tileGeometry>>) => {
   if (geometry.compact)
     assert(state?.full && state.inside && /\b(done|idle|working)\b/.test(state.text), `state: ${detail}`);
   assert(
-    buttons.length === (geometry.compact ? 1 : 4) && buttons.every((b) => b.inside && b.width >= 28 && b.height >= 28),
+    buttons.length === (geometry.compact ? 1 : geometry.chat ? 4 : 3) &&
+      buttons.every((b) => b.inside && b.width >= 28 && b.height >= 28),
     `actions: ${detail}`,
   );
   assert(geometry.mirror.inside, `mirror: ${detail}`);
@@ -245,6 +250,37 @@ try {
   const row = page.locator(`[data-agent-row="${chat}"]`);
   const tile = page.locator(`[data-agent-tile="${chat}"]`);
 
+  // Replay the pane snapshot change made by Continue in the TUI, in either direction.
+  const switchMode = await page.evaluateHandle(async (id) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const sessions = (): SessionSnapshot[] => useStore.getState().allSessions;
+    const chat = sessions()
+      .flatMap((s) => s.windows)
+      .flatMap((w) => w.panes)
+      .find((p) => p.id === id)!.chat;
+    return (asChat: boolean) =>
+      useStore.setState({
+        allSessions: sessions().map((s) => ({
+          ...s,
+          windows: s.windows.map((w) => ({
+            ...w,
+            panes: w.panes.map((p) => (p.id === id ? { ...p, chat: asChat ? chat : null } : p)),
+          })),
+        })),
+      });
+  }, chat);
+  const transcript = tile.locator('[data-agent-chat]');
+  const asTerminal = async () => {
+    await switchMode.evaluate((change) => change(false));
+    await tile.locator('[data-agent-mirror] .btm-wterm').waitFor();
+    await waitForTile(page, chat);
+  };
+  const asChat = async () => {
+    await switchMode.evaluate((change) => change(true));
+    await transcript.getByText('You said: hello').waitFor();
+    assert.equal(await tile.locator('.btm-wterm').count(), 0);
+  };
+
   await step('Space and resizing keep the selected agent in the list', async () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await openLive(page, chat, 'split');
@@ -281,6 +317,8 @@ try {
     await page.keyboard.press(' ');
     await waitForTile(page, chat);
     await settled(page);
+    await asTerminal();
+    await settled(page);
     const tall = await tileGeometry(page, chat);
     assert(tall.term.h > tall.term.w * 1.5, `not a tall mirror: ${JSON.stringify(tall)}`);
     const emulator = await tile.locator('[data-agent-mirror] .btm-wterm').elementHandle();
@@ -307,6 +345,7 @@ try {
       // The full available height sets the scale, even when the terminal is only a few pixels wide.
       assert(term.w > 0 && Math.abs(term.h - (geometry.mirror.h - 16)) <= 1, detail);
     }
+    await asChat();
     const trigger = tile.getByRole('button', { name: 'Agent actions', exact: true });
     await trigger.focus();
     await page.keyboard.press('Enter');
@@ -338,6 +377,8 @@ try {
     await view.getByText('1 of 1 shown', { exact: true }).waitFor();
     await settled(page);
     const geometry = await tileGeometry(page, chat);
+    assert(Math.abs(geometry.term.w / geometry.term.h - 4 / 3) < 0.01);
+    assert(Math.min(geometry.term.left, geometry.term.top, geometry.term.right, geometry.term.bottom) >= 7);
     const detail = JSON.stringify(geometry);
     assert.equal(geometry.chrome, 60, detail);
     assert(geometry.compact, `the narrow tile keeps all its actions: ${detail}`);
@@ -390,13 +431,16 @@ try {
     const wide = ((await created.json()) as { pane_id: string }).pane_id;
     await page.locator(`[data-chat-pane="${wide}"]`).waitFor({ timeout: 20_000 });
     await openLive(page, wide);
-    // The mirror outlived the visit to the pane.
+
     await waitForTile(page, chat);
     await view.getByText('1 of 2 shown', { exact: true }).waitFor();
     await view.getByRole('button', { name: 'Show all', exact: true }).click();
     await view.getByText('2 of 2 shown', { exact: true }).waitFor();
     await waitForTile(page, wide);
     await settled(page);
+    await asTerminal();
+    await settled(page);
+    await page.locator(`[data-agent-tile="${wide}"] [data-agent-chat]`).waitFor();
     const narrowTile = await tileGeometry(page, chat);
     const wideTile = await tileGeometry(page, wide);
     const detail = JSON.stringify({ narrowTile, wideTile });
@@ -412,6 +456,7 @@ try {
     assert(Math.abs(narrowTile.mirrorTop - wideTile.mirrorTop) <= 0.5, detail);
     assert(narrowTile.chrome === 60 && wideTile.chrome === 60, detail);
     await expectPacked(page, false);
+    await asChat();
     return wide;
   });
 
