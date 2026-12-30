@@ -429,6 +429,8 @@ export function ChatComposer({
     : phoneWindow
       ? 'Agent stopped'
       : 'The agent isn’t running';
+  // Leave room for Back and Go to at 320px.
+  const recipient = (agent: string) => (agent === 'copilot' ? 'Copilot' : cliLabel(agent).split(' ')[0]);
   const placeholder = ghost
     ? ghost
     : !connected
@@ -436,7 +438,7 @@ export function ChatComposer({
       : !live
         ? stopped
         : phoneWindow
-          ? `${answer ? 'Answer' : 'Message'} ${view!.agent}`
+          ? `${answer ? 'Answer' : 'Message'} ${recipient(view!.agent)}`
           : running
             ? `${view?.agent === 'codex' || view?.agent === 'claude' ? 'Steer the turn' : 'Queue a message'}${touch ? '' : `, or ${SEND_NOW_KEY} to send now`}…`
             : `Message ${cliLabel(view?.agent ?? 'claude')}…`;

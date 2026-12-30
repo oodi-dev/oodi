@@ -188,7 +188,7 @@ try {
           const header = place(page);
           await header.getByText(title, { exact: true }).waitFor();
           assert((await header.innerText()).includes(above));
-          assert((await header.innerText()).includes('Chat with claude'));
+          assert((await header.innerText()).includes('Chat with Claude Code'));
           assert(await header.locator('[data-place-state]').innerText());
           assert.equal(await back(page).getAttribute('aria-label'), 'Back to ' + above);
           assert(!(await hasFocus(input(page))));
@@ -266,7 +266,7 @@ try {
       await step(name + ' permissions stay on the card and Back closes inspection', async () => {
         await say('ask permission');
         await button(panel, 'Allow once').waitFor();
-        assert.equal(await input(page).getAttribute('aria-placeholder'), 'Message codex');
+        assert.equal(await input(page).getAttribute('aria-placeholder'), 'Message Codex');
         await button(panel, 'Inspect request').tap();
         const inspect = page.getByRole('dialog', { name: 'Permission' });
         await inspect.waitFor();
@@ -292,7 +292,7 @@ try {
             await button(panel, 'Red').waitFor();
             const box = input(page);
             const row = chat(page).locator('[data-chat-composer-row]');
-            assert.equal(await box.getAttribute('aria-placeholder'), 'Answer codex');
+            assert.equal(await box.getAttribute('aria-placeholder'), 'Answer Codex');
             await button(row, 'Go to').waitFor();
             assert.deepEqual(await row.locator('button, textarea').evaluateAll((all) => all.map((el) => el.tagName)), [
               'BUTTON',
@@ -300,7 +300,7 @@ try {
               'TEXTAREA',
             ]);
             assert.equal(await panel.getByRole('textbox').count(), 0);
-            assert((await place(page).innerText()).includes('Chat with codex'));
+            assert((await place(page).innerText()).includes('Chat with Codex'));
             assert((await place(page).innerText()).includes('Needs you'));
             await checkTargets(place(page));
             await checkTargets(row);
@@ -360,7 +360,7 @@ try {
         await chat(page).getByText('You picked Amber.').waitFor();
         await ready();
         assert.deepEqual(sent.slice(before), ['answer']);
-        assert.equal(await input(page).getAttribute('aria-placeholder'), 'Message codex');
+        assert.equal(await input(page).getAttribute('aria-placeholder'), 'Message Codex');
         assert.equal(await input(page).inputValue(), 'Now write the tests');
         assert(await hasFocus(input(page)));
         await input(page).fill('Write a long reply');
@@ -452,7 +452,7 @@ try {
           });
         }, codex);
         await button(panel, 'Red').waitFor();
-        assert.equal(await input(page).getAttribute('aria-placeholder'), 'Message codex');
+        assert.equal(await input(page).getAttribute('aria-placeholder'), 'Message Codex');
         await page.keyboard.type('ate the docs');
         const before = sent.length;
         await input(page).press('Enter');
@@ -500,7 +500,7 @@ try {
           await poll(
             async () => (await input(page).isEditable()) && (await input(page).inputValue()) === 'Keep this answer',
           );
-          assert.equal(await input(page).getAttribute('aria-placeholder'), 'Answer codex');
+          assert.equal(await input(page).getAttribute('aria-placeholder'), 'Answer Codex');
           if (mode === 'refuse') {
             const toast = page.locator('[data-toast-id]').filter({ hasText: 'Answer refused' });
             await button(toast, 'Dismiss notification').tap();

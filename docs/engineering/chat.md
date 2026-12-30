@@ -517,7 +517,8 @@ mounted and focusable after the chat ends (`readOnly` and `aria-disabled`, not
 
 In a [phone window](frontend.md#phones), Back and Go to sit beside the box
 until the keyboard opens. Then Send takes their place. The placeholder always
-names the agent, so there is no prompt suggestion. For a question, the
+uses the short agent name to fit beside Go to. The header uses the full
+display name. Leave out prompt suggestions. For a question, the
 same box takes a written answer. Each request occurrence has its own draft
 keyed by chat and sequence number. Images stay with the message. Permissions
 keep their own decisions.

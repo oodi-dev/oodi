@@ -490,7 +490,7 @@ describe('Find', () => {
       ],
     };
     const linked = (words: string) =>
-      findPlaces(createLadder(data), { ...data, sessions: data.allSessions, memberNames: new Map() }, words, true).map(
+      findPlaces(createLadder(data), { ...data, sessions: data.allSessions, memberNames: new Map() }, words, { linked: true }).map(
         ({ label }) => label,
       );
     expect(linked('W1')[0]).toBe('W1');
@@ -498,5 +498,11 @@ describe('Find', () => {
     expect(linked('oodi labels')).toEqual(['T464']);
     expect(linked('phone frame')).toEqual(['T464']);
     expect(linked('DESIGN')).toEqual(['E44']);
+    const byKind = (kind: 'workspace' | 'task', words = '') =>
+      findPlaces(createLadder(data), { ...data, sessions: data.allSessions, memberNames: new Map() }, words, { linked: true, kind }).map(({ label }) => label);
+    expect(byKind('workspace')).toEqual(['W9', 'W1']);
+    expect(byKind('workspace', 'W9')).toEqual(['W9']);
+    expect(byKind('task', 'W9')).toEqual([]);
+    expect(byKind('task', 'oodi labels')).toEqual(['T464']);
   });
 });

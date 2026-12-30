@@ -1,11 +1,10 @@
 import { Plus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { cliLabel } from '../../lib/agents';
 import { chatAgents, openNewChat } from '../../lib/chat/agents';
 import { NEW_LABELS, type NewKind, type NewRequest } from '../../lib/newItem';
 import { openNewPane } from '../../lib/openNewPane';
-import { MORE_PATH } from '../../lib/phonePlaces';
 import { epicPath, lastSession, workspacePath } from '../../lib/views';
 import type { ControlRequest } from '../../protocol/messages';
 import { sessionsByLastUse } from '../../state/sessionMru';
@@ -15,7 +14,6 @@ import { Menu, MenuGroup, MenuItem } from '../../ui/Menu';
 import { Text } from '../../ui/Text';
 import { NewDialog } from '../tasks/NewDialog';
 import { useStill } from './useOverview';
-import { useLeave } from './usePageActions';
 
 /** New task, over any place of a phone. Kept as a phone turns, so its forms are too. */
 export function PhoneNew({ phone, request }: { phone: boolean; request: ControlRequest }) {
@@ -30,16 +28,13 @@ export function PhoneNew({ phone, request }: { phone: boolean; request: ControlR
     setCreating(requested);
     setUsed(true);
   }, [phone, requested]);
-  // To the overview from More, which lists it.
-  const { pathname } = useLocation();
-  const leave = useLeave('/');
   if (!used) return null;
   return (
     <NewDialog
       opened={creating}
       onClose={close}
       request={request}
-      onTaskCreated={pathname === MORE_PATH ? leave : close}
+      onTaskCreated={close}
       onEpicCreated={(id) => navigate(epicPath(id))}
       onWorkspaceCreated={(id) => navigate(workspacePath(id))}
     />

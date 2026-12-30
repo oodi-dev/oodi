@@ -274,7 +274,7 @@ attention reason. Other Needs you rows show the exclamation mark. Omit
 the stage icon throughout this group, including for draft pull requests.
 A merged task has a ring during cleanup unless it needs attention.
 On phones, `taskRowState` prioritizes a live agent request. The finished
-entry in Overview still shows delivery. Both step lists use `stepShape`
+entry in Now still shows delivery. Both step lists use `stepShape`
 for current work, planned steps and past results. A failed check keeps its
 cross through a retry. Once the forge confirms a merge, its step stays
 Done. The step distinguishes cleanup in progress from blocked cleanup.
@@ -367,18 +367,27 @@ keep `TouchActions` on touchscreens.
 
 ### Phones
 
-On `PHONE_QUERY` (a narrow or short touchscreen, in either orientation) the app
-shows one place at a time, with no desktop nav, status bar or location bar. Desktops and
-tablets, also narrow windows, have none of this.
+On a narrow or short touchscreen (`PHONE_QUERY`), show one place at a time.
+Keep desktop navigation, location and status bars out of the phone frame.
+Tablets outside that query and narrow mouse windows keep the computer layout.
+Make the place and its state clear at a glance. Every button has to earn its space.
 
-Each screen has to pass two tests: you can tell at a glance where you are and in what
-state, and every button earns its place. What needs a keyboard, a mouse, or width isn't on
-phones: editors, the browser, files and Git, processes, splitting panes, the timeline,
-Recent windows, the palettes, key bindings, and settings about them (`COMPUTER_SETTINGS`).
+| Root | Address | Contents |
+| --- | --- | --- |
+| Now | `/` | Needs you, Running, Finished since the last look |
+| Agents | `/live` | All live agents, grouped by state |
+| Work | `/epics`, `/tasks`, `/workspaces` | One list at a time, including finished work |
+| Terminals | `/terminals` | Sessions, windows and their splits |
+| Find | `/find` | Recent places, search and browsing by kind |
 
-`Screen` in `src/ui/` is the frame: the place, its content, and a bar. The app
-draws it around a window (`App.tsx`) and the phone's own pages
-(`components/phone/`), which `PhonePlace` chooses. It takes care of these:
+Work and Terminals are full list pages. Agents shares its data with Live agents
+on a computer. Phones can select existing panes and show one at a time.
+Leave splitting and closing panes, editors, the browser, Files and Git,
+processes, the timeline, Recent windows, palettes, key bindings and their
+settings (`COMPUTER_SETTINGS`) to computers and tablets.
+
+`Screen` in `src/ui/` frames a window in `App.tsx` or a page selected by
+`PhonePlace` in `components/phone/`.
 
 - **The place** (`Place`) wraps and is never cut off. `lib/phonePlaces.ts` words
   it: a window belongs to its task or its epic's planner, and one of neither is
@@ -390,7 +399,8 @@ draws it around a window (`App.tsx`) and the phone's own pages
   just the chevron in the chat composer, when less than 6rem remains or
   when the name would take more than two lines.
   Back and Next keep the full destination in their accessible names.
-  Every control in the frame is 44px in both directions.
+  More has only Back. A full-screen dialog has its own bar.
+  Every control in the frame measures at least 44px in both directions.
 - **On its side** (the `sideways` variant) the place and the bar are a column
   beside the content. The content then ends above the home indicator too. It stays
   a grid either way: changing `display` makes WebKit forget the scroll positions inside. Don't use `orientation`, which beside
@@ -408,9 +418,20 @@ The trail records the new path at the same index. A root has no `placesAbove`
 to seed on reload. A row pushes a place, so Back names the tab that opened it.
 Each root keeps its first key in the entry's `tabKeys` by pathname for
 `useKept` and `useKeptScroll`. Levels still use the current router key.
-The header's **+** opens `NewSheet`. **More** is in Now's header.
+Changing tabs keeps each page's state while the app runs. Reload keeps the
+address and trail and starts fresh page state. Back from a root leaves it.
 
-**Go to.** The bar, the chat composer and the window name open one sheet
+**New.** Each root's **+** opens `NewSheet`. Put the current Work kind
+first, chat first on Agents when available, session first on Terminals,
+and task first on Now and Find. New chat uses the last session. New window
+lists the sessions to choose from. `PhoneNew` keeps the New forms mounted
+through a turn. Creating a task closes the form on its original page.
+A new epic or workspace opens its page. For a new session, window or chat,
+keep the trigger busy until `openNewPane` has both the response and the pane
+snapshot. Only navigate if the original place is still open.
+
+**Go to.** The bar, the chat composer and the window or agent name open
+the same sheet. It replaces the old window menu. Keep the sheet
 in `PhoneDialogs`. It closes with its place and takes no history entry.
 Renaming a window or session replaces its address. Keep the sheet open
 when the window ID stays the same. Use that ID to build the sheet too,
@@ -440,9 +461,7 @@ switch. Back then leaves the root.
 
 **Agents.** `PhoneAgents` at `/live` lists the same `agentPanes` as Live agents.
 Use `groupAgents` for urgency and time order and `paneOwner` for the title.
-Send `switch_window` then wait for the `select_pane` reply before navigating
-so the previously selected terminal never connects. Check the shown pane
-and that the user is still on Agents. Wait for tasks, epics and
+Check that the pane still has an agent on release. Wait for tasks, epics and
 workspaces on first load and retain the last complete list during reconnect.
 Include the team member's name in the row when available.
 Both **+** and the empty page offer chat first. Keep the output toggle in
@@ -457,14 +476,16 @@ the number behind it. `AgentRow` offers only a short permission or one
 single-select question with options. Include the entire prompt, detail,
 labels and descriptions. Count a repeated first line only once with
 `permissionTitle`. Allow four choices so Codex can offer all its command
-and file approval options. Open the pane for everything else, including
+and file approval options. Limit labels to 40 characters and the request
+to 140 characters and three explicit lines. Open the pane for everything else, including
 write-ins and terminal requests. Hold both the list and the displayed
 request through a press with `useStill`. A chat view mutates in place,
 so save the request itself. Wait half a second from display and recheck
 the pane, both connections and the oldest pending occurrence on release.
 A request ID can be reused. Restart the half-second wait when the order
 of Needs you changes or a row resizes. An answer from another client can
-move a different agent's button under the next tap.
+move a different agent's button under the next tap. Give each occurrence
+its own buttons. Ignore held keys and presses begun while disabled.
 
 **Work.** `PhoneWork` shows one list at a time. `useSwitchRoot` replaces the
 entry for a kind just as for a tab. The first visit opens Epics. The Work
@@ -482,6 +503,8 @@ as a count. Closed epics and cleaned up workspaces are finished.
 An epic's progress counts its tasks across repositories. Work and the
 epic page share `phoneTaskLists`. On Work, drafts that can start lead
 **Not started**, followed by other drafts, blocked and queued tasks.
+A startable draft has a request, a valid profile if named, met dependencies
+and either an open epic or no epic.
 Check dependencies against all tasks. Hold the snapshot through the press
 with `useStill` and check `startable` again on release. Show finished tasks
 and cleaned up workspaces in batches of `FINISHED_BATCH`. Sort tasks by
@@ -497,38 +520,36 @@ with a window count (`Ladder.plainWindows`). Rows show agent states, the
 pane title or “Shell” and a split's pane count and layout. The configured shell
 may have changed since the pane opened. Hold rows still with
 `useStill`, then resolve the live window by ID before calling `openPlace`.
-New session and window requests return a pane ID. `openNewPane` waits for it
-in the session snapshots before navigating, as for a new chat.
 
-**Now.** `PhoneOverview` groups tasks across epics. `lib/phoneNeeds.ts`
-orders questions and problems before merge and acceptance decisions, then
-requests in panes outside tasks. The Now tab shows their total in amber.
-A blocked agent takes priority over the task's normal state. For a request outside a task, show the session, window,
-pane in a split and team member if known. Select the asking pane on tap.
-A planner's request appears in the epic's wording. `EpicProgress` counts
-tasks only and omits those that ended without delivery. Checks, automatic
-acceptance and pending merges still run. `phoneDelivered` counts a merge
-as soon as the forge reports it, even before dependencies are released.
-If cleanup stalls, the merge stays in Finished and the problem appears
-in Needs you. The bar counts the task once, as finished. The overview names
-these requests separately. The epic header keeps the full Needs you task
-count and says how many are after merging. Both name planner requests in
-text only. Remaining tasks exclude only the three groups on the plot.
-The visible summary supplies the counts to screen readers.
+**Now.** `PhoneOverview` shows only **Needs you**, **Running** and **Finished
+since** in that order. Omit empty sections. If nothing needs the user and
+no tasks are running, say so in the header and offer **Browse Work** even
+when there are new deliveries. Use the Work tab's replacement and last list.
+Keep epic progress, drafts and older tasks in Work. Terminals lists plain
+windows and Agents lists live agents.
 
-With nothing running, offer **Start** on drafts whose dependencies are met,
-profile exists and epic is open, or which have no epic and otherwise qualify.
-Keep the other eligible offers while tasks start, until the user leaves the
-overview. Remaining standalone tasks and plain windows follow.
-Hold the displayed snapshot through a press and momentum scroll. Check
-Start against the live task again on release.
+`lib/phoneNeeds.ts` orders questions and problems before merge and acceptance
+decisions, then requests outside tasks. Only the Now tab shows their total
+in amber. A blocked agent takes priority over its task's state. For a request
+outside a task, lead with the question. Include session, window, pane in a
+split, owner and team member when known. Keep rows still during a press
+or momentum scroll with `useStill`.
+
+Use `TaskRow` across Now, Work, Find and epics. Checks, automatic acceptance
+and pending merges still run. `phoneDelivered` counts a merge as soon as the
+forge reports it. If cleanup stalls, the same task shows the problem in
+Needs you and the delivery in Finished. The progress plot in Work and on
+the epic counts the task once as finished. It excludes tasks that ended
+without delivery. Name requests after merging and from the planner separately.
+The epic header includes tasks with cleanup problems in the Needs you
+count. The planner never counts as a task.
 
 A phone starts with merges and accepted reports from the past 24 hours.
 Keep that initial cutoff in `oodi-phone-first` until the first recorded
 look so that leaving early cannot age unread news out of the list.
-`useOverview.ts` keeps the same cutoff through Back. It saves the time and
+`useRecordLook` in `useOverview.ts` keeps the same cutoff through Back. It saves the time and
 delivered task IDs in local storage (`oodi-phone-look`) after five seconds
-on a connected, visible overview with no covering level and once at least
+on a connected, visible Now page with no covering level and once at least
 half of each new delivery row has stayed in view for one continuous second.
 For a row taller than the scroll area, half the scroll area suffices.
 This includes manual deliveries. IDs keep a delayed update in the same
@@ -587,24 +608,27 @@ has a page of its own (`PhoneWorkspace`). `/live` opens Agents. A trailing slash
 Git, processes, or an editor show a toast with **View pane** (`useControlSocket`). The native
 editor is every client's, so a phone shows and acknowledges the terminal under it.
 
-**Find.** `/find` searches tasks, epics, workspaces, and windows in one list, the best match
-first (`lib/phoneFind.ts`), and shows recent places before typing. Its field sits above
-the tabs and stays when the keyboard hides them. Its words are kept with the tab,
-and a link can bring some (`?words=`). It doesn't open the keyboard by itself,
-as the recent places would go under it.
+**Find.** Keep the kind buttons and search field together above the tabs.
+The keyboard hides the tabs and leaves both controls in reach. Focus the
+heading on open. With no words, **All** shows ten recent places. Choosing
+a kind browses that list even before typing. **Windows** lists plain
+windows. **Workspaces** includes cleaned up and task-owned workspaces.
+An unfiltered search avoids listing the task's workspace twice and includes
+sessions that have no plain windows. `findPlaces` ranks matches across the
+chosen kind before batching, with exact numbers and names first. Changing
+kind preserves linked filter matches. Editing the words ends that behavior.
+Reset the batch and scroll on either change. Keep the kind, words, loaded
+rows and scroll through Back and tab switches.
 
-**More.** `PhoneMore` has what belongs to no task: New task, New chat, Usage and limits,
-Settings, About, and the account, and says what is only on a computer. `PhoneUsage` is a
-short page beside the wide `AgentUsageView`, with the plan limits first. `PhoneNew` holds
-the New dialog's forms, which stay as the phone turns. After **Create task** it leaves More
-for the overview, which lists the task.
+**More.** Open More from Now's header for Usage and limits, Settings,
+About oodi and the team account. Keep creation in **+**. `PhoneUsage`
+shows plan limits first. More explains which tools need a computer or tablet.
 
 Tests include `phone-work-checks.ts` in `phone-overview-browser-test.ts` for Work,
 `phone-find-more-browser-test.ts` for tabs, Terminals, Find, More, what they open, and the old addresses,
 `phone-pages.test.ts`, `phone-pages-browser-test.ts` for a round through the pages,
 and `phone-answers-browser-test.ts` for what changes under the finger and
-Agents (`phone-agent-checks.ts`). Tablets and narrow
-windows keep the wide pages.
+Agents (`phone-agent-checks.ts`).
 
 **Switching inside a window.** The phone strip and desktop tabs share
 `useWindowOrder`. Number all windows in the configured display order before
@@ -622,10 +646,14 @@ The header counts from one. Pane labels use the computer's zero-based
 `paneIdsInOrder`. Highlight `shownPane`, including a server zoom. A change
 of window closes the header sheet. Within a window, update it in place as
 panes change. Check live IDs on release. In the header send `select_pane`
-without navigating so `usePhonePane` records the choice. From Terminals send
-`switch_window` first and wait for the pane selection reply before navigating,
-so an intermediate pane doesn't connect. Only the latest choice may navigate.
-Both previews use layout data alone.
+without navigating so `usePhonePane` records the choice. Both previews use
+layout data alone.
+
+From Now, Agents and the map in Terminals use `useOpenPane`. Check live
+session, window and pane IDs. Send `switch_window` then `select_pane` on
+the same socket. Wait for the reply and check the shown pane before
+navigating so an intermediate terminal never connects. Ignore late replies
+after leaving the page or making another choice.
 
 **Chat in a window.** The agent's name opens Go to.
 **Terminal** opens the same pane with `?terminal`. The return link is **Back
@@ -687,7 +715,7 @@ list is expanded or Find's words, and `useKeptScroll` the scroll position. It re
 each event that can precede leaving, as a quick tap comes before the last `scroll`
 event.
 
-**Terminals.** Windows stay mounted and connected under the pages and the overview.
+**Terminal input.** Windows stay mounted and connected under phone pages.
 A covered terminal isn't `shown`, so it gives up the phone's size
 ([Terminal](terminal.md)). Opening one doesn't open the keyboard: **Type** does, or a
 tap on the output. iOS allows that only for a focus within the tap that moves to
@@ -699,7 +727,10 @@ nothing in it adds `--safe-bottom`.
 
 `phone-frame-browser-test.ts` runs on touch WebKit and Chromium and emulates both
 kinds of keyboards. It can't show a real one, momentum, or a swipe from the edge:
-check those on a phone.
+check those on a phone. Also check safe areas, rotation with the keyboard
+open, VoiceOver and Android Back.
+
+### Tablets and narrow windows
 
 On tablets, Files and Git use 44px rows and a short action bar
 (`TouchActions`). Filter and file search stay in the header. More expands
@@ -1315,7 +1346,7 @@ and the last-window fallback.
 On desktop, only the selected epic or task shows progress, below its status
 and above its actions. Keep the plots out of all list rows, including the
 tasks on an epic. The epic header uses `epicProgressCounts` and the phone
-overview's counting rules. The status line gives the same total as the
+Work page's counting rules. The status line gives the same total as the
 Tasks tab and names how many ended without delivery, which the plot
 excludes. Count a delivered task once even when cleanup needs attention.
 With no tasks to plot, keep the existing status summary.

@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useLadderState } from '../../hooks/useLadderState';
 import { usePlaceEntry } from '../../hooks/useLevel';
 import { useWindowOrder } from '../../hooks/useWindowOrder';
+import { cliLabel } from '../../lib/agents';
 import { hideSurface } from '../../lib/hideSurface';
 import { ladderOf } from '../../lib/ladder';
 import { openPlace } from '../../lib/openPlace';
@@ -153,7 +154,9 @@ function WindowStrip({ session, window, send }: Props) {
 function WindowName({ session, window, agent }: Pick<Props, 'session' | 'window'> & { agent?: string }) {
   const open = useOpenGoTo();
   const parts = paneParts(session, window);
-  const label = agent ? `Chat with ${agent}${window.panes.length > 1 ? ' · ' + parts[2] : ''}` : parts.join(' › ');
+  const label = agent
+    ? `Chat with ${cliLabel(agent)}${window.panes.length > 1 ? ' · ' + parts[2] : ''}`
+    : parts.join(' › ');
   return (
     <Button
       variant="ghost"

@@ -11,7 +11,7 @@ import { PAGE_TITLES, epicPath, parsePagePath, taskPath, workspacePath } from '.
 import { workspaceStatus } from './workspaces';
 
 /**
- * What a phone's places are called, and what is above them: overview, epic, task, then its window. A
+ * What a phone's places are called, and what is above them: Now, epic, task, then its window. A
  * window's chat is above its terminal, which has the same path with `?terminal`.
  */
 
@@ -166,7 +166,7 @@ export interface PlaceText {
 
 const NEEDS_YOU = { shape: 'attention', label: 'Needs you' } as const;
 
-/** A task as the overview, its page, and its windows show it. */
+/** A task as Now, its page, and its windows show it. */
 export function taskPlace(task: Task, state: LadderState): PlaceText {
   const epic = state.epics.find((item) => item.id === task.epic);
   return {
@@ -178,7 +178,7 @@ export function taskPlace(task: Task, state: LadderState): PlaceText {
 }
 
 /** Whether one of its agents waits for an answer. */
-const taskAsks = (task: Task, sessions: SessionSnapshot[]) =>
+export const taskAsks = (task: Task, sessions: SessionSnapshot[]) =>
   sessions.some((session) =>
     session.windows.some((window) =>
       window.panes.some((pane) => pane.agent_status.state === 'blocked' && ownsAgentPane(task, pane.id)),

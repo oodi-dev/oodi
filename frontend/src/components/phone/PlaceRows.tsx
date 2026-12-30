@@ -44,15 +44,7 @@ export function NumberedRow({
   );
 }
 
-export function ProgressRow({
-  epic: { id, title },
-  counts,
-  since,
-}: {
-  epic: EpicView;
-  counts: Progress;
-  since?: string;
-}) {
+export function ProgressRow({ epic: { id, title }, counts }: { epic: EpicView; counts: Progress }) {
   const navigate = useNavigate();
   return (
     <ListRow
@@ -62,7 +54,7 @@ export function ProgressRow({
           <EpicProgress {...counts} />
           <span className="wrap-anywhere">
             <Text variant="inherit" mono>{`E${id}`}</Text>
-            {progressLine(counts, since)
+            {progressLine(counts)
               .split(' · ')
               .map((part) => (
                 <Fragment key={part}>

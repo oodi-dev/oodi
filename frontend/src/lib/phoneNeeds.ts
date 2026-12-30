@@ -2,7 +2,7 @@ import type { SessionSnapshot, TaskView } from '../generated/protocol';
 import { needsYouWithRequests } from './needsYou';
 import { taskGroup } from './tasks';
 
-/** Overview and Next: questions and problems first, then decisions, then agents outside tasks. */
+/** Now and Next: questions and problems first, then decisions, then agents outside tasks. */
 export function phoneNeeds(tasks: TaskView[], sessions: SessionSnapshot[]) {
   const { items, requesting } = needsYouWithRequests(tasks, sessions);
   const decision = (task: TaskView) => {

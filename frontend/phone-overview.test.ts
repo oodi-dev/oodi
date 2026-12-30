@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { EpicView, SessionSnapshot, TaskView as Task } from './src/generated/protocol';
-import { epicProgressCounts, phoneOverview, progressLine, sinceLabel } from './src/lib/phoneOverview';
+import { canStart, workProgress, epicProgressCounts, phoneOverview, progressLine, sinceLabel } from './src/lib/phoneOverview';
 import { windowTitle } from './src/lib/phonePlaces';
 import { repositories } from './src/lib/phoneWork';
 import { delivered } from './src/lib/tasks';
@@ -39,17 +39,17 @@ test('questions take precedence over decisions and each pane belongs to at most 
     task(8, 'setup', { epic: null }),
     task(9, 'ready', { readiness: 'mergeable', implementer_pane: 'd', epic: null }),
   ];
-  const result = phoneOverview(tasks, sessions, [epic], [], { at: 5 });
+  const result = phoneOverview(tasks, sessions, [epic], { at: 5 });
   expect(ids(result.needs.tasks)).toEqual([3, 4, 9, 1, 2]);
   expect(ids([...result.needs.requesting])).toEqual([4, 9]);
   expect(result.needs.agents.map((a) => a.pane.id)).toEqual(['c']);
   expect(result.needs.count).toBe(6);
   expect(ids(result.running)).toEqual([8, 6, 5]);
-  expect(result.drafts).toEqual([]);
   const counts = epicProgressCounts(tasks.filter(t => t.epic === 2), sessions);
   expect(counts).toEqual({ total: 7, finished: 0, needs: 4, running: 2 });
-  expect(result.progress.get(2)).toEqual({ ...counts, news: 0 });
-  expect(progressLine(result.progress.get(2)!, '10:00')).toBe('0 of 7 finished · 2 running · 4 need you · 1 remaining');
+  const progress = workProgress([epic], tasks, sessions, []).get(2)!;
+  expect(progress).toEqual(counts);
+  expect(progressLine(progress)).toBe('0 of 7 finished · 2 running · 4 need you · 1 remaining');
 });
 
 test('delivery is news once, even through cleanup, late pushes and a closed epic', () => {
@@ -61,11 +61,9 @@ test('delivery is news once, even through cleanup, late pushes and a closed epic
     task(5, 'done', { finished_at: 40, epic: null }),
     task(6, 'merged', { epic: 1 }),
   ];
-  const first = phoneOverview(tasks, [], [epic, closed], [], { at: 15 });
+  const first = phoneOverview(tasks, [], [epic, closed], { at: 15 });
   expect(ids(first.news)).toEqual([6, 2, 3]);
-  expect(ids(first.past)).toEqual([5, 4]);
-  expect(first.progress.has(1)).toBeFalse();
-  expect(first.progress.get(2)).toMatchObject({ finished: 3, news: 2 });
+  expect(first.finished).toEqual([1, 2, 3, 6]);
   const next = phoneOverview(
     [
       ...tasks.slice(0, 5),
@@ -74,14 +72,12 @@ test('delivery is news once, even through cleanup, late pushes and a closed epic
     ],
     [],
     [epic, closed],
-    [],
     { at: 30, finished: new Set(first.finished) },
   );
   expect(ids(next.news)).toEqual([7]);
-  expect(next.loose).toEqual([]);
 });
 
-test('quiet starts require open epics, a present profile and satisfied dependencies', () => {
+test('draft starts require open epics, a present profile and satisfied dependencies', () => {
   const after = (id: number, upstream: number) =>
     task(id, 'draft', { dependencies: [{ task: upstream, on_cancel: 'cancel' }] });
   const tasks = [
@@ -95,9 +91,9 @@ test('quiet starts require open epics, a present profile and satisfied dependenc
     after(8, 90),
     task(9, 'draft', { request: null }),
   ];
-  const result = phoneOverview(tasks, [], [epic, closed], [], { at: 20 });
-  expect(ids(result.drafts)).toEqual([5, 6]);
-  expect(ids(result.loose)).toEqual([4]);
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const epics = new Map([epic, closed].map((e) => [e.id, e]));
+  expect(ids(tasks.filter((t) => canStart(t, byId, epics, [])))).toEqual([5, 6]);
 });
 
 test('since uses local time and names the day across midnight', () => {
@@ -113,12 +109,12 @@ test('epic progress excludes cancellations and discarded reports', () => {
     task(3, 'canceled'),
     task(4, 'ready', { readiness: 'merged', pr: { status: 'merged' } }),
   ];
-  const result = phoneOverview(tasks, [], [epic], [], { at: 2 });
+  const result = phoneOverview(tasks, [], [epic], { at: 2 });
   expect(epicProgressCounts(tasks, [])).toEqual({ total: 2, finished: 2, running: 0, needs: 0 });
   expect(epicProgressCounts(tasks.slice(1, 3), [])).toEqual({ total: 0, finished: 0, running: 0, needs: 0 });
   expect(delivered(tasks[3])).toBeFalse();
   expect(ids(result.news)).toEqual([4]);
-  expect(progressLine(result.progress.get(2)!, '10:00')).toBe('All 2 finished · 1 since 10:00');
+  expect(progressLine(workProgress([epic], tasks, [], []).get(2)!)).toBe('All 2 finished');
 });
 
 test('a blocked planner changes the words without adding a task to the bar', () => {
@@ -130,28 +126,17 @@ test('a blocked planner changes the words without adding a task to the bar', () 
     [task(1, 'draft')],
     sessions,
     [{ ...epic, planner_pane: pane.id }],
-    [],
     { at: 5 },
-    { memberNames: new Map([['member', 'Ada']]) },
+    [],
+    new Map([['member', 'Ada']]),
   );
   expect(result.needs.count).toBe(1);
   const [agent] = result.agents;
   expect(agent.context).toBe('Ada');
   expect(windowTitle(agent.session, agent.window, agent.index)).toBe('Session dev, window build');
-  const counts = result.progress.get(2)!;
+  const counts = workProgress([{ ...epic, planner_pane: pane.id }], [task(1, 'draft')], sessions, []).get(2)!;
   expect(counts).toMatchObject({ total: 1, needs: 0, running: 0 });
-  expect(progressLine(counts, '10:00')).toBe('0 of 1 finished · 1 remaining · planner needs you');
-});
-
-test('only previously offered, still eligible drafts stay available during a run', () => {
-  const tasks = [
-    task(1, 'running'),
-    task(2, 'draft'),
-    task(3, 'draft', { dependencies: [{ task: 1, on_cancel: 'cancel' }] }),
-    task(4, 'draft'),
-  ];
-  const result = phoneOverview(tasks, [], [epic], [], { at: 1 }, { offered: new Set([1, 2, 3]) });
-  expect(ids(result.drafts)).toEqual([2]);
+  expect(progressLine(counts)).toBe('0 of 1 finished · 1 remaining · planner needs you');
 });
 
 test('a merge counts once even when cleanup needs the user', () => {
@@ -161,15 +146,15 @@ test('a merge counts once even when cleanup needs the user', () => {
     pr: { status: 'merged' },
     attention: { reason: 'error', since: 11 },
   });
-  const result = phoneOverview([stuck], [], [epic], [], { at: 5 });
+  const result = phoneOverview([stuck], [], [epic], { at: 5 });
   expect(epicProgressCounts([stuck], [])).toEqual({ total: 1, finished: 1, running: 0, needs: 0 });
   expect(ids(result.needs.tasks)).toEqual([1]);
   expect(ids(result.news)).toEqual([1]);
   expect(result.finished).toEqual([1]);
-  const counts = result.progress.get(2)!;
+  const counts = workProgress([epic], [stuck], [], []).get(2)!;
   expect(counts.finished + counts.running + counts.needs).toBe(counts.total);
-  expect(progressLine(counts, '10:00')).toBe('1 finished · 1 since 10:00 · 1 needs you after merging');
-  const next = phoneOverview([{ ...stuck, phase: 'done', attention: null, finished_at: 15 }], [], [epic], [], {
+  expect(progressLine(counts)).toBe('1 finished · 1 needs you after merging');
+  const next = phoneOverview([{ ...stuck, phase: 'done', attention: null, finished_at: 15 }], [], [epic], {
     at: 12,
     finished: new Set(result.finished),
   });
