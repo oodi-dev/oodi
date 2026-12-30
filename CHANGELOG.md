@@ -10,6 +10,9 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Live agents tiles show recent chat messages and pending requests. Select
+  a tile and press `i` to reply in the full chat
+  ([T558](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A558-live-chat-tiles)).
 - Fold any group in Workspaces by clicking its heading or pressing `Space`.
   Press `F` to fold all groups or `U` to unfold them.
   Cleaned up starts folded. Each tab remembers your choices

@@ -1195,7 +1195,25 @@ try {
     }
   });
   await waitState(page, claude, 'blocked');
+  const monitor = await context.newPage();
+  await monitor.goto(`${url}/live`);
+  const preview = monitor.locator(`[data-agent-tile="${claude}"] [data-agent-chat]`);
+  const permissionPreview = preview.getByText(/^Permission · .+/);
+  await permissionPreview.waitFor();
+  assert.equal(await preview.getByRole('button', { name: 'Allow once' }).count(), 0);
+  assert.equal(await preview.getByRole('combobox').count(), 0);
+  assert(
+    await preview.evaluate((el) => {
+      for (const item of el.querySelectorAll<HTMLElement>('a,button,[tabindex]')) {
+        item.focus();
+        if (el.contains(document.activeElement)) return false;
+      }
+      return true;
+    }),
+  );
   await surface(other, claude).getByRole('button', { name: 'Allow once', exact: true }).click();
+  await permissionPreview.waitFor({ state: 'detached' });
+  await preview.getByText('There is hello.txt').waitFor();
   await shows(page, claude, 'There is hello.txt');
   assert.equal(chatLog('claude').filter((entry) => entry.args).length, 1, 'the same agent survived the upgrade');
   await surface(other, claude).locator('[data-chat-row="permission"]').waitFor({ state: 'detached' });
@@ -1212,6 +1230,19 @@ try {
   // A question.
   await say(page, claude, 'a question');
   await waitState(page, claude, 'blocked');
+  const questionPreview = preview.getByText(/^Question · .+/);
+  await questionPreview.waitFor();
+  assert(
+    await questionPreview.evaluate((el) => {
+      const tile = el.closest('[data-agent-chat]')!.getBoundingClientRect();
+      const request = el.getBoundingClientRect();
+      return request.top >= tile.top && Math.abs(request.bottom - tile.bottom) < 1;
+    }),
+  );
+  const previewBox = (await preview.boundingBox())!;
+  await monitor.mouse.click(previewBox.x + previewBox.width / 2, previewBox.y + previewBox.height / 2);
+  await surface(monitor, claude).locator('[data-chat-row="question"]').waitFor();
+  await monitor.close();
   await surface(page, claude).getByRole('button', { name: 'Blue', exact: true }).click();
   await shows(page, claude, 'You picked Blue.');
 

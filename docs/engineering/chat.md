@@ -229,6 +229,19 @@ in hidden text. Edits show line counts and open to diffs. Up to three file
 links open the native editor at the reported line. Keep them beside the
 button so Enter on a file opens only that file.
 
+### Live agents
+
+`ChatTile` subscribes with `useChat` only while its tile is shown on Live
+agents. The last subscriber closes the pane socket immediately.
+`ChatConnection` keeps the view privately for five seconds so a quick
+return can request events since the last sequence. Only a partial snapshot
+for the same chat can reuse it.
+
+Render the last 24 rows with `ChatRows` inside an inert box anchored at the
+bottom. Omit `reveal` to skip interactive request markers. Show the oldest
+pending request below the rows, even when its marker is outside that slice.
+Keep the composer, scrolling and keyboard handlers in the full chat.
+
 ## Following live replies
 
 `ChatScroll` (`lib/chat/scroll.ts`) is the only code that writes the

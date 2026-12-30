@@ -401,6 +401,11 @@ Each row shows the pane title, agent message, time in state, session, window,
 and Git branch. Click a row to go to its pane. The eye button opens a live
 tile with GitHub status and reported cost. Each client remembers its tiles.
 
+A chat tile follows the latest messages and shows a pending question or
+permission request at the bottom. Click the tile to go to its pane, or
+press `i` on the selected agent to open the full chat and reply. Terminal
+tiles mirror the pane, including after you choose **Continue in the TUI**.
+
 To focus on one project, pick a session in the menu above the list, or press
 `s` to step through the sessions and back to **All sessions**. The list,
 tiles, **Show all**, and broadcasts then cover only that session's agents.

@@ -1322,6 +1322,11 @@ the selection only if a row already has focus, with `preventScroll` so
 only the list scrolls.
 
 Live agents tiles share one mirror scale (`pack` in `PagesView.tsx`).
+Chat tiles use a nominal 640 × 480 box immediately. Only terminal mirrors
+report a natural size or wait for `SizeDeadline`. Choose the content from
+the current pane snapshot so continuing in the TUI replaces the transcript
+with a mirror in the same card.
+
 Packing reserves at least `MIN_TILE_W` (96 px) per card for the number,
 state and menu. A larger minimum forces narrow areas into extra rows.
 After packing, `widen` reserves the widest cards first and divides the

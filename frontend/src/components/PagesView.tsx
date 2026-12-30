@@ -23,6 +23,9 @@ import { AGENTS } from './AgentIcon';
 import { ForgeBadge } from './ForgeBadge';
 import { AGENT_SHAPE, AGENT_GROUP_LABELS, formatSince, groupAgents, summarizeAgents } from '../lib/agentGroups';
 import { formatCost, formatTokens, recentUsage } from '../lib/agentUsage';
+import { useChat } from '../hooks/useChat';
+import { LoadingText } from '../ui/LoadingText';
+import { ChatRows, requestTitle } from './ChatRows';
 import { MirrorPane } from './MirrorPane';
 import { KeyHint } from '../ui/KeyHint';
 import { useHeldInPress } from '../hooks/useHeldInPress';
@@ -242,6 +245,7 @@ const MIN_TILE_W = 96;
 // A row's spare width widens narrower cards up to this, for the title and state.
 const READABLE_TILE_W = 240;
 const FALLBACK_SIZE = { w: 640, h: 400 };
+const CHAT_SIZE = { w: 640, h: 480 };
 const MIN_SCALE = 0.1;
 // How long a mirror may take to report its size before it gets the fallback.
 const SIZE_WAIT_MS = 2000;
@@ -354,6 +358,46 @@ function fill({ lines, sizes }: Pick<Packed, 'lines' | 'sizes'>, width: number, 
   const heights: Packed['heights'] = sizes.map(() => null);
   for (const [row, line] of lines.entries()) for (const i of line) heights[i] = rows[row] + spare / rows.length;
   return { lines, sizes, widths, heights };
+}
+
+function ChatTile({ paneId, scale }: { paneId: string; scale: number }) {
+  const { view, loaded, connected } = useChat(paneId);
+  const request = view?.live && view.pending[0];
+  // Anchor the tail even as Markdown reflows. Inert includes links and tool disclosures.
+  return (
+    <div className="absolute inset-0 flex items-center justify-center">
+      <div
+        data-agent-chat
+        inert
+        className="relative shrink-0 overflow-clip"
+        style={{ width: CHAT_SIZE.w, height: CHAT_SIZE.h, transform: `scale(${scale})` }}
+      >
+        <div className="absolute inset-x-0 bottom-0 flex flex-col">
+          {view && view.rows.length > 0 && (
+            <ChatRows view={{ ...view, rows: view.rows.slice(-24), hidden: 0 }} loaded math={false} />
+          )}
+          {request && (
+            <Text className="px-3 py-2 wrap-anywhere" color="warning" lines={3}>
+              {request.kind === 'question' ? 'Question' : 'Permission'} · {requestTitle(request)}
+            </Text>
+          )}
+          {!connected ? (
+            <LoadingText className="p-3" announce={false}>
+              {loaded ? 'Reconnecting…' : 'Loading chat…'}
+            </LoadingText>
+          ) : !view?.live ? (
+            <Text className="p-3" color="secondary">
+              Chat ended
+            </Text>
+          ) : !view.rows.length ? (
+            <Text className="p-3" color="secondary">
+              No messages yet
+            </Text>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 /** Each tile's own wait for its mirror's size; a stuck mirror can't affect later tiles. */
@@ -505,7 +549,7 @@ function MemberPages({ route, send, request }: Props) {
   // restored) joins once sized, so each change of the tile set is one layout change.
   const [timedOutPanes, setTimedOutPanes] = useState<ReadonlySet<string>>(new Set());
   const sizeTimedOut = useCallback((paneId: string) => setTimedOutPanes((prev) => new Set(prev).add(paneId)), []);
-  const allSized = shown.every((entry) => naturals[entry.paneId] || timedOutPanes.has(entry.paneId));
+  const allSized = shown.every((entry) => entry.chat || naturals[entry.paneId] || timedOutPanes.has(entry.paneId));
   // Tiles shown together (Show all) join together, once all are sized.
   const [laidOut, setLaidOut] = useState<ReadonlySet<string>>(new Set());
   const placed = useMemo(
@@ -554,7 +598,9 @@ function MemberPages({ route, send, request }: Props) {
         ? pack(
             shown.map((entry) =>
               placed.has(entry.paneId)
-                ? (naturals[entry.paneId] ?? (timedOutPanes.has(entry.paneId) ? FALLBACK_SIZE : null))
+                ? entry.chat
+                  ? CHAT_SIZE
+                  : (naturals[entry.paneId] ?? (timedOutPanes.has(entry.paneId) ? FALLBACK_SIZE : null))
                 : null,
             ),
             area.w,
@@ -1545,23 +1591,27 @@ function MemberPages({ route, send, request }: Props) {
                 </div>
                 <div data-agent-mirror className="relative min-h-0 w-full flex-1 overflow-hidden">
                   {/* Only while shown: a hidden mirror can't report its size, and closing clears expiries. */}
-                  {open && view === 'live' && !naturals[entry.paneId] && (
+                  {open && view === 'live' && !entry.chat && !naturals[entry.paneId] && (
                     <SizeDeadline paneId={entry.paneId} onExpire={sizeTimedOut} />
                   )}
-                  {mirrorsReady && (
-                    // Scaled to the tile, but never past the pane's own size.
-                    <div
-                      className="absolute inset-2"
-                      style={{ maxWidth: naturals[entry.paneId]?.w, maxHeight: naturals[entry.paneId]?.h }}
-                    >
-                      <MirrorPane
-                        tileOrder={tileOrder}
-                        paneId={entry.paneId}
-                        visible={open && view === 'live'}
-                        onNaturalSize={(w, h) => reportSize(entry.paneId, w, h)}
-                      />
-                    </div>
-                  )}
+                  {entry.chat
+                    ? open &&
+                      view === 'live' &&
+                      size && <ChatTile key={entry.chatId} paneId={entry.paneId} scale={size.w / CHAT_SIZE.w} />
+                    : mirrorsReady && (
+                        // Scaled to the tile, but never past the pane's own size.
+                        <div
+                          className="absolute inset-2"
+                          style={{ maxWidth: naturals[entry.paneId]?.w, maxHeight: naturals[entry.paneId]?.h }}
+                        >
+                          <MirrorPane
+                            tileOrder={tileOrder}
+                            paneId={entry.paneId}
+                            visible={open && view === 'live'}
+                            onNaturalSize={(w, h) => reportSize(entry.paneId, w, h)}
+                          />
+                        </div>
+                      )}
                 </div>
               </div>
             </Card>,

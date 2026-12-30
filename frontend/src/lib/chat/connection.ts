@@ -5,6 +5,7 @@ import { openOutputSocket, receiveOutput } from '../socketOutput';
 import { onWake, PING, watchSocket } from '../liveness';
 import { apply, applySnapshot, fromSnapshot, prompted, settle, type ChatView, type RequestRow } from './model';
 
+const KEEP_VIEW_MS = 5000;
 const RECONNECT_MS = 1000;
 
 /** Browser to server: the host's commands, and starting a host. */
@@ -28,6 +29,8 @@ type Listener = (state: ChatConnectionState) => void;
 export class ChatConnection {
   private ws: WebSocket | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private retained: ChatView | null = null;
+  private expiry: ReturnType<typeof setTimeout> | null = null;
   private listeners = new Set<Listener>();
   private closed = false;
   private stopWake: (() => void) | null = null;
@@ -46,6 +49,8 @@ export class ChatConnection {
   subscribe(listener: Listener): () => void {
     this.listeners.add(listener);
     if (this.listeners.size === 1) {
+      if (this.expiry !== null) clearTimeout(this.expiry);
+      this.expiry = null;
       this.closed = false;
       this.stopWake = onWake(() => {
         if (this.timer !== null) this.connect();
@@ -98,7 +103,7 @@ export class ChatConnection {
   }
 
   private url() {
-    const view = this.state.view;
+    const view = this.state.view ?? this.retained;
     const since = view ? `?chat=${encodeURIComponent(view.id)}&since=${view.lastSeq}` : '';
     return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/chat/${this.paneId}${since}`;
   }
@@ -137,15 +142,17 @@ export class ChatConnection {
     const view = this.state.view;
     switch (message.type) {
       case 'snapshot': {
+        const previous = view ?? this.retained;
+        this.retained = null;
         const chat = message.chat;
         if (!chat) {
           this.emit({ view: null, connected: true, loaded: true });
           return;
         }
-        if (chat.partial && view?.id === chat.id) {
+        if (chat.partial && previous?.id === chat.id) {
           // Continues what this tab has.
-          applySnapshot(view, chat);
-          this.emit({ view, connected: true, loaded: true });
+          applySnapshot(previous, chat);
+          this.emit({ view: previous, connected: true, loaded: true });
         } else {
           this.emit({ view: fromSnapshot(chat), connected: true, loaded: true });
         }
@@ -218,6 +225,15 @@ export class ChatConnection {
     this.ws = null;
     ws?.close();
     this.failures.clear();
+    this.answering = new WeakSet();
+    // Close immediately, but allow a quick return to resume without a full replay.
+    this.retained = this.state.view ?? this.retained;
+    if (this.retained) {
+      this.expiry = setTimeout(() => {
+        this.retained = null;
+        this.expiry = null;
+      }, KEEP_VIEW_MS);
+    }
     this.state = { view: null, connected: false, loaded: false };
   }
 }
