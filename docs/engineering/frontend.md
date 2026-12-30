@@ -401,6 +401,7 @@ settings (`COMPUTER_SETTINGS`) to computers and tablets.
   Back and Next keep the full destination in their accessible names.
   More has only Back. A full-screen dialog has its own bar.
   Every control in the frame measures at least 44px in both directions.
+  Tabs and Find's kind buttons wrap when larger text needs more room.
 - **On its side** (the `sideways` variant) the place and the bar are a column
   beside the content. The content then ends above the home indicator too. It stays
   a grid either way: changing `display` makes WebKit forget the scroll positions inside. Don't use `orientation`, which beside

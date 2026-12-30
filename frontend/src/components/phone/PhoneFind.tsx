@@ -93,7 +93,7 @@ export function PhoneFind({ send }: { send: (message: ClientMessage) => void }) 
       place={{ title: 'Find', actions: <NewSheet /> }}
       bar={
         <>
-          <div role="group" aria-label="Kind" className="flex justify-between px-1 pt-2">
+          <div role="group" aria-label="Kind" className="flex flex-wrap px-1 pt-2">
             {(Object.keys(FIND_KINDS) as FindKind[]).map((value) => (
               <Button
                 key={value}

@@ -308,6 +308,38 @@ try {
 
     const kinds = bar(page).getByRole('group', { name: 'Kind' });
     const filter = (name: string) => kinds.getByRole('button', { name, exact: true });
+    await step(`${name}: enlarged kind and tab labels stay inside their buttons`, async () => {
+      const large = await page.addStyleTag({
+        content: `:root {
+          --scale-caption1: 2 !important;
+          --scale-footnote: 2 !important;
+          --scale-body: 2 !important;
+          --scale-title3: 2 !important;
+        }`,
+      });
+      for (const size of [SMALL, { width: 568, height: 320 }]) {
+        await page.setViewportSize(size);
+        await settled(page);
+        assert((await place(page).boundingBox())!.height >= 44, 'room for the header action');
+        const buttons = bar(page).getByRole('button');
+        assert.deepEqual(await touchMisses(buttons, { wide: true }), []);
+        const clipped = await buttons.evaluateAll((items) =>
+          items.filter((button) => {
+            const rect = button.getBoundingClientRect();
+            const bar = button.closest('[data-screen-bar]')!.getBoundingClientRect();
+            return rect.left < bar.left || rect.right > bar.right || rect.bottom > innerHeight ||
+              button.scrollWidth > button.clientWidth;
+          }).map((button) => button.textContent),
+        );
+        assert.deepEqual(clipped, []);
+        await filter('Windows').tap();
+        await results.getByText('Session homelab, window logs').waitFor();
+        await filter('All').tap();
+      }
+      await large.evaluate((el) => el.remove());
+      await page.setViewportSize(PORTRAIT);
+      await settled(page);
+    });
     await step(`${name}: browse by kind before typing and narrow a search`, async () => {
       assert.deepEqual(await kinds.getByRole('button').allInnerTexts(), ['All', 'Epics', 'Tasks', 'Workspaces', 'Windows']);
       for (const [label, title] of [['Epics', EPIC], ['Tasks', TASK], ['Workspaces', `W${spike}`], ['Windows', 'Session homelab, window logs']]) {

@@ -159,12 +159,15 @@ interface ScreenTabsProps {
   onChoose: (tab: ScreenTab) => void;
 }
 
-/** Peer pages share the bar, including in the place column on a phone's side. */
+/** Measure in em so enlarged labels can sit beside the icons and leave room for the header. */
 export function ScreenTabs({ current, needs, onChoose }: ScreenTabsProps) {
   return (
     <nav
       aria-label="Pages"
-      className={cn('flex px-1 pt-1 pb-0.5', !current && 'shrink-0 border-t border-border bg-surface')}
+      className={cn(
+        '@container flex flex-wrap gap-y-1 px-1 pt-1 pb-0.5 text-xs',
+        !current && 'shrink-0 border-t border-border bg-surface',
+      )}
     >
       {(Object.keys(tabs) as ScreenTab[]).map((tab) => {
         const Icon = tabs[tab];
@@ -175,16 +178,16 @@ export function ScreenTabs({ current, needs, onChoose }: ScreenTabsProps) {
             type="button"
             aria-current={tab === current ? 'page' : undefined}
             aria-label={counted ? `Now, ${needs} ${needs === 1 ? 'thing needs' : 'things need'} you` : undefined}
-            className="focus-ring-inset relative flex min-h-13 min-w-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-xs text-secondary hover:veil-hover active:veil-pressed aria-[current=page]:font-semibold aria-[current=page]:text-primary"
+            className="focus-ring-inset relative flex min-h-13 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-secondary hover:veil-hover active:veil-pressed aria-[current=page]:font-semibold aria-[current=page]:text-primary @max-[17em]:min-h-11 @max-[17em]:flex-row"
             onClick={() => onChoose(tab)}
           >
             {tab === current && <span className="absolute -top-1 inset-x-1/4 h-0.5 bg-current" />}
             <Icon aria-hidden className="size-5" />
-            {tab}
+            <span className="min-w-11 px-0.5">{tab}</span>
             {counted && (
               <span
                 aria-hidden
-                className="absolute top-0.5 start-1/2 ms-1.5 min-w-4 rounded-full bg-warning px-1 text-2xs leading-4 font-bold text-on-warning"
+                className="absolute top-0.5 start-1/2 ms-1.5 min-w-4 rounded-full bg-warning px-1 text-2xs leading-4 font-bold text-on-warning @max-[17em]:static @max-[17em]:ms-0"
               >
                 {needs}
               </span>
