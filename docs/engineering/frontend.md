@@ -523,7 +523,7 @@ may have changed since the pane opened. Hold rows still with
 
 **Now.** `PhoneOverview` shows only **Needs you**, **Running** and **Finished
 since** in that order. Omit empty sections. If nothing needs the user and
-no tasks are running, say so in the header and offer **Browse Work** even
+no tasks are running, say **No tasks running** and offer **Browse Work** even
 when there are new deliveries. Use the Work tab's replacement and last list.
 Keep epic progress, drafts and older tasks in Work. Terminals lists plain
 windows and Agents lists live agents.
@@ -618,7 +618,10 @@ sessions that have no plain windows. `findPlaces` ranks matches across the
 chosen kind before batching, with exact numbers and names first. Changing
 kind preserves linked filter matches. Editing the words ends that behavior.
 Reset the batch and scroll on either change. Keep the kind, words, loaded
-rows and scroll through Back and tab switches.
+rows and scroll through Back and tab switches. In Find, hold the ladder
+state, member names, recent items and time with `useStill` through a press
+or momentum scroll. Keep the words, kind and batch size responsive. Resolve
+window and session IDs again on release in case their names changed.
 
 **More.** Open More from Now's header for Usage and limits, Settings,
 About oodi and the team account. Keep creation in **+**. `PhoneUsage`
@@ -650,7 +653,8 @@ without navigating so `usePhonePane` records the choice. Both previews use
 layout data alone.
 
 From Now, Agents and the map in Terminals use `useOpenPane`. Check live
-session, window and pane IDs. Send `switch_window` then `select_pane` on
+session, window and pane IDs. During a reconnect show the unsent command
+message once and stay on the page. Send `switch_window` then `select_pane` on
 the same socket. Wait for the reply and check the shown pane before
 navigating so an intermediate terminal never connects. Ignore late replies
 after leaving the page or making another choice.

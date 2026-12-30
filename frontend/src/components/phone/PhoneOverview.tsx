@@ -49,7 +49,7 @@ export function PhoneOverview({ visit, send, request }: Props) {
     : 'Nothing needs you';
   const active = running.length
     ? `${running.length} ${running.length === 1 ? 'task' : 'tasks'} running`
-    : 'Nothing is running';
+    : 'No tasks running';
   const summary = news.length ? `${active}, ${news.length} finished since ${since}` : active;
   return (
     <PhonePage

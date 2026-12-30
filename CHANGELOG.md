@@ -31,7 +31,7 @@ actions, saved state, and API types can change in any release.
 
 - On phones, **Now** shows what needs you, running tasks and recent finishes.
   Browse by kind in **Find** and start work from **+** on any tab
-  ([T555](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A555-phone-now)).
+  ([#749](https://github.com/oodi-dev/oodi/pull/749)).
 - Chevrons fill the whole running segment in task and epic progress and move
   without a pause, so long segments no longer look mostly still
   ([T561](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A561-repeat-progress-chevrons)).

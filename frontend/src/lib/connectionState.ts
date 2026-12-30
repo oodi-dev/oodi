@@ -26,3 +26,7 @@ export const isUnanswered = (error: string) => error === UNANSWERED.resumed || e
 
 /** "Connection lost" rather than "Reconnecting…": lost while visible, or attempts keep failing. */
 export const outageLost = (outage: ControlOutage) => !outage.resumed || outage.failures > 1;
+
+/** Match the connection dialog, even during a brief reconnect before it appears. */
+export const commandNotSent = (outage: ControlOutage | null) =>
+  `${outage && !outageLost(outage) ? 'Reconnecting…' : 'Connection lost.'} The command was not sent.`;

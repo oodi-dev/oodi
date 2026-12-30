@@ -22,6 +22,7 @@ import { NewSheet } from './PhoneNew';
 import { PhonePage, PhoneSection } from './PhonePage';
 import { EpicRow, SessionRow, WindowRow, WorkspaceRow } from './PlaceRows';
 import { TaskRow } from './TaskRow';
+import { useStill } from './useOverview';
 
 const RECENT = 10;
 const SHOWN = 20;
@@ -33,10 +34,12 @@ export function PhoneFind({ send }: { send: (message: ClientMessage) => void }) 
   const [{ words, linked }, setQuery] = useKept('query', { words: findWords(search), linked: true });
   const [kind, setKind] = useKept<FindKind>('kind', 'all');
   const [limit, setLimit] = useKept('limit', SHOWN);
-  const state = useLadderState();
-  const memberNames = useStore((s) => s.memberNames);
-  const recentItems = useRecentItems();
-  const now = useNow(60_000);
+  const { state, memberNames, recentItems, now } = useStill({
+    state: useLadderState(),
+    memberNames: useStore((s) => s.memberNames),
+    recentItems: useRecentItems(),
+    now: useNow(60_000),
+  });
   const results = useRef<HTMLDivElement>(null);
   const ladder = ladderOf(state);
   const asked = !!words.trim();
@@ -58,7 +61,11 @@ export function PhoneFind({ send }: { send: (message: ClientMessage) => void }) 
   const row = (step: Step) => {
     const { place } = step;
     const key = `${place.kind}:${place.id}`;
-    const open = () => openPlace(ladder, step, send, navigate);
+    const open = () => {
+      const current = ladderOf(useStore.getState());
+      const live = current.step(place);
+      if (live) openPlace(current, live, send, navigate);
+    };
     switch (place.kind) {
       case 'task': {
         const task = state.tasks.find((item) => item.id === place.id);

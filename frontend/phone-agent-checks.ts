@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { Page, WebSocketRoute } from 'playwright';
-import { poll, settled, step, touchMisses } from './browser-test-utils';
+import { checkContrast, poll, schemes, setColorScheme, settled, step, touchMisses } from './browser-test-utils';
 import type { Answer, ChatSnapshot, Question, SeqEvent, SessionSnapshot } from './src/generated/protocol';
 
 /** A second tab controls what arrives for a real chat, without answering the host. */
@@ -44,7 +44,7 @@ export async function checkAgents(source: Page, name: string, pane: string, shel
     captures.push(id);
     return route.fulfill({ body: `older\nstart ${id}\n\nchecking\nfinished\n` });
   });
-  let mode: 'empty' | 'asking' | 'pair' | 'remaining' | 'many' = 'asking';
+  let mode: 'empty' | 'asking' | 'pair' | 'remaining' | 'mixed' | 'many' = 'asking';
   const firstLoad = Promise.withResolvers<void>();
   const reconnect = Promise.withResolvers<void>();
   let selected = false;
@@ -86,9 +86,11 @@ export async function checkAgents(source: Page, name: string, pane: string, shel
           state.agent_panes.push(pane);
           real.owner = 'sam';
         }
-        if (mode === 'pair' || mode === 'remaining') {
-          state.agent_panes = mode === 'pair' ? ['approval-a', 'approval-b'] : ['approval-b'];
+        if (mode === 'pair' || mode === 'remaining' || mode === 'mixed') {
+          state.agent_panes = mode === 'remaining' ? ['approval-b'] : ['approval-a', 'approval-b'];
+          if (mode === 'mixed') state.agent_panes = ['flaky-tests', 'orders'];
           for (const id of state.agent_panes) {
+            const agent = id === 'orders' ? 'claude' : 'codex';
             lab.windows.push({
               ...win,
               id,
@@ -99,17 +101,17 @@ export async function checkAgents(source: Page, name: string, pane: string, shel
                 {
                   ...real,
                   id,
-                  chat: { id, agent: 'codex', session_id: null },
-                  agent_status: { ...real.agent_status, state: 'blocked', message: 'Waiting' },
+                  chat: { id, agent, session_id: null },
+                  agent_status: { ...real.agent_status, agent, state: 'blocked', message: 'Waiting' },
                 },
               ],
             });
           }
         }
-        if (mode === 'many') {
+        if (mode === 'many' || mode === 'mixed') {
           // Always start on the other side, including in the second browser.
           if (!selected) win.active_pane = win.panes.findIndex((p) => p.id !== shell);
-          for (let i = 19; i > 0; i--) {
+          for (let i = mode === 'mixed' ? 4 : 19; i > 0; i--) {
             const id = 'worker-' + i;
             state.agent_panes.push(id);
             lab.windows.push({
@@ -380,6 +382,48 @@ export async function checkAgents(source: Page, name: string, pane: string, shel
     await page.clock.fastForward(300);
     assert(await approvals.isDisabled());
     await poll(() => approvals.isEnabled());
+  });
+  await step(name + ': a permission and a question fit together on Agents', async () => {
+    await page.routeWebSocket('**/ws/chat/flaky-tests*', (socket) =>
+      sendRequests(socket, { ...original, id: 'flaky-tests', agent: 'codex' }, [
+        { ...codex(false), title: 'Run cargo test --workspace?' },
+      ]),
+    );
+    await page.routeWebSocket('**/ws/chat/orders*', (socket) =>
+      sendRequests(socket, { ...original, id: 'orders', agent: 'claude' }, [
+        question({
+          id: 'canceled',
+          header: null,
+          multi_select: false,
+          question: 'Include canceled orders?',
+          options: [{ label: 'Include them', description: null }, { label: 'Leave them out', description: null }],
+        }),
+      ]),
+    );
+    mode = 'mixed';
+    refresh();
+    await asking.getByText('Run cargo test --workspace?').waitFor();
+    const include = button('Include them');
+    await include.waitFor();
+    const shots = process.env.OODI_AGENT_SCREENSHOTS;
+    for (const scheme of schemes) {
+      await setColorScheme(page, scheme);
+      for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }, { width: 844, height: 390 }]) {
+        await page.setViewportSize(size);
+        await settled(page);
+        await poll(async () => (await allow.isEnabled()) && (await include.isEnabled()));
+        assert.deepEqual(await touchMisses(asking.getByRole('button'), { wide: true }), []);
+        assert(await scroll.evaluate((el) => el.scrollWidth === el.clientWidth));
+        await scroll.evaluate((el) => (el.scrollTop = 0));
+        await settled(page);
+        const viewport = (await scroll.boundingBox())!;
+        const list = (await asking.boundingBox())!;
+        assert(list.y + list.height <= viewport.y + viewport.height, `Requests at ${size.width}px, ${scheme}`);
+        await checkContrast(asking, `Agents at ${size.width}px, ${scheme}`);
+        if (shots) await page.screenshot({ path: `${shots}requests-${name}-${size.width}-${scheme}.png` });
+      }
+    }
+    await page.setViewportSize({ width: 320, height: 568 });
   });
   await step(name + ': only visible agents read captures, and Back restores the split row', async () => {
     mode = 'many';

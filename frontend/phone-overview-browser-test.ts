@@ -85,6 +85,8 @@ async function show(page: Page, mode: 'busy' | 'quiet' | 'news', draft: number) 
         pane.owner = 'member';
         win.name = 'sh';
         Object.assign(pane.agent_status, { agent: 'codex', state: 'blocked', message: 'May I update the DNS plan?' });
+      } else if (mode === 'quiet') {
+        Object.assign(pane.agent_status, { agent: 'codex', state: 'working' });
       }
       const history = Array.from({ length: 25 }, (_, i) =>
         task(100 + i, `Finished change ${i}`, 'done', { accepted: true, finished_at: now - 90000 }),
@@ -109,6 +111,7 @@ async function show(page: Page, mode: 'busy' | 'quiet' | 'news', draft: number) 
             ];
       useStore.setState({
         allSessions: all,
+        agentPanes: new Set(mode === 'news' ? [] : [pane.id]),
         memberNames: new Map([['member', 'Ada']]),
         epics: [first, other],
         tasks:
@@ -187,7 +190,7 @@ try {
             } else {
               assert.match(await heading(page).innerText(), /Nothing needs you/);
               await page.getByRole('button', { name: 'Now', exact: true }).waitFor();
-              assert.match(await root(page).innerText(), /Nothing is running/);
+              assert.match(await root(page).innerText(), /No tasks running/);
               assert.equal(await root(page).getByRole('list').count(), 0);
             }
             for (const size of sizes) {
@@ -238,6 +241,24 @@ try {
         await page.getByRole('button', { name: 'Now, 3 things need you' }).tap();
         await heading(page).waitFor();
       });
+      await step(`${name}: reconnecting explains an unsent pane choice once`, async () => {
+        await show(page, 'busy', id);
+        await page.evaluate(async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.getState().setControlConnectionState('reconnecting', { resumed: true, failures: 0, blocking: false });
+        });
+        await list(page, 'Needs you').getByRole('button', { name: /DNS plan/ }).tap();
+        const toast = page.locator('[data-toast-id]').filter({ hasText: 'Reconnecting… The command was not sent.' });
+        await toast.waitFor();
+        await settled(page);
+        assert.equal(await toast.count(), 1);
+        assert.equal(new URL(page.url()).pathname, '/');
+        await page.evaluate(async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.getState().setControlConnectionState('connected', null);
+          (await import('/src/lib/notifications.ts' as string)).dismissAllNotifications();
+        });
+      });
       await step(`${name}: a live update cannot move the row during a press`, async () => {
         await show(page, 'busy', id);
         const target = list(page, 'Needs you').getByRole('button', { name: /Move the settings/ });
@@ -272,6 +293,32 @@ try {
         );
         await page.goBack();
         await heading(page).waitFor();
+      });
+      await step(`${name}: a touch in Find opens the original task when its neighbors change state`, async () => {
+        await show(page, 'quiet', id);
+        await root(page).getByRole('button', { name: 'Find' }).tap();
+        await root(page).getByRole('group', { name: 'Kind' }).getByRole('button', { name: 'Tasks' }).tap();
+        const rows = list(page, 'All').getByRole('listitem');
+        const order = () => rows.evaluateAll((els) => els.slice(0, 3).map((el) => el.getAttribute('data-phone-task')));
+        await rows.nth(1).waitFor();
+        assert.deepEqual(await order(), ['45', '41', '40']);
+        await rows.nth(1).evaluate(async (el) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          el.addEventListener('pointerdown', () => {
+            const tasks = useStore.getState().tasks.map((task: TaskView) =>
+              task.id === 40 || task.id === 45 ? { ...task, phase: 'running', request: null } : task,
+            );
+            useStore.setState({ tasks });
+          }, { once: true });
+        });
+        await rows.nth(1).tap();
+        await page.waitForURL(/\/tasks\/\d+$/);
+        assert.equal(new URL(page.url()).pathname, '/tasks/41');
+        await page.goBack();
+        await rows.nth(1).waitFor();
+        assert.deepEqual(await order(), ['45', '40', '41']);
+        await root(page).getByRole('button', { name: /^Now/ }).tap();
+        await page.waitForURL(url + '/');
       });
       await step(`${name}: the same decision and cleanup error in Now and the epic`, async () => {
         await page.reload();
