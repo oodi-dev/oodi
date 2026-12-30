@@ -250,11 +250,18 @@ try {
           [`${taskWindow}?terminal`, 'terminal'],
           [plainWindow, 'session'],
         ] as const) {
-          await page.evaluate(async (route) => {
-            const { useStore } = await import('/src/state/store.tsx' as string);
-            useStore.getState().navigateFn(route);
-          }, route);
-          await page.waitForURL(url + route);
+          if (what === 'chat') {
+            await goToPane(page, pane);
+            await page.locator(`[data-chat-pane="${pane}"] [data-screen-bar]`).waitFor();
+          } else {
+            await page.evaluate(async (route) => {
+              const { useStore } = await import('/src/state/store.tsx' as string);
+              useStore.getState().navigateFn(route);
+            }, route);
+          }
+          await at(page, route);
+          // The chat's Go to stays mounted when the terminal replaces it.
+          if (what === 'terminal') await type(page).waitFor();
           if (scheme === schemes[0] && ['docs', 'doc', 'changes', 'report', 'terminal'].includes(what)) {
             await bar(page).getByRole('button', { name: 'Go to', exact: true }).tap();
             const sheet = page.getByRole('dialog', { name: 'Go to' });
