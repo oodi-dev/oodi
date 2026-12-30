@@ -71,10 +71,13 @@ async function createTerminal(sessionId?: string): Promise<string | null> {
 /** Start something from a root, with its own kind first. */
 export function NewSheet({ terminals = false }: { terminals?: boolean }) {
   const [busy, setBusy] = useState(false);
-  const start = async (sessionId?: string) => {
+  const opening = async (request: Promise<void>) => {
     setBusy(true);
-    await openNewPane(createTerminal(sessionId));
-    setBusy(false);
+    try {
+      await request;
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <Menu
@@ -82,12 +85,12 @@ export function NewSheet({ terminals = false }: { terminals?: boolean }) {
       label="New"
       trigger={<IconButton label="New" tooltip={false} icon={<Plus />} loading={busy} className="min-h-11 min-w-11" />}
     >
-      <NewItems terminals={terminals} start={start} />
+      <NewItems terminals={terminals} opening={opening} />
     </Menu>
   );
 }
 
-function NewItems({ terminals, start }: { terminals: boolean; start: (sessionId?: string) => void }) {
+function NewItems({ terminals, opening }: { terminals: boolean; opening: (request: Promise<void>) => void }) {
   const sessions = useStill(sessionsByLastUse(useStore((s) => s.allSessions)));
   const session = lastSession(sessions);
   const agents = chatAgents(
@@ -96,11 +99,12 @@ function NewItems({ terminals, start }: { terminals: boolean; start: (sessionId?
     useStore((s) => s.sandboxHealth),
   );
   const { setNewRequested } = useStore.getState();
-  const newSession = <MenuItem onClick={() => void start()}>New session</MenuItem>;
+  const start = (sessionId?: string) => opening(openNewPane(createTerminal(sessionId)));
+  const newSession = <MenuItem onClick={() => start()}>New session</MenuItem>;
   const windows = sessions.length > 0 && (
     <MenuGroup label="New window in">
       {sessions.map(({ id, name }) => (
-        <MenuItem key={id} wraps onClick={() => void start(id)}>
+        <MenuItem key={id} wraps onClick={() => start(id)}>
           <Text variant="inherit" mono>
             {name}
           </Text>
@@ -117,7 +121,7 @@ function NewItems({ terminals, start }: { terminals: boolean; start: (sessionId?
       {session && !!agents?.length && (
         <MenuGroup label="New chat">
           {agents.map((agent) => (
-            <MenuItem key={agent} onClick={() => void openNewChat(session.id, agent)}>
+            <MenuItem key={agent} onClick={() => opening(openNewChat(session.id, agent))}>
               {cliLabel(agent)}
             </MenuItem>
           ))}

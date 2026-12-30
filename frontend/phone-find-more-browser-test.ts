@@ -881,7 +881,7 @@ try {
       assert.equal(await top(), before);
     });
 
-    await step(`${name}: New opens a session or a window in the chosen session`, async () => {
+    await step(`${name}: New opens a window in the chosen session`, async () => {
       const menu = page.getByRole('menu', { name: 'New' });
       const add = place(page).getByRole('button', { name: 'New' });
       await add.tap();
@@ -899,17 +899,42 @@ try {
       await terminalBack.tap();
       await at(page, '/terminals');
       await sessions.getByRole('heading', { name: 'lab-29' }).waitFor();
-      await add.tap();
-      const created = page.waitForResponse((r) => r.request().method() === 'POST' && r.url() === url + '/api/sessions');
-      await menu.getByRole('menuitem', { name: 'New session' }).tap();
-      const session = await (await created).json();
-      await poll(() => page.url().startsWith(`${url}/s/${session.name}/w/`));
-      await terminalBack.tap();
-      await at(page, '/terminals');
-      for (const { id } of [session, ...many.slice(1)]) {
+      for (const { id } of many.slice(1)) {
         const closed = await fetch(`${url}/api/sessions/${id}`, { method: 'DELETE', headers });
         assert(closed.ok, await closed.text());
       }
+    });
+
+    await step(`${name}: New stays busy until the session appears`, async () => {
+      const linked = await context.newPage();
+      linked.on('pageerror', (error) => errors.push(error.message));
+      let hold = false;
+      let release = () => {};
+      const snapshots = new Promise<void>((resolve) => (release = resolve));
+      await linked.routeWebSocket(/\/ws\/control/, (socket) => {
+        const server = socket.connectToServer();
+        server.onMessage(async (message) => {
+          if (hold && message.toString().startsWith('{"type":"state"')) await snapshots;
+          socket.send(message);
+        });
+      });
+      await linked.goto(url + '/terminals');
+      const add = place(linked).getByRole('button', { name: 'New' });
+      await add.tap();
+      hold = true;
+      const created = linked.waitForResponse((r) => r.request().method() === 'POST' && r.url() === url + '/api/sessions');
+      await linked.getByRole('menuitem', { name: 'New session' }).tap();
+      const session = await (await created).json();
+      await settled(linked);
+      assert.equal(await add.getAttribute('aria-busy'), 'true');
+      assert.equal(await add.getAttribute('aria-disabled'), 'true');
+      release();
+      await poll(() => linked.url().startsWith(`${url}/s/${session.name}/w/`));
+      await bar(linked).getByRole('button', { name: 'Back to Terminals' }).tap();
+      await at(linked, '/terminals');
+      const closed = await fetch(`${url}/api/sessions/${session.id}`, { method: 'DELETE', headers });
+      assert(closed.ok, await closed.text());
+      await linked.close();
     });
 
     assert.deepEqual(errors, []);
