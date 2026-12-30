@@ -625,9 +625,10 @@ From a shell, **Chat** selects the window's first chat pane. It clears
 The settings button gives way to **Done** above the keyboard. The bottom
 bar lives in the [chat dock](chat.md#the-message-box), also in landscape.
 This lets the transcript use all the space above it and keeps one textarea
-mounted as the keyboard opens and closes. The composer row is a `bar`
-container too, so Go to can drop its icon at 320px and leave room for
-“Agent stopped” and “Start failed”.
+mounted as the keyboard opens and closes. Go to measures the existing
+`ChatScroller` container to drop its icon at 320px and leave room for
+“Agent stopped” and “Start failed”. A new container around the composer
+makes WebKit clamp the transcript before the draft rewraps during a resize.
 
 **Back.** The button, a swipe and Android's Back are the same step in the browser's
 history. `lib/trail.ts` keeps the paths of this tab's entries, as browsers don't

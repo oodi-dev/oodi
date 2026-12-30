@@ -451,7 +451,7 @@ export function ChatComposer({
       }}
     >
       <div
-        className={phoneWindow ? '@container/bar flex items-end gap-2' : 'contents'}
+        className={phoneWindow ? 'flex items-end gap-2' : 'contents'}
         data-screen-bar={phoneWindow && visible ? '' : undefined}
         data-answering={!!answer || undefined}
         onFocusCapture={() => {

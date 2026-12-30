@@ -198,15 +198,16 @@ export function ScreenTabs({ current, needs, onChoose }: ScreenTabsProps) {
 
 /** Controls in the thumb’s reach. */
 export function ScreenBar({ children }: { children: ReactNode }) {
-  return <div className="@container/bar flex items-center justify-between gap-2 px-3 py-2">{children}</div>;
+  return <div className="@container flex items-center justify-between gap-2 px-3 py-2">{children}</div>;
 }
 
+/** Measure ScreenBar or ChatScroller. A container inside the dock makes WebKit clamp the transcript mid-resize. */
 export function GoToButton({ quiet, onClick }: { quiet?: boolean; onClick: () => void }) {
   return (
     <Button
       variant={quiet ? 'ghost' : 'secondary'}
       className="min-h-11 px-2"
-      icon={<ArrowLeftRight className="@max-xs/bar:hidden" />}
+      icon={<ArrowLeftRight className="@max-[22rem]:hidden" />}
       aria-haspopup="dialog"
       onClick={onClick}
     >

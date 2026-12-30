@@ -461,28 +461,26 @@ async function checkFollowing(type: BrowserType, { name, phone, options }: (type
       await check(`scrolling up later, after 450 → 300 → 450px with a draft${motion}`, async () => {
         await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : null });
         await atChatSize(chat, 450, 600, async () => {
-          // Five lines become ten. Even with 44px triggers the fold must not lower the bottom.
+          // Leave room for Back and Go to. Five lines must still become ten at 300px.
           await input.fill(
             Array(5)
-              .fill(
-                phone
-                  ? 'A draft that wraps onto two lines here.'
-                  : 'A draft that wraps onto two lines in the narrow chat.',
-              )
+              .fill(phone ? 'A draft that wraps in two.' : 'A draft that wraps onto two lines in the narrow chat.')
               .join('\n'),
           );
           await toBottom();
           const resized = await chat.evaluate(async (root, phone) => {
             const el = root.querySelector<HTMLElement>('[data-chat-scroller]')!;
             const box = el.querySelector('[data-chat-lowest-height] > div')!;
-            const before = { top: el.scrollTop, box: box.scrollTop };
+            const draft = root.querySelector<HTMLTextAreaElement>('[data-chat-input] textarea')!;
+            const measure = () => ({ top: el.scrollTop, box: box.scrollTop, draft: draft.clientHeight });
+            const before = measure();
             let scrolls = 0;
             const onScroll = (event: Event) => event.target === el && scrolls++;
             root.addEventListener('scroll', onScroll, { capture: true });
             // A phone's settings no longer fold. Give it the same change in height.
             if (phone) root.style.height = '644px';
             root.style.width = '300px';
-            const narrow = { top: el.scrollTop, box: box.scrollTop };
+            const narrow = measure();
             if (phone) root.style.height = '600px';
             root.style.width = '450px';
             for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);
@@ -492,6 +490,7 @@ async function checkFollowing(type: BrowserType, { name, phone, options }: (type
           const details = JSON.stringify(resized);
           console.log(`  ${details}`);
           const { before, narrow, scrolls } = resized;
+          if (phone) assert(narrow.draft > before.draft + 44, details);
           assert(narrow.top === before.top && narrow.box < before.box, details);
           // WebKit's own layout passes move the chat and back.
           if (type === chromium) assert.equal(scrolls, 0, details);
