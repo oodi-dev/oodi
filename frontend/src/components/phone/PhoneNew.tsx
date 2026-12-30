@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { cliLabel } from '../../lib/agents';
 import { chatAgents, openNewChat } from '../../lib/chat/agents';
-import type { NewRequest } from '../../lib/newItem';
+import { NEW_LABELS, type NewKind, type NewRequest } from '../../lib/newItem';
 import { openNewPane } from '../../lib/openNewPane';
 import { MORE_PATH } from '../../lib/phonePlaces';
 import { epicPath, lastSession, workspacePath } from '../../lib/views';
@@ -69,7 +69,7 @@ async function createTerminal(sessionId?: string): Promise<string | null> {
 }
 
 /** Start something from a root, with its own kind first. */
-export function NewSheet({ terminals = false }: { terminals?: boolean }) {
+export function NewSheet({ first = 'task' }: { first?: NewKind | 'session' }) {
   const [busy, setBusy] = useState(false);
   const opening = async (request: Promise<void>) => {
     setBusy(true);
@@ -85,12 +85,12 @@ export function NewSheet({ terminals = false }: { terminals?: boolean }) {
       label="New"
       trigger={<IconButton label="New" tooltip={false} icon={<Plus />} loading={busy} className="min-h-11 min-w-11" />}
     >
-      <NewItems terminals={terminals} opening={opening} />
+      <NewItems first={first} opening={opening} />
     </Menu>
   );
 }
 
-function NewItems({ terminals, opening }: { terminals: boolean; opening: (request: Promise<void>) => void }) {
+function NewItems({ first, opening }: { first: NewKind | 'session'; opening: (request: Promise<void>) => void }) {
   const sessions = useStill(sessionsByLastUse(useStore((s) => s.allSessions)));
   const session = lastSession(sessions);
   const agents = chatAgents(
@@ -100,7 +100,7 @@ function NewItems({ terminals, opening }: { terminals: boolean; opening: (reques
   );
   const { setNewRequested } = useStore.getState();
   const start = (sessionId?: string) => opening(openNewPane(createTerminal(sessionId)));
-  const newSession = <MenuItem onClick={() => start()}>New session</MenuItem>;
+  const kinds = [first, ...(['task', 'workspace', 'session'] as const).filter((item) => item !== first)];
   const windows = sessions.length > 0 && (
     <MenuGroup label="New window in">
       {sessions.map(({ id, name }) => (
@@ -114,10 +114,17 @@ function NewItems({ terminals, opening }: { terminals: boolean; opening: (reques
   );
   return (
     <>
-      {terminals && newSession}
-      <MenuItem onClick={() => setNewRequested({ kind: 'task' })}>New task</MenuItem>
-      <MenuItem onClick={() => setNewRequested({ kind: 'workspace' })}>New workspace</MenuItem>
-      {!terminals && newSession}
+      {kinds.map((kind) =>
+        kind === 'session' ? (
+          <MenuItem key={kind} onClick={() => start()}>
+            New session
+          </MenuItem>
+        ) : (
+          <MenuItem key={kind} onClick={() => setNewRequested({ kind })}>
+            {NEW_LABELS[kind]}
+          </MenuItem>
+        ),
+      )}
       {session && !!agents?.length && (
         <MenuGroup label="New chat">
           {agents.map((agent) => (

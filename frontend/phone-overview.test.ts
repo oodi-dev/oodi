@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import type { EpicView, SessionSnapshot, TaskView as Task } from './src/generated/protocol';
 import { epicProgressCounts, phoneOverview, progressLine, sinceLabel } from './src/lib/phoneOverview';
 import { windowTitle } from './src/lib/phonePlaces';
+import { repositories } from './src/lib/phoneWork';
 import { delivered } from './src/lib/tasks';
 
 const epic = { id: 2, state: 'open' } as EpicView;
@@ -173,4 +174,20 @@ test('a merge counts once even when cleanup needs the user', () => {
     finished: new Set(result.finished),
   });
   expect(next.news).toEqual([]);
+});
+
+test('repository choices keep lookalikes separate and omit unassigned epics', () => {
+  expect(repositories([
+    { repo: '/one/app' },
+    { repo: '/two/app' },
+    { repo: '/one/app' },
+    { repo: null },
+    { repo: '/repo-task-1', repo_name: 'repo' },
+    { repo: 'https://example.org/team/site.git' },
+  ])).toEqual([
+    { value: '/one/app', label: '/one/app' },
+    { value: '/two/app', label: '/two/app' },
+    { value: '/repo-task-1', label: 'repo' },
+    { value: 'https://example.org/team/site.git', label: 'site' },
+  ]);
 });

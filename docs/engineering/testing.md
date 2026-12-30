@@ -316,12 +316,12 @@ can learn the available height.
 
 A narrow touchscreen is a phone, in the test's eyes too (`PHONE_QUERY`), and
 has [its own places](frontend.md#phones). Test what phones don't have, such as
-lists, the drawer and the key bar, on a tablet at least 768px wide or in a
+the drawer, timeline and key bar, on a tablet at least 768px wide or in a
 narrow window without touch.
 
 - `phone-frame-browser-test.ts`: places, Back and the history, reconnecting.
 - `phone-overview-`, `phone-pages-` and `phone-answers-browser-test.ts`: the
-  overview, epics and tasks, and what they ask.
+  overview, Work (`phone-work-checks.ts`), epics and tasks, and what they ask.
 - `phone-find-more-browser-test.ts`: Find, More, Usage, Settings, sign-in, the
   New forms, workspaces, old addresses, and that nothing is left of what phones
   don't have. It goes through every screen in both orientations and checks

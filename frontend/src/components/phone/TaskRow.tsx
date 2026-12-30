@@ -1,13 +1,31 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { TaskView as Task } from '../../generated/protocol';
 import { formatSince } from '../../lib/agentGroups';
 import { taskRef } from '../../lib/tasks';
 import { taskPath } from '../../lib/views';
+import type { ControlRequest } from '../../protocol/messages';
 import { Button } from '../../ui/Button';
 import { ListRow } from '../../ui/ListRow';
 import { StateDot } from '../../ui/StateDot';
 import { Text } from '../../ui/Text';
+import { startable } from './startable';
 import { taskRowState, taskSince } from './taskPage';
+
+export function Start({ id, request }: { id: number; request: ControlRequest }) {
+  const [busy, setBusy] = useState(false);
+  const start = async () => {
+    if (!startable(id)) return;
+    setBusy(true);
+    await request({ type: 'task_action', id, action: { type: 'start' } });
+    setBusy(false);
+  };
+  return (
+    <Button className="min-h-11 min-w-11" aria-label={`Start ${taskRef(id)}`} loading={busy} onClick={start}>
+      Start
+    </Button>
+  );
+}
 
 interface Props {
   task: Task;
@@ -18,7 +36,7 @@ interface Props {
   status?: string;
   /** Names its epic, where that isn't clear. */
   inEpic?: boolean;
-  start?: { busy: boolean; run: () => void };
+  start?: ControlRequest;
 }
 
 /** A task in a list of a page. */
@@ -53,18 +71,7 @@ export function TaskRow({ task, now, asks = false, status, inEpic = false, start
           </Text>
         )
       }
-      actions={
-        start && (
-          <Button
-            className="min-h-11 min-w-11"
-            aria-label={`Start ${taskRef(task.id)}`}
-            loading={start.busy}
-            onClick={start.run}
-          >
-            Start
-          </Button>
-        )
-      }
+      actions={start && <Start id={task.id} request={start} />}
       onClick={() => navigate(taskPath(task.id))}
     />
   );

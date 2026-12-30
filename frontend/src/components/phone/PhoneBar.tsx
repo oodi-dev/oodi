@@ -4,7 +4,7 @@ import { useArmedKeys } from '../../hooks/useArmedKeys';
 import { usePlaceEntry } from '../../hooks/useLevel';
 import { useLadderState } from '../../hooks/useLadderState';
 import { needsYouItems } from '../../lib/needsYou';
-import { PHONE_TABS, placeAbove, placeName, placesAbove } from '../../lib/phonePlaces';
+import { PHONE_TABS, placeAbove, placeName, placesAbove, workKind } from '../../lib/phonePlaces';
 import { leavePlace, levelNow, noteStep, placeNow, steps, type Entry } from '../../lib/steps';
 import { pressKey, takesKeys } from '../../lib/touchKeys';
 import { tabTrail } from '../../lib/trail';
@@ -35,25 +35,32 @@ export function usePhoneTrail(phone: boolean) {
 }
 
 /** One browser entry for all the roots. Its path names Back from a place opened there. */
-export function PhoneTabs({ current, needs }: { current: ScreenTab; needs?: number }) {
+export function useSwitchRoot() {
   const navigate = useNavigate();
   const { key } = usePlaceEntry();
   const { pathname, search, state } = useLocation();
-  const count = useStore((s) => needs ?? needsYouItems(s.tasks, s.allSessions).count);
-  if (useKeyboardOpen()) return null;
-  const choose = (tab: ScreenTab) => {
-    const to = PHONE_TABS[tab];
+  const previous = state as Entry['usr'];
+  const workPath = workKind(pathname) ? pathname : previous?.workPath;
+  const switchRoot = (to: string) => {
     if (pathname === to && !search) return;
-    const tabKeys = { ...(state as Entry['usr'])?.tabKeys };
+    const tabKeys = { ...previous?.tabKeys };
     tabKeys[pathname] ??= key;
     steps.after(() => {
       // A dialog may just have closed, with its entry still on top.
       if (levelNow()?.place === key) navigate(-1);
       steps.after(() => {
-        if (placeNow() === key) navigate(to, { replace: true, state: { tabKeys } });
+        if (placeNow() === key) navigate(to, { replace: true, state: { tabKeys, workPath } });
       });
     });
   };
+  return { switchRoot, workPath };
+}
+
+export function PhoneTabs({ current, needs }: { current: ScreenTab; needs?: number }) {
+  const { switchRoot, workPath } = useSwitchRoot();
+  const count = useStore((s) => needs ?? needsYouItems(s.tasks, s.allSessions).count);
+  if (useKeyboardOpen()) return null;
+  const choose = (tab: ScreenTab) => switchRoot(tab === 'Work' && workPath ? workPath : PHONE_TABS[tab]);
   return <ScreenTabs current={current} needs={count} onChoose={choose} />;
 }
 

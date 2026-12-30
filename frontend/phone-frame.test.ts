@@ -5,6 +5,7 @@ import {
   findPath,
   findWords,
   phoneRoute,
+  isPhonePlace,
   placeAbove,
   placeName,
   placesAbove,
@@ -358,8 +359,19 @@ describe("a phone's places", () => {
     expect(pane({ ...workspace, agent: null, shell_pane: 'closed' })).toBeUndefined();
   });
 
-  test('take over from the lists', () => {
-    for (const list of ['/tasks', '/epics', '/needs-you', '/workspaces']) expect(phoneRoute(list, '')).toBe('/');
+  test('Work lists are roots shared with the wide pages', () => {
+    for (const list of ['/tasks', '/epics', '/workspaces']) {
+      expect(phoneRoute(list, '')).toBeNull();
+      expect(phoneRoute(list, '?filter=')).toBeNull();
+      expect(phoneRoute(list + '/', '')).toBe(list);
+      expect(isPhonePlace(list)).toBeFalse();
+      expect(placesAbove(list, state)).toEqual([]);
+      expect(placeName(list, list + '/1', state)).toBe('Work');
+    }
+  });
+
+  test('keep links to Needs you and filtered lists', () => {
+    expect(phoneRoute('/needs-you', '')).toBe('/');
     expect(phoneRoute('/needs-you', '?filter=E44')).toBe('/epics/44');
     expect(phoneRoute('/tasks', '?filter=two+words')).toBe(findPath('two words'));
     expect(phoneRoute('/find/', '?words=alpha')).toBe('/find?words=alpha');
