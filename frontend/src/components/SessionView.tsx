@@ -35,9 +35,12 @@ export function SessionView({ send }: Props) {
   const decodedSessionName = sessionName ?? ''; // useParams already decodes the route segment
   const session = sessionNamed(allSessions, decodedSessionName);
 
-  // A killed session leaves the route.
+  // Exiting the last shell creates a new session that can reuse the same name.
+  const shown = useRef<{ key: string; id: string } | null>(null);
   useEffect(() => {
-    if (session || !allSessions.length) return;
+    if (!allSessions.length) return;
+    if (session && shown.current?.key !== key) shown.current = { key, id: session.id };
+    if (session && (shown.current?.id === session.id || !isPhone())) return;
     if (isPhone()) steps.after(() => placeNow() === key && leavePlace(navigate, '/'));
     else correct('/');
   }, [session, allSessions, correct, key, navigate]);

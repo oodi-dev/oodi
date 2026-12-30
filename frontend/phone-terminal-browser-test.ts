@@ -107,6 +107,35 @@ async function swipe(page: Page, sideways: boolean, x = 255) {
 }
 
 try {
+  // Before any other sessions exist, the server replaces session 0 when its shell exits.
+  for (const engine of engines) {
+    await step(engine.name() + ' returns to Terminals when the last session is replaced', async () => {
+      const browser = await launchBrowser(engine);
+      try {
+        const phone = await browser.newPage({ viewport: portrait, hasTouch: true, isMobile: true });
+        await signIn(phone, url + '/terminals');
+        const row = phone.getByRole('list', { name: 'Sessions' }).getByRole('button', { name: '0 Shell' });
+        await row.tap();
+        await phone.getByRole('button', { name: 'Back to Terminals' }).waitFor();
+        const pane = await phone.evaluate(async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          return useStore.getState().allSessions[0].windows[0].panes[0].id;
+        });
+        const response = await fetch(url + '/api/panes/' + pane + '/input', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + process.env.OODI_AUTH_TOKEN, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: 'exit', keys: ['Enter'] }),
+        });
+        assert(response.ok, await response.text());
+        await row.waitFor();
+        assert.equal(phone.url(), url + '/terminals');
+        assert.equal(await phone.evaluate(() => window.history.state.idx), 0);
+      } finally {
+        await browser.close();
+      }
+    });
+  }
+
   for (const engine of engines) {
     const browser = await launchBrowser(engine);
     try {
