@@ -168,6 +168,7 @@ try {
             await show(page, mode, id);
             if (mode === 'busy') {
               assert.match(await heading(page).innerText(), /3 things need you/);
+              await page.getByRole('button', { name: 'Now, 3 things need you' }).waitFor();
               assert.match(await root(page).innerText(), /2 tasks running, 2 finished since/);
               assert.match(await list(page, 'Epics').innerText(), /27 of 30 finished/);
               assert.equal(await list(page, 'Needs you').getByRole('button').count(), 3);
@@ -178,6 +179,7 @@ try {
               assert.equal(await list(page, 'Can start').count(), 0);
             } else {
               assert.match(await heading(page).innerText(), /Nothing needs you/);
+              await page.getByRole('button', { name: 'Now', exact: true }).waitFor();
               assert.equal(
                 await list(page, 'Can start')
                   .getByRole('button', { name: /^Start T/ })
@@ -222,6 +224,13 @@ try {
         }
       });
       await page.setViewportSize(sizes[0]);
+      await step(`${name}: a split names its agent and Now still counts the request`, async () => {
+        await show(page, 'busy', id);
+        await page.getByRole('button', { name: 'Terminals', exact: true }).tap();
+        await page.getByRole('button', { name: /homelab Codex, needs you · 2 panes/ }).waitFor();
+        await page.getByRole('button', { name: 'Now, 3 things need you' }).tap();
+        await heading(page).waitFor();
+      });
       await step(`${name}: a live update cannot move the row during a press`, async () => {
         await show(page, 'busy', id);
         const target = list(page, 'Needs you').getByRole('button', { name: /Move the settings/ });

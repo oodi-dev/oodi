@@ -17,8 +17,12 @@ import { workspaceStatus } from './workspaces';
 
 export const MORE_PATH = '/more';
 export const FIND_PATH = '/find';
+export const TERMINALS_PATH = '/terminals';
+export const PHONE_TABS = { Now: '/', Terminals: TERMINALS_PATH, Find: FIND_PATH } as const;
+const rootName = (pathname: string) => Object.entries(PHONE_TABS).find(([, path]) => path === pathname)?.[0];
 /** Those that only phones have. */
-export const isPhonePlace = (pathname: string) => ['/', MORE_PATH, FIND_PATH].includes(withoutSlash(pathname));
+export const isPhonePlace = (pathname: string) =>
+  [MORE_PATH, ...Object.values(PHONE_TABS)].includes(withoutSlash(pathname));
 
 /** The router ignores a slash at the end. Two at the start would be another site's. */
 const withoutSlash = (pathname: string) => pathname.replace(/\/{2,}/g, '/').replace(/(.)\/$/, '$1');
@@ -96,10 +100,10 @@ function windowOwner(window: WindowSnapshot, state: LadderState): Step | undefin
 const windowWorkspace = (window: WindowSnapshot, { workspaces }: LadderState) =>
   workspaces.find((item) => item.window_id === window.id && item.phase !== 'cleaned_up');
 
-/** Up a level, or null at the overview. */
+/** Up a level, or null at a tab root. */
 export function placeAbove(path: string, state: LadderState): string | null {
   const { pathname, search } = new URL(path, 'http://oodi');
-  if (pathname === '/') return null;
+  if (rootName(pathname)) return null;
   if (showsTerminal(search)) return pathname;
   const sub = subpage(pathname, search);
   if (sub) return sub.name === 'doc' ? subpagePath(pathname, 'docs') : pathname;
@@ -119,7 +123,7 @@ export function placeAbove(path: string, state: LadderState): string | null {
   return workspace ? workspacePath(workspace.id) : '/';
 }
 
-/** From the overview down to the place above `path`. */
+/** From a tab root down to the place above `path`. */
 export function placesAbove(path: string, state: LadderState): string[] {
   const above: string[] = [];
   for (let at = placeAbove(path, state); at !== null; at = placeAbove(at, state)) above.unshift(at);
@@ -129,9 +133,9 @@ export function placesAbove(path: string, state: LadderState): string[] {
 /** What Back calls a place, seen from `from`. `pane` is the one that a window showed. */
 export function placeName(path: string, from: string, state: LadderState, pane?: string): string {
   const { pathname, search } = new URL(path, 'http://oodi');
-  if (pathname === '/') return 'Overview';
+  const tab = rootName(pathname);
+  if (tab) return tab;
   if (pathname === MORE_PATH) return 'More';
-  if (pathname === FIND_PATH) return 'Find';
   const sub = subpage(pathname, search);
   if (sub) return sub.name === 'doc' ? sub.value.split('/').pop()! : SUBPAGES[sub.name];
   const route = parsePagePath(pathname);

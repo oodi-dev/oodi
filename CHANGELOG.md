@@ -8,6 +8,13 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- Switch between Now, Terminals and Find on phones. Terminals lists sessions
+  and their windows, shows splits and agent states, and lets you start a
+  session or window
+  ([T550](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A550-phone-tabs-terminals)).
+
 ## [0.0.270] - 2026-12-29
 
 ### Added

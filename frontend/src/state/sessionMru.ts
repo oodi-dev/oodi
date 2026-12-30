@@ -31,16 +31,17 @@ function sortedBy(sessions: SessionState[], sort: SessionSort | string): Session
   if (sort === 'alphabetical') {
     return [...sessions].sort((a, b) => a.name.localeCompare(b.name));
   }
-  if (sort === 'mru') {
-    const order = getSessionMruOrder();
-    return [...sessions].sort((a, b) => {
-      const ai = order.indexOf(a.id);
-      const bi = order.indexOf(b.id);
-      if (ai === -1 && bi === -1) return 0;
-      if (ai === -1) return 1;
-      if (bi === -1) return -1;
-      return ai - bi;
-    });
-  }
-  return sessions;
+  return sort === 'mru' ? sessionsByLastUse(sessions) : sessions;
+}
+
+export function sessionsByLastUse(sessions: SessionState[]): SessionState[] {
+  const order = getSessionMruOrder();
+  return [...sessions].sort((a, b) => {
+    const ai = order.indexOf(a.id);
+    const bi = order.indexOf(b.id);
+    if (ai === -1 && bi === -1) return 0;
+    if (ai === -1) return 1;
+    if (bi === -1) return -1;
+    return ai - bi;
+  });
 }

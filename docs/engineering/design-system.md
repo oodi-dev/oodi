@@ -225,6 +225,8 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Tabs`, `TabList`, `Tab`, `TabPanel` | Views in one place |
 | `AppShell` | The app's window: the navigation beside the page |
 | `Screen`, `Place`, `ScreenBar`, `BackButton` | One place on a phone: where it is and its state, the content, and Back with at most one action |
+| `ScreenTabs` | Root pages on a phone, with the current page and the count of things that need you |
+| `PaneLayout` | A small drawing of a split window with its shown pane filled |
 | `KeyRow` | The keys a phone's keyboard lacks, above it |
 | `SideNav`, `NavSection`, `NavItem` | The app's navigation, as a list, a rail of icons, or a drawer |
 | `Bar`, `TitleBar` | A bar over or under the page, and one over a pane |
@@ -268,6 +270,13 @@ roles. `label`, `large`, headings, and `weight` keep their own weight.
 whether the on-screen keyboard is there. The `sideways` variant is a phone on its
 side, and `phone` a phone either way up, for what differs from a tablet. A `MenuItem` with `wraps` shows a long name in full, for a sheet that lists
 places.
+
+On a root, pass header controls in `Place.actions` and `ScreenTabs` in the
+screen's bar. Keep the tabs in the place column on its side. Each button is
+at least 44px in both directions. Mark the current page with `aria-current`
+and include the meaning of Now's amber count in its accessible name.
+Use `PaneLayout` as a row's `meta` with the pane count in its description.
+The drawing is decorative and the row takes the whole press.
 
 **Buttons.** `secondary` is the default for `Button`, `ghost` for `IconButton`.
 A toggle is a `ghost` with `aria-pressed`, which fills it, and `floating` is for

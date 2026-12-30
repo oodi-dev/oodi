@@ -358,12 +358,12 @@ they scroll in one row. The process viewer also scrolls its hints on touch.
 ### Phones
 
 On `PHONE_QUERY` (a narrow or short touchscreen, in either orientation) the app
-shows one place at a time, with no nav, status bar or location bar. Desktops and
+shows one place at a time, with no desktop nav, status bar or location bar. Desktops and
 tablets, also narrow windows, have none of this.
 
 Each screen has to pass two tests: you can tell at a glance where you are and in what
 state, and every button earns its place. What needs a keyboard, a mouse, or width isn't on
-phones: editors, the browser, files and Git, processes, splits, Live agents, the timeline,
+phones: editors, the browser, files and Git, processes, splitting panes, Live agents, the timeline,
 Recent windows, the palettes, key bindings, and settings about them (`COMPUTER_SETTINGS`).
 
 `Screen` in `src/ui/` is the frame: the place, its content, and a bar. The app
@@ -374,7 +374,8 @@ draws it around a window (`App.tsx`) and the phone's own pages
   it: a window belongs to its task or its epic's planner, and one of neither is
   "Session homelab, window main". `phone-frame-browser-test.ts` measures every
   word at 390 and 320px and on its side.
-- **The bar** has **Back**, named after where it goes, and at most one action.
+- **The bar** has tabs on Now, Terminals and Find. Inside a place it has
+  **Back**, named after where it goes, and at most one action.
   Every control in the frame is 44px in both directions.
 - **On its side** (the `sideways` variant) the place and the bar are a column
   beside the content. The content then ends above the home indicator too. It stays
@@ -388,10 +389,26 @@ draws it around a window (`App.tsx`) and the phone's own pages
   height settles, the meter goes by the last height without a field or, if the
   focus stays, by the old width, and ignores the square a turning phone is for a moment.
 
-**Overview.** `PhoneOverview` groups tasks across epics. `lib/phoneNeeds.ts`
+**Tabs.** `PhoneTabs` replaces the root entry through the router in `lib/steps.ts`.
+The trail records the new path at the same index. A root has no `placesAbove`
+to seed on reload. A row pushes a place, so Back names the tab that opened it.
+Each root keeps its first key in the entry's `tabKeys` by pathname for
+`useKept` and `useKeptScroll`. Levels still use the current router key.
+The header's **+** opens `NewSheet`. **More** is in Now's header.
+
+**Terminals.** `PhoneTerminals` at `/terminals` lists sessions in last-used order.
+A single plain window takes its session's name. Several sit under a heading.
+The remaining windows, those of tasks and workspaces, share a closed section
+with a window count (`Ladder.plainWindows`). Rows show the pane title or shell,
+agent states and a split's pane count and layout. Hold rows still with
+`useStill`, then resolve the live window by ID before calling `openPlace`.
+New session and window requests return a pane ID. `openNewPane` waits for it
+in the session snapshots before navigating, as for a new chat.
+
+**Now.** `PhoneOverview` groups tasks across epics. `lib/phoneNeeds.ts`
 orders questions and problems before merge and acceptance decisions, then
-requests in panes outside tasks. A blocked agent takes priority over the
-task's normal state. For a request outside a task, show the session, window,
+requests in panes outside tasks. The Now tab shows their total in amber.
+A blocked agent takes priority over the task's normal state. For a request outside a task, show the session, window,
 pane in a split and team member if known. Select the asking pane on tap.
 A planner's request appears in the epic's wording. `EpicProgress` counts
 tasks only and omits those that ended without delivery. Checks, automatic
@@ -474,9 +491,10 @@ Git, processes, or an editor show a toast with **View pane** (`useControlSocket`
 editor is every client's, so a phone shows and acknowledges the terminal under it.
 
 **Find.** `/find` searches tasks, epics, workspaces, and windows in one list, the best match
-first (`lib/phoneFind.ts`), and shows recent places before typing. Its words are kept with
-the history entry, and a link can bring some (`?words=`). It doesn't open the keyboard by
-itself, as the recent places would go under it.
+first (`lib/phoneFind.ts`), and shows recent places before typing. Its field sits above
+the tabs and stays when the keyboard hides them. Its words are kept with the tab,
+and a link can bring some (`?words=`). It doesn't open the keyboard by itself,
+as the recent places would go under it.
 
 **More.** `PhoneMore` has what belongs to no task: New task, New chat, Usage and limits,
 Settings, About, and the account, and says what is only on a computer. `PhoneUsage` is a
@@ -484,7 +502,7 @@ short page beside the wide `AgentUsageView`, with the plan limits first. `PhoneN
 the New dialog's forms, which stay as the phone turns. After **Create task** it leaves More
 for the overview, which lists the task.
 
-Tests: `phone-find-more-browser-test.ts` for Find, More, what they open, and the old addresses,
+Tests: `phone-find-more-browser-test.ts` for tabs, Terminals, Find, More, what they open, and the old addresses,
 `phone-pages.test.ts`, `phone-pages-browser-test.ts` for a round through the pages,
 and `phone-answers-browser-test.ts` for what changes under the finger. Tablets and narrow
 windows keep the wide pages.

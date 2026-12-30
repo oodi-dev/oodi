@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useLocation } from 'react-router-dom';
+import type { Entry } from '../lib/steps';
 import { usePlaceEntry } from './useLevel';
 
 /** By history entry, newest last. */
@@ -17,10 +19,22 @@ class Entries<T> {
 const kept = new Entries<unknown>();
 const scrolls = new Entries<Map<string, number>>();
 
+/** A tab switch replaces the entry, but each root keeps its first key for local state. */
+function useKeptEntry() {
+  const entry = usePlaceEntry();
+  const { state, pathname } = useLocation();
+  const key = (state as Entry['usr'])?.tabKeys?.[pathname] ?? entry.key;
+  return { key, type: entry.type };
+}
+
 /** State that is still there after Back, such as an expanded list. Its component mounts anew per place. */
 export function useKept<T>(name: string, initial: T): [T, (value: T) => void] {
-  const id = `${usePlaceEntry().key}/${name}`;
+  const id = `${useKeptEntry().key}/${name}`;
   const [value, setValue] = useState(() => (kept.get(id) === undefined ? initial : (kept.get(id) as T)));
+  // A link can supply the initial filter before the user edits it.
+  useEffect(() => {
+    if (kept.get(id) === undefined) kept.set(id, initial);
+  }, [id, initial]);
   const set = useCallback(
     (next: T) => {
       kept.set(id, next);
@@ -39,7 +53,7 @@ const RESTORE_MS = 3000;
  * anew starts at its top. `active` is whether it shows.
  */
 export function useKeptScroll(ref: RefObject<HTMLElement | null>, active: boolean) {
-  const { key, type } = usePlaceEntry();
+  const { key, type } = useKeptEntry();
   const shown = useRef<string | null>(null);
   const restoring = useRef(false);
 

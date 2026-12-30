@@ -78,7 +78,7 @@ import { usePhoneVisit } from './components/phone/useOverview';
 import { PhoneNew } from './components/phone/PhoneNew';
 import { PhonePlace } from './components/phone/PhonePlace';
 import { PhoneWindowPlace, usePhonePane, usePhoneWindowBar } from './components/phone/PhoneWindow';
-import { FIND_PATH, isPhonePlace, MORE_PATH, phoneRoute } from './lib/phonePlaces';
+import { FIND_PATH, isPhonePlace, MORE_PATH, phoneRoute, TERMINALS_PATH } from './lib/phonePlaces';
 import { levelNow, placeNow, steps, tabHistory } from './lib/steps';
 import { NARROW_QUERY, PHONE_QUERY, TOUCH_QUERY } from './lib/touch';
 import { Bar } from './ui/Bar';
@@ -409,6 +409,7 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
         {pagesMounted && <PagesView route={widePage} send={send} request={request} />}
         <Routes>
           <Route path="/" element={null} />
+          <Route path={TERMINALS_PATH} element={null} />
           <Route path={FIND_PATH} element={null} />
           <Route path={MORE_PATH} element={null} />
           <Route path="/sessions" element={<Navigate to={lastWindowPath(allSessions)} replace />} />

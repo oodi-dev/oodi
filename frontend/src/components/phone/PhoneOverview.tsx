@@ -1,4 +1,4 @@
-import { Ellipsis, Search } from 'lucide-react';
+import { Ellipsis } from 'lucide-react';
 import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { TaskView as Task } from '../../generated/protocol';
@@ -8,18 +8,19 @@ import { formatSince } from '../../lib/agentGroups';
 import { ladderOf } from '../../lib/ladder';
 import { openPlace } from '../../lib/openPlace';
 import { finishedAt, phoneOverview, progressLine, sinceLabel } from '../../lib/phoneOverview';
-import { FIND_PATH, MORE_PATH, windowTitle } from '../../lib/phonePlaces';
+import { MORE_PATH, windowTitle } from '../../lib/phonePlaces';
 import { FINISHED_BATCH, taskRef } from '../../lib/tasks';
 import { epicPath, taskPath } from '../../lib/views';
 import type { ClientMessage, ControlRequest } from '../../protocol/messages';
 import { useStore } from '../../state/store';
-import { Button } from '../../ui/Button';
+import { Button, IconButton } from '../../ui/Button';
 import { EmptyState } from '../../ui/EmptyState';
 import { EpicProgress } from '../../ui/EpicProgress';
 import { ListRow } from '../../ui/ListRow';
-import { ScreenBar } from '../../ui/Screen';
 import { StateDot, type StateShape } from '../../ui/StateDot';
 import { Text } from '../../ui/Text';
+import { PhoneTabs } from './PhoneBar';
+import { NewSheet } from './PhoneNew';
 import { PhonePage, PhoneSection } from './PhonePage';
 import { WindowRow, WorkspaceRow } from './PlaceRows';
 import { startable } from './startable';
@@ -164,27 +165,24 @@ export function PhoneOverview({ visit, send, request }: Props) {
   const hidden = past.length - limit;
   return (
     <PhonePage
-      place={
-        loaded
-          ? { title, headingLabel: `Overview. ${title}`, children: <Text color="secondary">{summary}</Text> }
-          : { title: 'Loading overview…' }
-      }
-      bar={
-        <ScreenBar>
-          <Button size="lg" icon={<Search />} className="min-h-11 flex-1" onClick={() => navigate(FIND_PATH)}>
-            Find
-          </Button>
-          <Button
-            size="lg"
-            variant="ghost"
-            icon={<Ellipsis />}
-            className="min-h-11"
-            onClick={() => navigate(MORE_PATH)}
-          >
-            More
-          </Button>
-        </ScreenBar>
-      }
+      place={{
+        title: loaded ? title : 'Loading overview…',
+        headingLabel: loaded ? `Now. ${title}` : undefined,
+        children: loaded && <Text variant="supporting">{summary}</Text>,
+        actions: (
+          <>
+            <NewSheet />
+            <IconButton
+              label="More"
+              tooltip={false}
+              icon={<Ellipsis />}
+              className="min-h-11 min-w-11"
+              onClick={() => navigate(MORE_PATH)}
+            />
+          </>
+        ),
+      }}
+      bar={<PhoneTabs current="Now" needs={needs.count} />}
     >
       {loaded && (
         <div ref={root} className="flex flex-col gap-5">
