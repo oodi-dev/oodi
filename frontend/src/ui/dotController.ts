@@ -280,6 +280,11 @@ export class DotDisplayController {
     return items;
   }
 
+  /** The first column of the window under the pointer. */
+  private hoveredAt(shown: DotRing | null) {
+    return shown && this.layout(shown).find(({ index }) => windowPart(shown.ids[index]) === this.hover)?.x;
+  }
+
   /** The parts, and the ring at rest. */
   private compose(hover = this.hover): Picture {
     const picture = this.blank();
@@ -319,6 +324,8 @@ export class DotDisplayController {
     const still = this.fresh || isStill();
     const drawn = this.drawn;
     this.drawn = ring;
+    // One that moved away from the pointer goes back to gray.
+    if (this.hover?.startsWith(windowPart('')) && this.hoveredAt(drawn) !== this.hoveredAt(ring)) this.hover = null;
     if (still) this.rolling = null;
     else if (this.rolling) this.redirect(this.rolling, ring);
     else if (drawn && ring && this.canRoll(drawn, ring)) this.startRoll(drawn, ring);

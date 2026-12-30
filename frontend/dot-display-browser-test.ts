@@ -284,6 +284,11 @@ try {
     assert.deepEqual(await readDots(twelve), now);
     await page.clock.runFor(1000);
     assert.deepEqual(await readDots(twelve), now, 'nothing is left to move');
+    await tab('2 · logs').hover();
+    await select('4 · deploy');
+    expectColors(await under(twelve, tab('2 · logs')), [text], 'it moved away from the pointer');
+    await page.mouse.move(2, 2);
+    await select('1 · tests');
     await page.emulateMedia({ reducedMotion: null });
   });
 
