@@ -18,6 +18,8 @@ export interface PlainText {
   /** Its ink within the columns of `block`. */
   blockInk: number;
   opacity: number;
+  /** The columns it shows in, if not all. */
+  clip?: readonly [start: number, end: number];
 }
 
 export interface Change {
@@ -149,7 +151,7 @@ export class DotBoard {
 
   /** The text in the regular font. In the columns of `block` it has its other ink. */
   write(texts: readonly PlainText[], block: readonly [start: number, end: number]) {
-    if (texts.length || this.texts.length) this.stale = true;
+    if (this.texts.length) this.stale = true;
     this.texts = texts;
     this.block = block;
   }
@@ -164,7 +166,8 @@ export class DotBoard {
     const g = this.canvas.getContext('2d');
     if (!g) return;
     const { ratio } = this;
-    const all = this.stale || !!this.shade;
+    // Text over itself would grow bolder.
+    const all = this.stale || !!this.shade || this.texts.length > 0;
     if (all) g.clearRect(0, 0, this.canvas.width, this.canvas.height);
     const resting = new Map<string, { color: string; opacity: number; centers: number[] }>();
     const turns: [cx: number, cy: number, turn: Turn][] = [];
@@ -242,13 +245,14 @@ export class DotBoard {
     const [start, end] = this.block;
     g.textBaseline = 'middle';
     g.font = this.font;
-    for (const { text, x, width, ink, blockInk, opacity } of this.texts) {
+    for (const { text, x, width, ink, blockInk, opacity, clip = [0, this.cols] } of this.texts) {
+      const [first, last] = [Math.max(x, clip[0]), Math.min(x + width, clip[1])];
       const parts = [
-        [x, Math.min(x + width, start), ink],
-        [Math.max(x, start), Math.min(x + width, end), blockInk],
-        [Math.max(x, end), x + width, ink],
+        [first, Math.min(last, start), ink],
+        [Math.max(first, start), Math.min(last, end), blockInk],
+        [Math.max(first, end), last, ink],
       ] as const;
-      for (const [left, right, index] of start < end ? parts : [[x, x + width, ink] as const]) {
+      for (const [left, right, index] of start < end ? parts : [[first, last, ink] as const]) {
         if (left >= right) continue;
         g.save();
         g.beginPath();

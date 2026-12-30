@@ -1,4 +1,5 @@
 import { cutLabel, labelWidth, type DotLabel } from '../ui/dotText';
+import { leastRoom, type WindowLabel } from '../ui/dotWindows';
 import { chord } from '../ui/KeyHint';
 import type { Ladder, Place } from './ladder';
 import { pagePath, workspacePath, type PageRoute } from './views';
@@ -41,12 +42,14 @@ const GAP = 2;
 export const BAR_INSET = 1;
 /** Of the bar, for the session's name. */
 const SESSION_SHARE = 0.28;
-/** Room the current window needs on each side of the middle, in dots, before links go. */
+/** Room the current window gets on each side of the middle, in dots, before links go. */
 const LEAST_WINDOW = 18;
 
 export interface SessionFit {
   /** The session's label, perhaps cut. */
   session: DotLabel;
+  /** Whether the system marker has room. */
+  system: boolean;
   /** The current window's links there is room for. */
   links: string[];
   /** The columns of the windows. */
@@ -56,13 +59,18 @@ export interface SessionFit {
   prefix: number;
 }
 
-/** An epic's task page leads to the epic, and a task's page to its workspace. */
-const fold = (links: string[]) => (links.length > 2 ? links.slice(1) : links.slice(0, -1));
+const linksWidth = (links: string[]) => links.reduce((sum, text) => sum + labelWidth({ text }), 0);
+
+/** The links that fit. An epic's task page leads to the epic, and a task's page to its workspace. */
+function foldLinks(links: string[], room: number) {
+  while (links.length && linksWidth(links) > room) links = links.length > 2 ? links.slice(1) : links.slice(0, -1);
+  return links;
+}
 
 /**
  * Lays out the ends of a window's bar, `cols` dots wide. `links` are those of
- * each window: the windows keep clear of the longest, so they don't move
- * from one to the next.
+ * each window. The windows keep clear of the longest that show, so they don't
+ * move from one to the next.
  */
 export function fitSession(
   cols: number,
@@ -70,27 +78,34 @@ export function fitSession(
     session,
     system,
     prefix,
+    windows,
     links,
     active,
   }: {
     session: DotLabel;
     system: boolean;
     prefix: string;
+    windows: readonly WindowLabel[];
     links: string[][];
     active: number;
   },
 ): SessionFit {
-  const cut = cutLabel(session, Math.floor(cols * SESSION_SHARE));
-  const left = BAR_INSET + labelWidth(cut) + (system ? labelWidth({ text: 'system' }) : 0) + GAP;
-  const width = (labels: string[]) => labels.reduce((sum, text) => sum + labelWidth({ text }), 0);
-  let shown = links;
-  const prefixAt = () => {
-    const widest = Math.max(0, ...shown.map(width));
-    return cols - BAR_INSET - widest - labelWidth({ text: chord(prefix) });
-  };
-  while (prefixAt() - GAP - (cols >> 1) < LEAST_WINDOW && shown.some((labels) => labels.length))
-    shown = shown.map(fold);
-  return { session: cut, links: shown[active] ?? [], left, right: prefixAt() - GAP, prefix: prefixAt() };
+  const middle = cols >> 1;
+  const least = leastRoom(windows);
+  const half = Math.max(LEAST_WINDOW, least.middle);
+  const marker = system ? labelWidth({ text: 'system' }) : 0;
+  const room = (marker: number) => Math.min(Math.floor(cols * SESSION_SHARE), middle - half - GAP - marker - BAR_INSET);
+  let cut = cutLabel(session, room(marker));
+  const marked = system && labelWidth(cut) <= room(marker);
+  if (!marked) cut = cutLabel(session, room(0));
+  const left = BAR_INSET + labelWidth(cut) + (marked ? marker : 0) + GAP;
+
+  const end = cols - BAR_INSET - labelWidth({ text: chord(prefix) });
+  // One side has room for a window with the focus.
+  const beside = middle - left < half + least.beside ? least.beside : 0;
+  const shown = links.map((links) => foldLinks(links, end - GAP - middle - half - beside));
+  const key = end - Math.max(0, ...shown.map(linksWidth));
+  return { session: cut, system: marked, links: shown[active] ?? [], left, right: key - GAP, prefix: key };
 }
 
 const sessionTrigger = () => document.querySelector<HTMLElement>('[data-location-bar] [data-session-menu]');

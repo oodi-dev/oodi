@@ -130,6 +130,18 @@ const sessions: { label: string; name: string; items: DotWindow[]; links?: strin
   { label: 'Long names', name: 'long-names', items: LONG },
   { label: 'States', name: 'states', items: STATES },
   { label: 'Other characters', name: 'büro', items: windows('dev', 'größe', '日本語', 'tests', 'logs') },
+  {
+    label: 'Long names in other characters',
+    name: 'büro',
+    items: windows(
+      'übersicht',
+      'größenänderungen',
+      '日本語の長い名前',
+      'änderungen-prüfen',
+      'überlange-namen-für-tests',
+    ),
+    links: ['E44', 'T562'],
+  },
 ];
 
 /** The top bar's display. Move the pointer over it, and choose a window to roll the list. */

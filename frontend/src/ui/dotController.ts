@@ -72,6 +72,9 @@ export const windowPart = (id: string) => `window:${id}`;
 
 interface Rolling extends Roll {
   ring: DotRing;
+  /** The selection it left, until it is past it. There it shows a focused window too. */
+  start: number | null;
+  rings: Map<number, RingItem[]>;
   ringAt: (selected: number) => RingItem[];
   /** Turns that were under way as it started, by the dot's place, column and row in its name. */
   turns: Map<string, { from: number; to: number; start: number; span: number }>;
@@ -102,6 +105,8 @@ export class DotDisplayController {
   private queued = false;
   private frame = 0;
   private fresh = true;
+  /** Where each ring's names go, as a hover changes only colors. */
+  private layouts = new WeakMap<DotRing, RingItem[]>();
   private hover: string | null = null;
   /** Where the pointer is, in dots and on the screen. */
   private pointer = { x: 0, y: 0, clientX: NaN, clientY: NaN };
@@ -224,6 +229,7 @@ export class DotDisplayController {
     }
     this.board!.inks = inks;
     this.board!.font = plainFont();
+    this.layouts = new WeakMap();
   }
 
   /** Where the element of each part starts, in dots. */
@@ -254,7 +260,7 @@ export class DotDisplayController {
       for (let x = Math.max(0, start); x < Math.min(cols, end); x++) cells[y * cols + x] |= BLOCK;
   }
 
-  private text(picture: Picture, text: { text: string; x: number; width: number }, ink: number, opacity = 1) {
+  private text(picture: Picture, text: Pick<PlainText, 'text' | 'x' | 'width' | 'clip'>, ink: number, opacity = 1) {
     for (let x = text.x; x < text.x + text.width; x++)
       for (let y = 1; y < DISPLAY_ROWS - 1; y++) this.dot(picture, x, y, INK.blank);
     picture.texts.push({ ...text, ink, blockInk: INK.text + BLOCK, opacity });
@@ -266,6 +272,12 @@ export class DotDisplayController {
     for (const [dx, y] of dots) this.dot(picture, x + dx, y, lit(ink));
     for (const { mark, dots } of marks) for (const [dx, y] of dots) this.dot(picture, x + dx, y, lit(inkOf(mark)));
     if (plain) this.text(picture, { ...plain, x: x + plain.x }, lit(ink));
+  }
+
+  private layout(shown: DotRing) {
+    let items = this.layouts.get(shown);
+    if (!items) this.layouts.set(shown, (items = ring(shown.labels, shown.selected, shown.room, shown.focus)));
+    return items;
   }
 
   /** The parts, and the ring at rest. */
@@ -287,8 +299,8 @@ export class DotDisplayController {
       }
     }
     if (this.ring) {
-      const { labels, selected, room, focus, ids } = this.ring;
-      for (const item of ring(labels, selected, room, focus)) {
+      const { selected, ids } = this.ring;
+      for (const item of this.layout(this.ring)) {
         const own = item.index === selected;
         if (own) {
           picture.block = [item.x, item.x + item.width];
@@ -320,9 +332,7 @@ export class DotDisplayController {
       from.list === to.list &&
       from.ids[from.selected] !== target &&
       from.ids.includes(target) &&
-      to.ids.includes(from.ids[from.selected]) &&
-      // A window that only the focus showed isn't where a roll starts.
-      (from.focus === null || ring(from.labels, from.selected, from.room).some(({ index }) => index === from.focus))
+      to.ids.includes(from.ids[from.selected])
     );
   }
 
@@ -331,7 +341,8 @@ export class DotDisplayController {
     const board = this.board!;
     const now = performance.now();
     const at = from.selected;
-    const rings = new Map<number, RingItem[]>();
+    // It leaves from what shows, also a window that only the focus brought into view.
+    const rings = new Map([[at, this.layout(from)]]);
     const ringAt = (selected: number) => {
       let items = rings.get(selected);
       if (!items) {
@@ -358,7 +369,7 @@ export class DotDisplayController {
         if (turn) turns.set(`${at + slot} ${dx} ${y}`, turn);
       }
     }
-    this.rolling = { spot: at, goal: at, speed: 0, ring: from, ringAt, turns, last: now };
+    this.rolling = { spot: at, goal: at, speed: 0, ring: from, start: at, rings, ringAt, turns, last: now };
     this.pointed = false;
     if (this.hover?.startsWith(windowPart(''))) this.hover = null;
     this.redirect(this.rolling, to);
@@ -366,15 +377,15 @@ export class DotDisplayController {
 
   /** Heads for the window now selected, from where it is and as fast as it moves. */
   private redirect(rolling: Rolling, to: DotRing | null) {
-    const { ids, list, room } = rolling.ring;
+    const { ids, labels, list, room } = rolling.ring;
     const target = to ? ids.indexOf(to.ids[to.selected]) : -1;
     if (!to || to.list !== list || target < 0 || to.room.middle !== room.middle) {
       this.rolling = null;
       return;
     }
     const at = mod(rolling.goal, ids.length);
-    // One that shows goes on from its own side.
-    const slot = rolling.ringAt(rolling.goal).find(({ index }) => index === target)?.slot;
+    // A neighbor goes on from its own side.
+    const slot = ring(labels, at, room).find(({ index }) => index === target)?.slot;
     rolling.goal += slot ?? stepsTo(ids.length, at, target);
   }
 
@@ -425,6 +436,10 @@ export class DotDisplayController {
     if (rolling) {
       const moving = stepRoll(rolling, Math.min(now - rolling.last, 50) / 1000);
       rolling.last = now;
+      if (rolling.start !== null && Math.abs(rolling.spot - rolling.start) >= 1) {
+        rolling.rings.delete(rolling.start);
+        rolling.start = null;
+      }
       if (!moving) {
         // On the selected window, without a jump. Then whatever else changed.
         this.drawRoll(now);
@@ -449,13 +464,15 @@ export class DotDisplayController {
     this.fill(picture, ...block);
     const given = new Map<number, Turn>();
     for (const name of names) {
-      for (const text of name.plain) this.text(picture, { ...text, x: name.x + text.x }, INK.text, text.opacity);
+      for (const text of name.plain)
+        this.text(picture, { ...text, x: name.x + text.x, clip: [left, right] }, INK.text, text.opacity);
       for (const { x, y, mark, off } of name.dots) {
         const at = name.x + x;
         if (at < left || at >= right || off >= 1) continue;
         const cell = y * board.cols + at;
         const back = picture.cells[cell] & BLOCK;
         this.dot(picture, at, y, inkOf(mark));
+        given.delete(cell);
         if (off > 0) given.set(cell, [back | (off < 0.5 ? inkOf(mark) : INK.unlit), off]);
         else if (turns.size && !back) {
           const turn = turns.get(`${name.place} ${x} ${y}`);

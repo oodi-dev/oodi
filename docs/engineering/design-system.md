@@ -531,7 +531,8 @@ Progress plots start with their dots off until they first come into view. Then t
 lit ones turn over from the left in 420ms, and plots that come into view
 together follow each other by 60ms from the top (`ui/firstView.ts`). Later changes
 turn only the dots that differ. `ui/plotTurns.ts` reads the dots from the SVG and
-draws them on a canvas while they turn.
+draws them on a canvas while they turn. Turning motion off on the way shows the
+SVG at once.
 
 **Timeline.** Use `useTimelineWidth` on one `TimelineAxis` and pass its width
 to every `TimelineTrack`. Positions and break widths are fractions of that
@@ -796,7 +797,10 @@ color with its dots in the background's. Hover only turns the dots from
 dots that differ (`ui/dotBoard.ts`), 170ms each in a wave. Hover changes the
 controller, not React state. `DotWindows` rolls through a circular list with a
 critically damped spring, so a new selection continues from the current position
-and speed. No frame runs once the dots rest. With reduced motion or
+and speed. Names in the regular font are clipped to the room of the windows, as
+dots are. Arrow keys move only the focus: the selected window stays in the middle, and
+one out of view takes the last place on its side, or shows beside it if there are no
+neighbors. A roll starts from that layout. No frame runs once the dots rest. With reduced motion or
 `animations = false` everything changes at once (`ui/motion.ts`).
 Add a glyph or icon as rows of a string in `dotFont.ts`.
 

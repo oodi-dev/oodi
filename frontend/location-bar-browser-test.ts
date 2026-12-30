@@ -921,10 +921,8 @@ try {
     for (let i = 1; i < all; i++) {
       await page.keyboard.press('ArrowRight');
       assert.match(await focused.innerText(), new RegExp(`^${i} ·`));
-      await expectFits(page, `with the focus on window ${i}`).catch(async (error) => {
-        // Without neighbors, the focused one takes the middle.
-        if ((await layout(page)).windows.length > 1) throw error;
-      });
+      const at = await expectFits(page, `with the focus on window ${i}`);
+      assert(at.current, 'the current window stays in view');
       assert((await focused.boundingBox())!.width > 9, `window ${i} is out of view`);
     }
     await page.keyboard.press('Home');

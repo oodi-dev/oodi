@@ -1,4 +1,4 @@
-import { cutLabel, labelArt, labelWidth, type DotLabel } from './dotText';
+import { cutLabel, firstChars, labelArt, labelWidth, type DotLabel, type LabelArt } from './dotText';
 import type { Dot } from './dots';
 import type { DotMark } from './dotFont';
 import { noise } from './dotBoard';
@@ -44,11 +44,24 @@ const cutWindow = (label: WindowLabel, room: number): DotLabel => {
 
 /** What a neighbor needs, in dots: its number, a few letters, and its marks. */
 function leastWidth(label: WindowLabel) {
-  const chars = [...label.text];
   const letters = label.number + NAME_START + LEAST_LETTERS;
-  return chars.length <= letters + 1
-    ? labelWidth(label)
-    : labelWidth({ ...label, text: chars.slice(0, letters).join('') + '…' });
+  const short = firstChars(label.text, letters + 1) === label.text;
+  return labelWidth(short ? label : { ...label, text: firstChars(label.text, letters) + '…' });
+}
+
+const numberOf = (label: WindowLabel) => label.text.slice(0, label.number);
+/** On each side of the middle, with only its number and marks. */
+const leastHalf = (label: WindowLabel) => Math.ceil(labelWidth({ ...label, text: numberOf(label) }) / 2);
+
+/**
+ * What any of these windows needs, in dots: on each side of the middle as the
+ * current one, with its focus ring, and next to that to show while it has the focus.
+ */
+export function leastRoom(labels: readonly WindowLabel[]) {
+  return {
+    middle: Math.max(0, ...labels.map((label) => leastHalf(label) + 1)),
+    beside: labels.length > 1 ? Math.max(...labels.map((label) => 1 + labelWidth({ text: numberOf(label) }))) : 0,
+  };
 }
 
 /** Neighbors to the left and to the right. The one straight across goes on the side its number suggests. */
@@ -69,7 +82,8 @@ export function stepsTo(count: number, from: number, to: number): number {
  * The selected window in the middle, with up to two neighbors on each side of
  * a circular list. Where they don't fit, one on each side, then none. Only
  * then is the selected name cut. A window that has the `focus` out of view
- * takes the last place on its side, or the middle if there are no neighbors.
+ * takes the last place on its side. Without neighbors, it shows beside the
+ * selected one, which makes room.
  */
 export function ring(
   labels: readonly WindowLabel[],
@@ -98,11 +112,8 @@ export function ring(
   }
   const steps = focus === null ? 0 : stepsTo(count, selected, focus);
   const inView = steps < 0 ? -steps <= shown[0] : steps <= shown[1];
-  if (focus !== null && !inView && !(steps < 0 ? shown[0] : shown[1])) {
-    const label = cutWindow(labels[focus], 2 * Math.min(middle - left, right - middle));
-    const width = labelWidth(label);
-    return [{ index: focus, slot: steps, x: middle - (width >> 1), width, label }];
-  }
+  if (focus !== null && !inView && !(steps < 0 ? shown[0] : shown[1]))
+    return withFocused(labels, selected, focus, steps, { left, right, middle });
   const items: RingItem[] = [{ index: selected, slot: 0, x, width, label: own }];
   for (const end of [0, 1]) {
     const sign = end ? 1 : -1;
@@ -121,6 +132,39 @@ export function ring(
     }
   }
   return items.sort((a, b) => a.slot - b.slot);
+}
+
+/** The selected window in the middle, and beside it the one with the focus. */
+function withFocused(
+  labels: readonly WindowLabel[],
+  selected: number,
+  focus: number,
+  steps: number,
+  { left, right, middle }: WindowRoom,
+): RingItem[] {
+  const sides = [middle - left, right - middle];
+  const [own, other] = [labels[selected], labels[focus]];
+  const most = (end: number) => sides[end] - leastHalf(own) - 1;
+  // On its own side, unless only the other has the room.
+  let end = steps < 0 ? 0 : 1;
+  if (most(end) < leastWidth(other) && most(1 - end) > most(end)) end = 1 - end;
+  // Both keep some letters if they can.
+  const fair = sides[end] - Math.ceil(leastWidth(own) / 2) - 1;
+  const room = fair >= leastWidth(other) ? fair : most(end);
+  let label = cutWindow(other, room);
+  if (labelWidth(label) > room) label = { text: numberOf(other) };
+  const width = labelWidth(label);
+  const block = cutWindow(own, 2 * Math.min(...sides, sides[end] - 1 - width));
+  const blockWidth = labelWidth(block);
+  const x = middle - (blockWidth >> 1);
+  const ahead = mod(steps, labels.length);
+  const items: RingItem[] = [
+    { index: selected, slot: 0, x, width: blockWidth, label: block },
+    end
+      ? { index: focus, slot: ahead, x: x + blockWidth + 1, width, label }
+      : { index: focus, slot: ahead - labels.length, x: x - 1 - width, width, label },
+  ];
+  return end ? items : items.reverse();
 }
 
 /** A dot of a name between two selections. */
@@ -155,14 +199,15 @@ function turnedOff(progress: number, along: number, x: number, y: number) {
 
 type Glyph = Omit<RollDot, 'off'>;
 
-const glyphs = new WeakMap<DotLabel, Glyph[]>();
+const glyphs = new WeakMap<LabelArt, Glyph[]>();
 function glyphsOf(label: DotLabel): Glyph[] {
-  let all = glyphs.get(label);
+  const art = labelArt(label);
+  let all = glyphs.get(art);
   if (!all) {
-    const { dots, marks } = labelArt(label);
+    const { dots, marks } = art;
     const as = (mark: DotMark | null) => (dot: Dot) => ({ x: dot[0], y: dot[1], mark });
     all = [...dots.map(as(null)), ...marks.flatMap(({ mark, dots }) => dots.map(as(mark)))];
-    glyphs.set(label, all);
+    glyphs.set(art, all);
   }
   return all;
 }
@@ -228,6 +273,17 @@ export function rollFrame(ringAt: (selected: number) => RingItem[], spot: number
     }
   };
 
+  /** Those only in `items` that belong between two of `others`: a focused window can stand beside one far away. */
+  const between = (items: Item[], others: Item[], visit: (item: Item, x: number) => void) => {
+    for (const item of items) {
+      const previous = others.filter(({ place }) => place <= item.place).pop();
+      if (previous && previous.place !== item.place && item.place < others[others.length - 1].place)
+        visit(item, previous.x + previous.width + 1);
+    }
+  };
+
+  between(before, after, (item, x) => pass(item, mix(item.x, x), f, 'right'));
+  between(after, before, (item, x) => pass(item, mix(x, item.x), 1 - f, 'right'));
   beyond(before, after, (item, x, end) => pass(item, mix(item.x, x), f, end));
   beyond(after, before, (item, x, end) => pass(item, mix(x, item.x), 1 - f, end));
   for (const a of before) {

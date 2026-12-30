@@ -24,6 +24,7 @@ import {
   DotTitle,
   DotWindows,
   useDotDisplay,
+  windowLabel,
 } from '../ui/DotDisplay';
 import type { DotLabel } from '../ui/dotText';
 import { Menu, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../ui/Menu';
@@ -80,6 +81,7 @@ function SessionBar({ session, send }: { session: SessionSnapshot; send: Send })
     session: sessionLabel(session),
     system: !!session.owner,
     prefix,
+    windows: windows.map(windowLabel),
     links: links.map((links) => links.map(({ label }) => label)),
     active: session.active_window,
   });
@@ -87,7 +89,7 @@ function SessionBar({ session, send }: { session: SessionSnapshot; send: Send })
     <nav aria-label="Location">
       <DotRow side="start">
         <SessionMenu session={session} send={send} text={fit.session.text} />
-        {session.owner && (
+        {fit.system && (
           <Tooltip content={SYSTEM_SESSION_TIP}>
             <DotText color="teal">system</DotText>
           </Tooltip>

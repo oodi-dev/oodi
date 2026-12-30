@@ -135,13 +135,13 @@ try {
 
   const middle = block(await readDots(twelve)).cols >> 1;
   /** Runs a second of the roll, whose block stays in the middle. */
-  const roll = async () => {
+  const roll = async (at = middle) => {
     const pictures = new Set<string>();
     for (let time = 0; time < 1000; time += 50) {
       await page.clock.runFor(50);
       const dots = await readDots(twelve);
       const { start, end } = block(dots);
-      assert(Math.abs((start + end) / 2 - middle) <= 1.5, `the block moved after ${time}ms: ${start}–${end}`);
+      assert(Math.abs((start + end) / 2 - at) <= 1.5, `the block moved after ${time}ms: ${start}–${end}`);
       pictures.add(JSON.stringify(dots));
     }
     return pictures.size;
@@ -177,18 +177,93 @@ try {
     await page.emulateMedia({ reducedMotion: null });
   });
 
-  await step('arrow keys reach every window, and each shows while it has the focus', async () => {
-    await tab('3 · editor').focus();
-    for (let i = 4; i < 12; i++) {
+  /** The dots that differ, of those lit in either. */
+  const changed = (a: Dots, b: Dots) => {
+    const lit = a.flat().filter((dot, i) => dot || b.flat()[i]).length;
+    return a.flat().filter((dot, i) => dot !== b.flat()[i]).length / lit;
+  };
+  /** Moves the focus right to window `to` and opens it, as the current one stays on its block until then. */
+  const openByKeyboard = async (from: number, to: number) => {
+    const current = windows.locator('[aria-current="true"]');
+    await current.focus();
+    for (let i = from + 1; i <= to; i++) {
       await page.keyboard.press('ArrowRight');
+      await page.clock.runFor(700);
       const focused = windows.locator(':focus');
       assert.match(await focused.innerText(), new RegExp(`^${i} ·`));
-      assert((await focused.boundingBox())!.width > 20, `window ${i} is out of view`);
+      const box = (await focused.boundingBox())!;
+      assert(box.width > 20, `window ${i} is out of view`);
+      assert.match(await current.innerText(), new RegExp(`^${from} ·`));
+      const own = (await current.boundingBox())!;
+      assert(own.width > 20 && (box.x >= own.x + own.width - 4 || box.x + box.width <= own.x + 4), 'side by side');
+      const dots = await readDots(twelve);
+      const { start, end, cols } = block(dots);
+      assert(end - start > 8 && Math.abs((start + end) / 2 - (cols >> 1)) <= 1, `no block with the focus on ${i}`);
+      // The current window's number is on it, and the names around aren't.
+      assert(new Set(dots.map((row) => row.slice(start, end)).flat().filter(Boolean)).size > 1);
     }
+    const before = await readDots(twelve);
     await page.keyboard.press('Enter');
-    await isCurrent('11 · scratch');
-    assert(await hasFocus(tab('11 · scratch')));
+    await poll(async () => (await windows.locator(':focus').getAttribute('aria-current')) === 'true');
+    const jumped = changed(before, await readDots(twelve));
+    assert(jumped < 0.02, `${jumped} of the dots changed before it moved`);
+    const pictures = await roll((await readDots(twelve))[0].length >> 1);
+    assert(pictures > 4, `${pictures} pictures of the roll`);
+    assert(await hasFocus(current));
+  };
+
+  await step('arrow keys reach every window beside the current one, which rolls away once one is opened', async () => {
+    await openByKeyboard(3, 11);
+  });
+
+  await step('without room for neighbors, the current window stays beside the one with the focus', async () => {
+    await windows.locator(':focus').evaluate((el) => (el as HTMLElement).blur());
+    await select('1 · tests');
+    await page.setViewportSize({ width: 430, height: 900 });
     await page.clock.runFor(1500);
+    assert.equal(await windows.locator('[data-dot-part]').count(), 1);
+    await openByKeyboard(1, 4);
+    assert.equal(await windows.locator('[data-dot-part]').count(), 1);
+    await windows.locator(':focus').evaluate((el) => (el as HTMLElement).blur());
+    await page.setViewportSize({ width: 1200, height: 900 });
+    await page.clock.runFor(1500);
+  });
+
+  await step('names in the regular font keep to the middle while they roll', async () => {
+    const other = display('Long names in other characters');
+    const buttons = other.getByRole('group', { name: /^Windows of/ }).getByRole('button');
+    /** The pixels at both ends. */
+    const ends = async () => {
+      const [outer, session, link] = await Promise.all(
+        [other, other.getByRole('button', { name: 'büro' }), other.getByRole('link').first()].map(
+          async (part) => (await part.boundingBox())!,
+        ),
+      );
+      return other.locator('canvas').evaluate((el, [left, right]) => {
+        const canvas = el as HTMLCanvasElement;
+        const g = canvas.getContext('2d')!;
+        const scale = canvas.width / canvas.clientWidth;
+        const pixels = (x: number, width: number) => [...g.getImageData(x, 0, width, canvas.height).data];
+        const end = Math.floor(right * scale);
+        return [pixels(0, Math.floor(left * scale)), pixels(end, canvas.width - end)];
+      }, [session.x + session.width - outer.x, link.x - outer.x] as const);
+    };
+    await other.scrollIntoViewIfNeeded();
+    await page.mouse.move(2, 2);
+    await page.clock.runFor(700);
+    const before = await ends();
+    for (const to of [3, 2, 0, 4]) {
+      await buttons.nth(to).evaluate((el) => (el as HTMLElement).click());
+      await poll(async () => (await buttons.nth(to).getAttribute('aria-current')) === 'true');
+      for (let time = 0; time < 800; time += 50) {
+        await page.clock.runFor(50);
+        // Dots drawn again can have other rounding.
+        const now = await ends();
+        const differ = now.map((end, i) => end.filter((value, at) => at % 4 === 3 && Math.abs(value - before[i][at]) > 3).length);
+        assert.deepEqual(differ, [0, 0], `the ends changed ${time}ms on the way to window ${to}`);
+      }
+    }
+    await twelve.scrollIntoViewIfNeeded();
   });
 
   await step('no frames run once nothing changes', async () => {
@@ -264,6 +339,29 @@ try {
     await later.scrollIntoViewIfNeeded();
     await page.clock.runFor(100);
     assert(await later.locator('canvas').isHidden(), 'once only');
+    await page.close();
+  });
+
+  await step('progress plots stop turning at once when motion is turned off', async () => {
+    const { page, preview } = await open(browser, 'ProgressBar');
+    await page.clock.pauseAt(60_000);
+    const plots = preview.locator('[data-entry="TaskProgress"] div:has(> svg > [data-plot])');
+    const stops: (() => Promise<void>)[] = [
+      () => page.emulateMedia({ reducedMotion: 'reduce' }),
+      () => preview.locator('html').evaluate((el) => el.setAttribute('data-no-animations', '')),
+    ];
+    for (const [i, stop] of stops.entries()) {
+      const plot = plots.nth(i ? -1 : 0);
+      await plot.scrollIntoViewIfNeeded();
+      await plot.locator('canvas').waitFor();
+      await page.clock.runFor(40);
+      assert(await plot.locator('canvas').isVisible(), 'it turns');
+      await stop();
+      await page.clock.runFor(20);
+      assert(await plot.locator('canvas').isHidden(), 'the canvas is gone');
+      assert.equal(await plot.locator('svg').evaluate((el) => getComputedStyle(el).visibility), 'visible');
+      if (!i) await page.emulateMedia({ reducedMotion: null });
+    }
     await page.close();
   });
 

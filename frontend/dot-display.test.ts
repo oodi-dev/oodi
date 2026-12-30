@@ -116,13 +116,55 @@ describe('the ring of windows', () => {
     expect(shown(some(8), 0, room, 5)).toEqual([5, 6, 0, 1, 2]);
     const narrow = { left: 180, right: 236, middle: 208 };
     expect(shown(some(8), 0, narrow)).toEqual([0]);
-    expect(ring(some(8), 0, narrow, 3)).toMatchObject([{ index: 3, slot: 3 }]);
+  });
+
+  test('keeps the current window in the middle beside one with the focus', () => {
+    for (let half = 28; half < 60; half++) {
+      const narrow = { left: 208 - half, right: 208 + half, middle: 208 };
+      for (let count = 2; count <= 8; count++)
+        for (let selected = 0; selected < count; selected++)
+          for (let focus = 0; focus < count; focus++) {
+            const items = ring(some(count), selected, narrow, focus);
+            const own = items.find(({ slot }) => !slot)!;
+            expect(own.index).toBe(selected);
+            expect(own.label.text.startsWith(`${selected}`)).toBeTrue();
+            expect(Math.abs(own.x + own.width / 2 - 208)).toBeLessThan(1);
+            const shown = items.find(({ index }) => index === focus)!;
+            expect(shown.label.text.startsWith(`${focus}`)).toBeTrue();
+            expect((((selected + shown.slot) % count) + count) % count).toBe(focus);
+            expect(items[0].x).toBeGreaterThanOrEqual(narrow.left);
+            expect(items.at(-1)!.x + items.at(-1)!.width).toBeLessThanOrEqual(narrow.right);
+            items.slice(1).forEach((item, i) => expect(item.x).toBe(items[i].x + items[i].width + 1));
+          }
+    }
+    // On the side with room, whichever way is shorter.
+    const right = { left: 188, right: 280, middle: 208 };
+    expect(ring(some(8), 0, right, 5).map(({ index, slot }) => [index, slot])).toEqual([[0, 0], [5, 5]]);
   });
 
   test('cuts a session name to nothing but the ellipsis', () => {
     expect(cutLabel({ text: 'customer-dashboard' }, 40).text).toMatch(/^cus.*…$/);
     expect(cutLabel({ text: 'customer-dashboard' }, 0).text).toBe('…');
     expect(cutLabel({ text: 'dev' }, 40).text).toBe('dev');
+  });
+
+  test('cuts long names to the longest start that fits, without a try for each', () => {
+    for (const text of ['long name-'.repeat(200), 'größe 日本 '.repeat(200), 'dots and then ü'.repeat(100)]) {
+      const chars = [...text];
+      const cut = (end: number) => chars.slice(0, end).join('').trimEnd() + '…';
+      const long = { text, marks: ['zoom'] as const };
+      for (const room of [60, 140, 300]) {
+        const { text } = cutLabel(long, room, 4);
+        const end = Array.from({ length: 200 }, (_, i) => i).findLast((end) => cut(end) === text)!;
+        expect(labelWidth({ ...long, text })).toBeLessThanOrEqual(room);
+        for (let longer = end + 1; longer < end + 8; longer++)
+          expect(labelWidth({ ...long, text: cut(longer) })).toBeGreaterThan(room);
+      }
+      const start = performance.now();
+      for (let i = 0; i < 50; i++) ring(Array.from({ length: 5 }, (_, i) => label(text, i)), 0, room);
+      // It took 23 ms for one of 1,000 characters.
+      expect((performance.now() - start) / 50).toBeLessThan(5);
+    }
   });
 });
 
@@ -174,6 +216,23 @@ describe('a roll', () => {
       last = off;
     }
     expect(last).toBeGreaterThan(0);
+  });
+
+  test('starts from a window that only the focus shows', () => {
+    const list = some(8);
+    for (const at of [room, { left: 170, right: 246, middle: 208 }]) {
+      const focused = ring(list, 0, at, 4);
+      const rings = (selected: number) => (selected ? ring(list, selected, at) : focused);
+      const visible = (spot: number) =>
+        rollFrame(rings, spot)
+          .names.filter(({ dots }) => dots.some(({ off }) => off < 1))
+          .map(({ place, x }) => [place, x]);
+      expect(visible(0).sort()).toEqual(focused.map(({ slot, x }) => [slot, x]).sort());
+      expect(rollFrame(rings, 0).block).toEqual([focused.find(({ slot }) => !slot)!.x, focused.find(({ slot }) => !slot)!.x + focused.find(({ slot }) => !slot)!.width]);
+      // Those that it stood in for come in between, dot by dot.
+      expect(visible(0.02).map(([place]) => place).sort()).toEqual(visible(0).map(([place]) => place).sort());
+      expect(visible(1).map(([place]) => place)).toContain(1);
+    }
   });
 
   test('leaves on its own side where the neighbors change in number', () => {

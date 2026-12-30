@@ -155,6 +155,12 @@ function parse(rows: string): Art {
 export const iconArt = (icon: DotIcon) => parse(ICONS[icon]);
 export const markArt = (mark: DotMark) => parse(MARKS[mark]);
 
+/** A character's width in dots, or null if it has none. */
+export function glyphWidth(char: string): number | null {
+  const rows = GLYPHS[char];
+  return rows ? parse(rows).width : null;
+}
+
 /** The text in dots, or null if a character has none. */
 export function textArt(text: string): Art | null {
   const dots: Dot[] = [];

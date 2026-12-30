@@ -1328,10 +1328,12 @@ accessible name. The rail shows no keys. Check the accent on the bars'
 fills, their hover and press states and the selected navigation fill.
 
 `fitSession` in `lib/location.ts` gives both ends of the bar their columns. The
-session name gets at most 28% of the bar. The room for links is that of the
-window with the longest ones, so the windows stay in place from one to the next.
-Where the middle would get too little room, the epic's link goes first,
-then the workspace's and the task's. `ring` in `ui/dotWindows.ts` lays out the
+session name gets at most 28% of the bar. Both ends leave room for the number,
+marks and focus ring of any window in the middle (`leastRoom`), so the name is
+cut further or the `system` marker goes in a narrow bar. Each window's links
+fold on their own: the epic's goes first, then the workspace's and the task's.
+All windows leave the room of the longest links that still show, so they
+stay in place from one to the next. `ring` in `ui/dotWindows.ts` lays out the
 windows in between: with two neighbors on each side, then one, then none, and
 only then does it cut the current name.
 

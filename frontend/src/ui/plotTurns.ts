@@ -114,6 +114,11 @@ export class PlotTurns {
   }
 
   private step = () => {
+    // Motion can be turned off on the way.
+    if (isStill()) {
+      this.stop();
+      return;
+    }
     this.board.draw(performance.now());
     if (this.board.live) this.frame = requestAnimationFrame(this.step);
     else this.stop();
