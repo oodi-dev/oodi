@@ -393,6 +393,10 @@ The Live agents page lists every agent on the server, grouped by state with the 
 that has waited longest comes first. Tiles follow the same order as the
 list. The selection stays with the pane when its state changes.
 
+On a [phone](../features/remote-access.mdx#on-a-phone-or-tablet), open **Agents**
+to see the list, read the latest output and answer short chat requests.
+Tap a row to go to the agent. Live tiles are available on computers and tablets.
+
 A task agent shows its task number, an epic planner its epic number, and
 other agents in a workspace its workspace number. In a team, the pane
 owner's name appears when available.

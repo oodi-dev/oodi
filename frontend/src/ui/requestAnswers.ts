@@ -4,6 +4,15 @@ import type { Answer, PermissionOption, Question } from '../generated/protocol';
 export type Permission = { kind: 'permission'; title: string; detail: string | null; options: PermissionOption[] };
 export type Questions = { kind: 'question'; questions: Question[] };
 
+// A multi-line command's first line also appears in its title.
+export function permissionTitle({ title, detail }: Permission) {
+  if (!detail) return title;
+  const first = detail.split('\n', 1)[0].trim();
+  if (!first) return title;
+  if (title === `Run ${first}`) return 'Run';
+  return title.endsWith(`: ${first}`) ? title.slice(0, -first.length - 2) : title;
+}
+
 export const SKIP: Answer = { option_id: null, text: null, answers: {} };
 
 /** A choice about a permission. Only a denial takes a reason. */
@@ -11,6 +20,12 @@ export const decide = (id: string, reason = ''): Answer => ({
   option_id: id,
   text: id === 'deny' ? reason.trim() || null : null,
   answers: {},
+});
+
+export const answerChoice = (id: string, label: string): Answer => ({
+  ...SKIP,
+  answers: { [id]: label },
+  selections: {},
 });
 
 /** What is picked and written so far, for a card and a page alike. */
