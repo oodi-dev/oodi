@@ -501,7 +501,7 @@ Activating a split pane leaves focus on a marker or its revealed card.
 On touch devices, Done on the on-screen keyboard leaves focus on the document
 body. `keepFocus` in `ChatScroller` then puts it on the dock, without
 scrolling. The dock is a group and focusable only until focus moves on.
-Tab starts at its first control. In a phone window Back comes before
+Tab starts at its first control. In a phone window Back and Go to come before
 the text field. With WebKit's default keyboard settings Tab skips buttons.
 
 Keep the composer mounted so drafts and images survive. Wait for the
@@ -515,8 +515,8 @@ control while the answer is in flight, or another client can answer.
 mounted and focusable after the chat ends (`readOnly` and `aria-disabled`, not
 `disabled`), as Ctrl+C and Ctrl+D close the pane from it.
 
-In a [phone window](frontend.md#phones), Back sits beside the box until
-the keyboard opens. Then Send takes its place. The placeholder always
+In a [phone window](frontend.md#phones), Back and Go to sit beside the box
+until the keyboard opens. Then Send takes their place. The placeholder always
 names the agent, so there is no prompt suggestion. For a question, the
 same box takes a written answer. Each request occurrence has its own draft
 keyed by chat and sequence number. Images stay with the message. Permissions

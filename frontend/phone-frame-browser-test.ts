@@ -250,11 +250,27 @@ try {
           [`${taskWindow}?terminal`, 'terminal'],
           [plainWindow, 'session'],
         ] as const) {
-          await page.evaluate(async (route) => {
-            const { useStore } = await import('/src/state/store.tsx' as string);
-            useStore.getState().navigateFn(route);
-          }, route);
-          await page.waitForURL(url + route);
+          if (what === 'chat') {
+            await goToPane(page, pane);
+            await page.locator(`[data-chat-pane="${pane}"] [data-screen-bar]`).waitFor();
+          } else {
+            await page.evaluate(async (route) => {
+              const { useStore } = await import('/src/state/store.tsx' as string);
+              useStore.getState().navigateFn(route);
+            }, route);
+          }
+          await at(page, route);
+          // The chat's Go to stays mounted when the terminal replaces it.
+          if (what === 'terminal') await type(page).waitFor();
+          if (scheme === schemes[0] && ['docs', 'doc', 'changes', 'report', 'terminal'].includes(what)) {
+            await bar(page).getByRole('button', { name: 'Go to', exact: true }).tap();
+            const sheet = page.getByRole('dialog', { name: 'Go to' });
+            const above = sheet.getByRole('list', { name: 'Above this' });
+            const parent = what.startsWith('doc') ? EPIC : TASK;
+            await above.getByRole('button', { name: new RegExp(parent) }).waitFor();
+            if (what === 'doc') await above.getByRole('button', { name: 'Docs' }).waitFor();
+            await sheet.getByRole('button', { name: 'Close', exact: true }).tap();
+          }
           for (const size of SIZES) {
             await page.setViewportSize(size);
             await checkFrame(page, `${what} at ${size.width}px, ${scheme}`);
@@ -272,6 +288,224 @@ try {
     });
     await page.close();
     assert.deepEqual(errors, []);
+
+    const goTo = (page: Page) => bar(page).getByRole('button', { name: 'Go to', exact: true });
+    const focused = (target: Locator) => poll(() => target.evaluate((el) => document.activeElement === el));
+    await step(`${name}: Go to names the places above, beside and recent, and Back retraces each choice`, async () => {
+      const phone = await open(context, '/more');
+      // A separate document below the app makes leaving the root observable.
+      await phone.goto(url + '/tasks');
+      await phone.setViewportSize(SMALL);
+      const sheet = phone.getByRole('dialog', { name: 'Go to' });
+      const list = (name: string) => sheet.getByRole('list', { name });
+      const above = list('Above this');
+      const beside = list('Also in this epic');
+      const index = () => phone.evaluate(() => history.state.idx);
+      const tabs = sheet.getByRole('navigation', { name: 'Pages' });
+      const show = async (trigger = goTo(phone)) => {
+        assert.equal(await trigger.getAttribute('aria-haspopup'), 'dialog');
+        await trigger.tap();
+        await focused(sheet.getByRole('heading', { name: 'Go to' }));
+        await settled(phone);
+        await tabs.getByRole('button', { name: 'Work' }).waitFor();
+        assert.equal(await tabs.evaluate((el) => getComputedStyle(el).borderTopWidth), '1px');
+        assert.equal(await tabs.locator('[aria-current]').count(), 0);
+        const box = (await sheet.boundingBox())!;
+        const { width, height } = phone.viewportSize()!;
+        assert(box.x >= 0 && box.x + box.width <= width && box.y > 0 && Math.abs(box.y + box.height - height) < 1);
+      };
+      const workTask = phone
+        .locator(`[data-phone-task="${running}"]`)
+        .getByRole('button', { name: /Move the notification/ });
+      await workTask.tap();
+      await at(phone, `/tasks/${running}`);
+      await show();
+      await above.getByRole('button', { name: new RegExp(EPIC) }).waitFor();
+      assert.equal(await beside.getByRole('button').count(), 4);
+      await sheet.getByRole('button', { name: 'Close', exact: true }).tap();
+      await focused(goTo(phone));
+      await bar(phone).getByRole('button', { name: 'Message agent' }).tap();
+      await at(phone, taskWindow);
+      await show();
+      assert.equal(await above.getByRole('button').count(), 2);
+      await above.getByRole('button', { name: new RegExp(TASK) }).waitFor();
+      assert.equal(await beside.getByRole('button').count(), 4);
+      assert.equal(await sheet.getByRole('button', { name: /Move the notification/ }).count(), 1);
+      assert.deepEqual(await touchMisses(sheet.getByRole('button'), { wide: true }), []);
+      await waitForAsync(phone, (id) => JSON.parse(localStorage.getItem('oodi-recent') ?? '[]')[0]?.id === id, running);
+      await above.getByRole('button', { name: new RegExp(EPIC) }).tap();
+      await at(phone, `/epics/${epic}`);
+      await focused(title(phone));
+      await show();
+      await list('Recent').getByRole('button', { name: new RegExp(TASK) }).waitFor();
+      await phone.keyboard.press('Escape');
+      await focused(goTo(phone));
+      await back(phone).tap();
+      await at(phone, taskWindow);
+      const windowName = place(phone).getByRole('button', { name: /Chat with claude.*Go to another place/ });
+      await show(windowName);
+      await phone.keyboard.press('Escape');
+      await focused(windowName);
+      await show();
+      await beside.getByRole('button', { name: /Draft 1 of/ }).tap();
+      await at(phone, `/tasks/${running + 1}`);
+      await focused(title(phone));
+      await phone.goBack();
+      await at(phone, taskWindow);
+      await show();
+      await tabs.getByRole('button', { name: 'Find' }).tap();
+      await at(phone, '/find');
+      assert.equal(await index(), 0);
+      const field = phone.getByRole('textbox', { name: 'Find by number, title, or name' });
+      await field.fill('Move the notification');
+      await workTask.tap();
+      await at(phone, `/tasks/${running}`);
+      await show();
+      await tabs.getByRole('button', { name: 'Work' }).tap();
+      await at(phone, '/tasks');
+      await focused(title(phone));
+      assert.equal(await index(), 0);
+      await bar(phone).getByRole('button', { name: 'Find' }).tap();
+      await at(phone, '/find');
+      assert.equal(await field.inputValue(), 'Move the notification');
+      await workTask.tap();
+      await at(phone, `/tasks/${running}`);
+      await back(phone).tap();
+      await at(phone, '/find');
+      assert.equal(await index(), 0);
+      await workTask.tap();
+      await at(phone, `/tasks/${running}`);
+      await show();
+      await tabs.getByRole('button', { name: 'Agents' }).tap();
+      await at(phone, '/live');
+      await focused(title(phone));
+      assert.equal(await bar(phone).getByRole('button', { name: 'Agents' }).getAttribute('aria-current'), 'page');
+      assert.equal(await index(), 0);
+      await phone.goBack();
+      await phone.waitForURL(url + '/more');
+      await phone.close();
+    });
+
+    await step(`${name}: Go to follows a removed window and replaces a window only in its own session`, async () => {
+      const extra = await post<{ pane: { window_id: string } }>(`/sessions/${homelab.id}/windows`, {
+        name: 'temporary',
+        select: false,
+      });
+      const phone = await open(context, plainWindow);
+      const sheet = phone.getByRole('dialog', { name: 'Go to' });
+      const beside = sheet.getByRole('list', { name: 'Also in homelab' });
+      await goTo(phone).tap();
+      const gone = beside.getByRole('button', { name: /window temporary/ });
+      await gone.focus();
+      const removed = await fetch(`${url}/api/windows/${extra.pane.window_id}`, { method: 'DELETE', headers });
+      assert(removed.ok, await removed.text());
+      await gone.waitFor({ state: 'detached' });
+      await poll(() => sheet.evaluate((el) => el.contains(document.activeElement)));
+      await beside.getByRole('button', { name: /window logs/ }).tap();
+      await at(phone, '/s/homelab/w/logs');
+      await focused(title(phone));
+      assert.equal(await back(phone).getAttribute('aria-label'), 'Back to Now');
+      await waitForAsync(phone, async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const session = (useStore.getState().allSessions as Session[]).find((s) => s.name === 'homelab')!;
+        const logs = session.windows.find((win) => win.name === 'logs')!;
+        return JSON.parse(localStorage.getItem('oodi-recent') ?? '[]')[0]?.id === logs.id;
+      });
+      await back(phone).tap();
+      await at(phone, '/');
+      await goToPane(phone, pane);
+      await at(phone, taskWindow);
+      await goTo(phone).tap();
+      await sheet.getByRole('list', { name: 'Recent' }).getByRole('button', { name: /window logs/ }).tap();
+      await at(phone, '/s/homelab/w/logs');
+      await back(phone).tap();
+      await at(phone, taskWindow);
+      await phone.close();
+    });
+
+    await step(`${name}: Go to stays with a renamed window and only appears on the phone`, async () => {
+      const extra = await post<{ pane: { window_id: string } }>(`/sessions/${homelab.id}/windows`, {
+        name: 'temporary',
+        select: false,
+      });
+      const phone = await open(context, '/s/homelab/w/temporary');
+      const sheet = phone.getByRole('dialog', { name: 'Go to' });
+      const logs = sheet.getByRole('button', { name: /window logs/ });
+      const windowName = 'a-rather-long-name';
+      const renamed = `/s/homelab/w/${windowName}`;
+      await goTo(phone).tap();
+      await logs.focus();
+      await post(`/windows/${extra.pane.window_id}/rename`, { name: 'renaming' });
+      await at(phone, '/s/homelab/w/renaming');
+      await focused(logs);
+      await logs.hover();
+      await phone.mouse.down();
+      await post(`/windows/${extra.pane.window_id}/rename`, { name: windowName });
+      await at(phone, renamed);
+      await phone.mouse.up();
+      await at(phone, '/s/homelab/w/logs');
+      await goTo(phone).tap();
+      await sheet.getByRole('button', { name: new RegExp(`window ${windowName}`) }).tap();
+      await at(phone, renamed);
+      assert.equal(await back(phone).getAttribute('aria-label'), 'Back to Now');
+      await goTo(phone).tap();
+      await sheet.waitFor();
+      await phone.setViewportSize({ width: 1000, height: 900 });
+      await sheet.waitFor({ state: 'hidden' });
+      await phone.setViewportSize(PORTRAIT);
+      await sheet.waitFor();
+      const docs = `/epics/${epic}?docs`;
+      await phone.evaluate(async (path) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().navigateFn(path);
+      }, docs);
+      await at(phone, docs);
+      await sheet.waitFor({ state: 'hidden' });
+      for (const size of [PORTRAIT, SMALL]) {
+        await phone.setViewportSize(size);
+        await checkFrame(phone, `Docs from a long window name at ${size.width}px`);
+        await back(phone).getByText(windowName, { exact: true }).waitFor();
+      }
+      await goTo(phone).tap();
+      await phone.goBack();
+      await at(phone, renamed);
+      await sheet.waitFor({ state: 'hidden' });
+      await goTo(phone).tap();
+      await sheet.waitFor();
+      await command(phone, { type: 'switch_window', session_id: homelab.id, index: 0 });
+      await at(phone, plainWindow);
+      await sheet.waitFor({ state: 'hidden' });
+      await phone.close();
+      const removed = await fetch(`${url}/api/windows/${extra.pane.window_id}`, { method: 'DELETE', headers });
+      assert(removed.ok, await removed.text());
+    });
+
+    await step(`${name}: a long Back destination leaves room for the task and its action`, async () => {
+      const windowName = 'W'.repeat(110);
+      const extra = await post<{ pane: { window_id: string } }>(`/sessions/${homelab.id}/windows`, {
+        name: windowName,
+        select: false,
+      });
+      const path = `/s/homelab/w/${windowName}`;
+      const phone = await open(context, path);
+      await phone.evaluate(async (id) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().navigateFn(`/tasks/${id}`);
+      }, running);
+      await at(phone, `/tasks/${running}`);
+      for (const size of [SMALL, PORTRAIT]) {
+        await phone.setViewportSize(size);
+        await checkFrame(phone, `Long Back label at ${size.width}px`);
+        assert.equal(await back(phone).getAttribute('aria-label'), `Back to ${windowName}`);
+        assert((await bar(phone).boundingBox())!.height < 80);
+        await bar(phone).getByRole('button', { name: 'Message agent' }).waitFor();
+      }
+      await back(phone).tap();
+      await at(phone, path);
+      await phone.close();
+      const removed = await fetch(`${url}/api/windows/${extra.pane.window_id}`, { method: 'DELETE', headers });
+      assert(removed.ok, await removed.text());
+    });
 
     await step(`${name}: the strip keeps desktop numbers and accepts a correction before the reply`, async () => {
       // The session's first shell, its task window, then another plain window.
@@ -618,14 +852,10 @@ try {
       }, pane);
       await heardOfLeaving(page);
     };
-    const switcher = (page: Page) => place(page).getByRole('button', { name: /Go to another window$/ });
+    const switcher = (page: Page) => place(page).getByRole('button', { name: /Go to another place$/ });
     const choosePane = async (page: Page, number: number) => {
-      await switcher(page).tap();
-      await page
-        .getByRole('menu', { name: 'Go to another window' })
-        .getByRole('menuitem')
-        .filter({ hasText: `Pane ${number}` })
-        .tap();
+      await place(page).getByRole('button', { name: /Show the panes$/ }).tap();
+      await page.getByRole('menuitem', { name: new RegExp(`^Pane ${number},`) }).tap();
       await poll(async () => (await switcher(page).innerText()).includes(`pane ${number}`));
       await settled(page);
     };
@@ -1739,19 +1969,22 @@ try {
       assert.equal(await mark(), 'yes,true');
       assert.equal(own(), 1);
 
-      // The window's name lists the others. One takes this one's place, so Back still leaves.
+      // The window name opens Go to. Terminals still reaches every owned window.
       await switcher(page).tap();
-      const sheet = page.getByRole('menu', { name: 'Go to another window' });
+      const sheet = page.getByRole('dialog', { name: 'Go to' });
       await sheet.waitFor();
       await settled(page);
-      assert.deepEqual(await touchMisses(sheet.getByRole('menuitem'), { wide: true }), []);
-      const closeSheet = page.getByRole('button', { name: 'Close', exact: true });
-      assert.deepEqual(await touchMisses(closeSheet, { wide: true }), []);
-      if (shots) await page.screenshot({ path: `${shots}windows-${name}-390.png` });
-      await sheet.getByRole('menuitem', { name: new RegExp(TASK) }).tap();
-      await poll(() => page.url().includes(taskWindow));
-      await settled(page);
-      assert.equal(await back(page).getAttribute('aria-label'), 'Back to Now');
+      assert.deepEqual(await touchMisses(sheet.getByRole('button'), { wide: true }), []);
+      if (shots) await page.screenshot({ path: `${shots}go-to-${name}-390.png` });
+      await sheet.getByRole('button', { name: 'Terminals', exact: true }).tap();
+      await at(page, '/terminals');
+      await page.getByRole('button', { name: /^Of tasks and workspaces/ }).tap();
+      await page
+        .getByRole('list', { name: 'Of tasks and workspaces' })
+        .getByRole('button', { name: `${names.session.name} › ${names.window.name}` })
+        .tap();
+      await at(page, taskWindow);
+      assert.equal(await back(page).getAttribute('aria-label'), 'Back to Terminals');
       // Its panes too.
       await goToPane(page, homelab.pane_id);
       await at(page, plainWindow);

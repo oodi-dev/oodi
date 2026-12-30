@@ -226,7 +226,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `SectionNav` | Vertical navigation beside a section, or on its own |
 | `Tabs`, `TabList`, `Tab`, `TabPanel` | Views in one place |
 | `AppShell` | The app's window: the navigation beside the page |
-| `Screen`, `Place`, `ScreenBar`, `BackButton` | One place on a phone: where it is and its state, the content, and Back with at most one action |
+| `Screen`, `Place`, `ScreenBar`, `BackButton`, `GoToButton` | A phone place with its state, content, Back, Go to and at most one main action |
 | `AgentRow` | A phone agent with a three-line output preview or a short request with choices |
 | `ScreenTabs` | Root pages on a phone, with the current page and the count of things that need you |
 | `PaneMap`, `PaneLayout`, `PaneItems` | A split window button, its drawing, and the list for small panes |
@@ -281,7 +281,11 @@ and include the meaning of Now's amber count in its accessible name.
 Put `PaneMap` in a split window's `ListRow.actions` or in `Place.actions`
 with `header` to include its position. Its sheet uses the same geometry as
 `PaneLayout`. If any target measures under 44px on either axis, the entire
-sheet uses `PaneItems` in layout order. The window menu uses the same list.
+sheet uses `PaneItems` in layout order. The compact Tools menu uses the same list.
+
+Use `Dialog` with `sheet` for Go to. Put the rows in a `DialogBody` and
+`ScreenTabs` after it with no current page. Use `GoToButton` with `quiet`
+beside a main action. Its icon hides in a narrow `ScreenBar`.
 
 **Buttons.** `secondary` is the default for `Button`, `ghost` for `IconButton`.
 A toggle is a `ghost` with `aria-pressed`, which fills it, and `floating` is for

@@ -402,6 +402,8 @@ async function checkScroller(page: Page, type: BrowserType, phone: boolean, name
       await page.keyboard.press(tabKey(page));
       assert(await hasFocus(page.getByRole('button', { name: /^Back to / })), 'Tab reaches Back first');
       await page.keyboard.press(tabKey(page));
+      assert(await hasFocus(chat.getByRole('button', { name: 'Go to', exact: true })), 'Tab reaches Go to next');
+      await page.keyboard.press(tabKey(page));
       assert(await hasFocus(input), 'Tab goes on to Message');
       assert.equal(await chat.getByRole('group').and(chat.locator('[tabindex="-1"]')).count(), 0);
       // Focus that goes somewhere stays there.

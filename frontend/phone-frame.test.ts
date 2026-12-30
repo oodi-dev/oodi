@@ -16,6 +16,7 @@ import {
   terminalPath,
 } from './src/lib/phonePlaces';
 import { createLadder, type LadderState } from './src/lib/ladder';
+import { phoneGoTo } from './src/lib/phoneGoTo';
 import { findPlaces } from './src/lib/phoneFind';
 
 describe('the keyboard', () => {
@@ -156,6 +157,8 @@ describe('the trail', () => {
     trail.record('/epics/44', true);
     history.push('/tasks/464');
     trail.record('/tasks/464', true);
+    expect(trail.stepsBackTo((path) => path === '/')).toBe(2);
+    expect(trail.stepsBackTo((path) => path === '/find')).toBe(0);
     expect(trail.previous()?.path).toBe('/epics/44');
     expect(new Trail(storage, history).previous()?.path).toBe('/epics/44');
     history.index = 0;
@@ -302,6 +305,60 @@ const state = {
   ],
   agentPanes: new Set<string>(),
 } as unknown as LadderState;
+
+describe('Go to on a phone', () => {
+  const epic = { kind: 'epic', id: 44 } as const;
+  const task = { kind: 'task', id: 464 } as const;
+  const workspace = { kind: 'workspace', id: 9 } as const;
+
+  test('a workspace visited on a computer counts as its task on the phone', () => {
+    const recent = [{ kind: 'workspace', id: 1 } as const, workspace, task];
+    expect(phoneGoTo('/tasks/464', '', state, recent).recent).toEqual([workspace]);
+    expect(phoneGoTo('/epics/44', '', state, recent).recent).toEqual([task, workspace]);
+    const other = { ...state, tasks: [...state.tasks, { ...state.tasks[0], id: 465, workspace: null }] };
+    expect(phoneGoTo('/tasks/465', '', other, recent).recent).toEqual([workspace]);
+  });
+
+  test('an agent and its task share unfinished neighbors, with no repeats in Recent', () => {
+    const tasks = [
+      state.tasks[0],
+      ...(['done', 'merged', 'canceled', 'draft', 'running', 'blocked', 'ready', 'draft'] as const)
+        .map((phase, index) => ({ ...state.tasks[0], id: index + 1, phase })),
+    ];
+    const other = { ...state, tasks };
+    const recent = [epic, task, { kind: 'window', id: 'w-task' } as const, { kind: 'task', id: 5 } as const, workspace];
+    for (const [pathname, search] of [['/s/oodi/w/task-464', ''], ['/tasks/464', '?report'], ['/tasks/464', '?changes']]) {
+      const sheet = phoneGoTo(pathname, search, other, recent);
+      expect(sheet.above).toEqual([epic, task]);
+      expect(sheet.beside.map(({ id }) => id)).toEqual([7, 5, 8, 6]);
+      expect(sheet.recent).toEqual([workspace]);
+    }
+    expect(phoneGoTo('/tasks/464', '', other, []).above).toEqual([epic]);
+    expect(phoneGoTo('/tasks/7', '', state, []).beside).toEqual([]);
+  });
+
+  test('needs you and running come before the closest drafts, even late in a long epic', () => {
+    const tasks = [
+      ...[1, 2, 3, 4, 5, 16, 32, 33].map((id) => ({ ...state.tasks[0], id, phase: 'draft' as const })),
+      { ...state.tasks[0], id: 34 },
+      { ...state.tasks[0], id: 35, phase: 'ready' as const, readiness: 'mergeable' as const },
+    ];
+    const sheet = phoneGoTo('/tasks/16', '', { ...state, tasks }, []);
+    expect(sheet.beside.map(({ id }) => id)).toEqual([35, 34, 5, 32]);
+  });
+
+  test('docs, workspaces and windows link to their own pages', () => {
+    expect(phoneGoTo('/epics/44', '?doc=notes', state, [])).toMatchObject({ above: [epic], docs: true });
+    expect(phoneGoTo('/epics/44', '?docs', state, []).above).toEqual([epic]);
+    expect(phoneGoTo('/s/oodi/w/ws-9', '', state, [workspace])).toMatchObject({ above: [workspace], recent: [] });
+    expect(phoneGoTo('/workspaces/9', '', state, [workspace])).toMatchObject({ above: [], recent: [] });
+    const home = state.allSessions[1];
+    const windows = [...home.windows, { ...home.windows[0], id: 'logs', name: 'logs' }];
+    const other = { ...state, allSessions: [{ ...home, windows }] };
+    const sheet = phoneGoTo('/s/home%20lab/w/main', '', other, [{ kind: 'window', id: 'logs' }]);
+    expect(sheet).toMatchObject({ title: 'Also in home lab', beside: [{ kind: 'window', id: 'logs' }], recent: [] });
+  });
+});
 
 describe("a phone's places", () => {
   test('go up from the terminal to the overview', () => {

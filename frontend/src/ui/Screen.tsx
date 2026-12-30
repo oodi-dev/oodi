@@ -1,6 +1,7 @@
 import {
   ArrowDown,
   ArrowLeft,
+  ArrowLeftRight,
   ArrowRight,
   ArrowUp,
   Bot,
@@ -10,10 +11,10 @@ import {
   Search,
   SquareTerminal,
 } from 'lucide-react';
-import type { ComponentProps, ReactNode, Ref } from 'react';
+import { useLayoutEffect, useRef, type ComponentProps, type ReactNode, type Ref } from 'react';
 import { computeRectsAndDividers } from '../state/layout';
 import type { LayoutNode } from '../state/types';
-import { Button } from './Button';
+import { BaseButton, Button } from './Button';
 import { cn } from './cn';
 import { useKeyboardOpen } from './keyboard';
 import { StateDot, type DotShape } from './StateDot';
@@ -153,7 +154,7 @@ const tabs = { Now: Inbox, Agents: Bot, Work: Layers, Terminals: SquareTerminal,
 export type ScreenTab = keyof typeof tabs;
 
 interface ScreenTabsProps {
-  current: ScreenTab;
+  current?: ScreenTab;
   needs: number;
   onChoose: (tab: ScreenTab) => void;
 }
@@ -161,7 +162,10 @@ interface ScreenTabsProps {
 /** Peer pages share the bar, including in the place column on a phone's side. */
 export function ScreenTabs({ current, needs, onChoose }: ScreenTabsProps) {
   return (
-    <nav aria-label="Pages" className="flex px-1 pt-1 pb-0.5">
+    <nav
+      aria-label="Pages"
+      className={cn('flex px-1 pt-1 pb-0.5', !current && 'shrink-0 border-t border-border bg-surface')}
+    >
       {(Object.keys(tabs) as ScreenTab[]).map((tab) => {
         const Icon = tabs[tab];
         const counted = tab === 'Now' && needs > 0;
@@ -192,28 +196,74 @@ export function ScreenTabs({ current, needs, onChoose }: ScreenTabsProps) {
   );
 }
 
-/** Back, and at most one action. */
+/** Controls in the thumb’s reach. */
 export function ScreenBar({ children }: { children: ReactNode }) {
-  return <div className="flex items-center justify-between gap-2 px-3 py-2">{children}</div>;
+  return <div className="@container flex items-center justify-between gap-2 px-3 py-2">{children}</div>;
+}
+
+/** Measure ScreenBar or ChatScroller. A container inside the dock makes WebKit clamp the transcript mid-resize. */
+export function GoToButton({ quiet, onClick }: { quiet?: boolean; onClick: () => void }) {
+  return (
+    <Button
+      variant={quiet ? 'ghost' : 'secondary'}
+      className="min-h-11 px-2"
+      icon={<ArrowLeftRight className="@max-[22rem]:hidden" />}
+      aria-haspopup="dialog"
+      onClick={onClick}
+    >
+      Go to
+    </Button>
+  );
 }
 
 export interface BackButtonProps extends Pick<ComponentProps<'button'>, 'onClick'> {
   /** What it goes back to, such as `Now` or `E44`. */
   to: string;
+  compact?: boolean;
 }
 
-export function BackButton({ to, onClick }: BackButtonProps) {
-  return (
-    <Button
+export function BackButton({ to, compact = false, onClick }: BackButtonProps) {
+  const room = useRef<HTMLDivElement>(null);
+  const label = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const box = room.current;
+    const text = label.current;
+    if (!box || !text) return;
+    // Keep the full name if it fits in two lines beside the other buttons.
+    const fit = () => {
+      text.hidden = false;
+      text.hidden = text.scrollHeight > text.clientHeight;
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [compact, to]);
+  const button = (
+    <BaseButton
       size="lg"
       variant="ghost"
-      className="-ms-2 min-h-11 min-w-11 shrink"
-      icon={<ChevronLeft />}
+      className={cn('-ms-2 min-h-11 min-w-11 shrink', compact && 'px-2')}
       aria-label={`Back to ${to}`}
       onClick={onClick}
     >
-      {to}
-    </Button>
+      <ChevronLeft />
+      <span
+        ref={label}
+        className={
+          compact ? 'max-h-[2lh] overflow-hidden wrap-anywhere whitespace-normal @max-[6rem]/back:hidden' : 'truncate'
+        }
+      >
+        {to}
+      </span>
+    </BaseButton>
+  );
+  return compact ? (
+    <div ref={room} className="@container/back min-w-11 flex-1">
+      {button}
+    </div>
+  ) : (
+    button
   );
 }
 

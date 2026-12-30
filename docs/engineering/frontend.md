@@ -341,7 +341,7 @@ line (`rect.raised === 'narrow'`). Only a server zoom turns the line magenta
 and adds ⛶ to the window tab in either bar. Phones omit the terminal line
 and keep the magenta surface border in a split.
 On narrow screens the status bar's Tools menu lists
-the others. Phones have the pane map and the window menu (`PaneItems`). `useVisualViewport`
+the others. Phones have the pane map and Go to. `useVisualViewport`
 sizes `#root` to the visual viewport, since iOS doesn't resize the layout for the
 keyboard. `#root` and `AppShell` also stop at the page's own height: as a phone
 turns, the property is a layout late, and WebKit would clamp a chat to it. Swipes in
@@ -385,7 +385,11 @@ draws it around a window (`App.tsx`) and the phone's own pages
   "Session homelab, window main". `phone-frame-browser-test.ts` measures every
   word at 390 and 320px and on its side.
 - **The bar** has tabs on Now, Agents, Work, Terminals and Find. Inside a place it has
-  **Back**, named after where it goes, and at most one action.
+  **Back**, named after where it goes, **Go to** and at most one main action.
+  Back wraps its destination in the space left by the other buttons. It shows
+  just the chevron in the chat composer, when less than 6rem remains or
+  when the name would take more than two lines.
+  Back and Next keep the full destination in their accessible names.
   Every control in the frame is 44px in both directions.
 - **On its side** (the `sideways` variant) the place and the bar are a column
   beside the content. The content then ends above the home indicator too. It stays
@@ -405,6 +409,34 @@ to seed on reload. A row pushes a place, so Back names the tab that opened it.
 Each root keeps its first key in the entry's `tabKeys` by pathname for
 `useKept` and `useKeptScroll`. Levels still use the current router key.
 The header's **+** opens `NewSheet`. **More** is in Now's header.
+
+**Go to.** The bar, the chat composer and the window name open one sheet
+in `PhoneDialogs`. It closes with its place and takes no history entry.
+Renaming a window or session replaces its address. Keep the sheet open
+when the window ID stays the same. Use that ID to build the sheet too,
+so a row keeps focus while the address catches up with a rename.
+Hide it outside the phone layout so
+it can return after a turn that briefly matches a tablet.
+The title gets focus on open. Dismissal returns focus to the trigger.
+When opening a window, focus its heading unless a field or terminal still
+has the keyboard, as can happen during rotation.
+
+`lib/phoneGoTo.ts` uses `Ladder.path` and `Ladder.siblings`. A report or
+Changes includes its task above it. An epic's doc includes both the epic
+and Docs. A window belongs to its task or its workspace page. A session
+would open the same window, so use its name above its other plain windows.
+Show up to four neighbors, then four recent places outside the path and
+the displayed neighbors. Count a task's workspace visited on a computer
+as the task before removing duplicates. Keep only unfinished tasks of the same epic for
+a task or its window. Put tasks that need you first, then running tasks,
+then the rest. Within each group show the nearest in the epic's plan first.
+Hold the rows still through a press and check the live ID on release.
+Terminals includes every window, even those outside the short lists.
+
+The tabs stay below the scroller. `useSwitchRoot` uses `Trail.stepsBackTo`
+to find the nearest root. Wait for that entry through `steps.after` before
+reading its tab keys and last Work list. Replace it as for a regular tab
+switch. Back then leaves the root.
 
 **Agents.** `PhoneAgents` at `/live` lists the same `agentPanes` as Live agents.
 Use `groupAgents` for urgency and time order and `paneOwner` for the title.
@@ -595,7 +627,7 @@ without navigating so `usePhonePane` records the choice. From Terminals send
 so an intermediate pane doesn't connect. Only the latest choice may navigate.
 Both previews use layout data alone.
 
-**Chat in a window.** The place names the agent and opens the window list.
+**Chat in a window.** The agent's name opens Go to.
 **Terminal** opens the same pane with `?terminal`. The return link is **Back
 to Chat** when chat is the previous place, otherwise **Chat** in the place.
 From a shell, **Chat** selects the window's first chat pane. It clears
@@ -603,7 +635,10 @@ From a shell, **Chat** selects the window's first chat pane. It clears
 The settings button gives way to **Done** above the keyboard. The bottom
 bar lives in the [chat dock](chat.md#the-message-box), also in landscape.
 This lets the transcript use all the space above it and keeps one textarea
-mounted as the keyboard opens and closes.
+mounted as the keyboard opens and closes. Go to measures the existing
+`ChatScroller` container to drop its icon at 320px and leave room for
+“Agent stopped” and “Start failed”. A new container around the composer
+makes WebKit clamp the transcript before the draft rewraps during a resize.
 
 **Back.** The button, a swipe and Android's Back are the same step in the browser's
 history. `lib/trail.ts` keeps the paths of this tab's entries, as browsers don't
@@ -614,8 +649,8 @@ they kept. Browsers may skip entries made without a touch when swiping, and then
 leave the app. Where the trail knows nothing, Back goes up a level.
 
 Whatever opens a place goes through `openPlace` or `navigateToPane`, with a push.
-Choosing another window in the window's menu replaces the entry instead, so Back
-still leaves the window. A chat and its terminal are two addresses of one window
+Choosing another window of the same session in Go to or the strip replaces
+the entry, so Back still leaves the session. A chat and its terminal are two addresses of one window
 (`?terminal`). An address doesn't name the pane, so the trail keeps it per entry
 (`usePhonePane`), and Back selects it again. `SessionView` leaves the address alone
 until the server has switched to its window. While reconnecting, as after unlocking a

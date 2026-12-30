@@ -626,9 +626,25 @@ try {
       await at(page, `/workspaces/${spike}`);
       await titled(page, 'Try the parser');
       await look(page, 'workspace', name);
+      const sheet = page.getByRole('dialog', { name: 'Go to' });
+      const goTo = bar(page).getByRole('button', { name: 'Go to' });
+      await goTo.tap();
+      await sheet
+        .getByRole('list', { name: 'Other workspaces' })
+        .getByRole('button', { name: `Try the agent W${agents} ·` })
+        .tap();
+      await at(page, `/workspaces/${agents}`);
+      await back(page).tap();
+      await at(page, `/workspaces/${spike}`);
       await bar(page).getByRole('button', { name: 'Open terminal' }).tap();
       await poll(() => new URL(page.url()).pathname.startsWith('/s/'));
       await settled(page);
+      const terminal = page.url();
+      await goTo.tap();
+      await sheet.getByRole('list', { name: 'Above this' }).getByRole('button', { name: /Try the parser/ }).tap();
+      await at(page, `/workspaces/${spike}`);
+      await back(page).tap();
+      await page.waitForURL(terminal);
       await back(page).tap();
       await at(page, `/workspaces/${spike}`);
       await row(page, 'More actions').tap();

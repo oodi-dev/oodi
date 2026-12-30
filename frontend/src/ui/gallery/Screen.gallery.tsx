@@ -1,11 +1,13 @@
 import { Ellipsis, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Button, IconButton } from '../Button';
+import { Dialog, DialogBody } from '../Dialog';
 import { PaneMap } from '../PaneMap';
 import { Heading, Text } from '../Text';
 import {
   BackButton,
   DoneButton,
+  GoToButton,
   KeyRow,
   Place,
   Screen,
@@ -51,6 +53,7 @@ function Tabs({ start, needs }: { start: ScreenTab; needs: number }) {
 }
 
 export default function Screens() {
+  const [goTo, setGoTo] = useState(false);
   const [ctrl, setCtrl] = useState(false);
   const [last, setLast] = useState('None yet');
   return (
@@ -116,7 +119,8 @@ export default function Screens() {
           }
           bar={
             <ScreenBar>
-              <BackButton to="E44" onClick={() => {}} />
+              <BackButton compact to="E44" onClick={() => {}} />
+              <GoToButton quiet onClick={() => setGoTo(true)} />
               <Button size="lg" className="min-h-11">
                 Open chat
               </Button>
@@ -128,6 +132,19 @@ export default function Screens() {
           </Text>
         </Screen>
       </div>
+      <Dialog title="Go to" sheet open={goTo} onClose={() => setGoTo(false)} flush>
+        <DialogBody className="flex flex-col gap-3 px-3 py-3">
+          <Heading level={3}>Above this</Heading>
+          <Button variant="ghost" className="min-h-11" onClick={() => setGoTo(false)}>
+            E44 oodi - design system
+          </Button>
+          <Heading level={3}>Also in this epic</Heading>
+          <Button variant="ghost" className="min-h-11" onClick={() => setGoTo(false)}>
+            T465 Check the new colors
+          </Button>
+        </DialogBody>
+        <ScreenTabs needs={3} onChoose={() => setGoTo(false)} />
+      </Dialog>
       <Heading level={3}>A session without a task</Heading>
       <div className="max-w-sm">
         <Place
@@ -135,6 +152,13 @@ export default function Screens() {
           title="Session homelab, window main"
           state={{ shape: 'done', label: 'Shell' }}
         />
+        <ScreenBar>
+          <BackButton compact to="settings-notification-delivery-investigation" onClick={() => {}} />
+          <GoToButton quiet onClick={() => setGoTo(true)} />
+          <Button size="lg" className="min-h-11 min-w-20">
+            Type
+          </Button>
+        </ScreenBar>
       </div>
       <Heading level={3}>While typing in a terminal</Heading>
       <div className="max-w-sm rounded-lg border border-border">

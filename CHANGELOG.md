@@ -10,6 +10,9 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- Use **Go to** on phones to open related or recent places and switch tabs.
+  Tap a window's name to open the same sheet
+  ([#747](https://github.com/oodi-dev/oodi/pull/747)).
 - See live agents on the **Agents** tab on phones. Read their latest output,
   answer short chat requests and open an agent in its pane
   ([#745](https://github.com/oodi-dev/oodi/pull/745)).

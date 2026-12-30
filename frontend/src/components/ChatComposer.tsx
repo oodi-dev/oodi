@@ -17,7 +17,7 @@ import { isComposing } from '../ui/keys';
 import { Text } from '../ui/Text';
 import { Tooltip } from '../ui/Tooltip';
 import { useMediaQuery } from '../ui/useMediaQuery';
-import { PhoneBack } from './phone/PhoneBar';
+import { GoToButton, PhoneBack } from './phone/PhoneBar';
 
 const MAX_IMAGES = 4;
 const MAX_PROMPT_BYTES = 256 * 1024;
@@ -422,14 +422,19 @@ export function ChatComposer({
     onClose,
   });
 
+  const stopped = view?.startFailure
+    ? phoneWindow
+      ? 'Start failed'
+      : 'The agent couldn’t start'
+    : phoneWindow
+      ? 'Agent stopped'
+      : 'The agent isn’t running';
   const placeholder = ghost
     ? ghost
     : !connected
       ? 'Reconnecting…'
       : !live
-        ? view?.startFailure
-          ? 'The agent couldn’t start'
-          : 'The agent isn’t running'
+        ? stopped
         : phoneWindow
           ? `${answer ? 'Answer' : 'Message'} ${view!.agent}`
           : running
@@ -456,7 +461,12 @@ export function ChatComposer({
           if (!event.currentTarget.contains(event.relatedTarget)) onEditing?.(false);
         }}
       >
-        {phoneWindow && !keyboard && <PhoneBack compact />}
+        {phoneWindow && !keyboard && (
+          <>
+            <PhoneBack compact />
+            <GoToButton quiet />
+          </>
+        )}
         <Composer
           ref={inputRef}
           label={answer ? 'Answer' : 'Message'}
