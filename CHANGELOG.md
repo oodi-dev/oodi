@@ -14,6 +14,8 @@ actions, saved state, and API types can change in any release.
   Press `F` to fold all groups or `U` to unfold them.
   Cleaned up starts folded. Each tab remembers your choices
   ([#740](https://github.com/oodi-dev/oodi/pull/740)).
+- The List and Timeline buttons in Tasks use icons to save toolbar space
+  ([T557](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A557-task-layout-icons)).
 
 ## [0.0.270] - 2026-12-29
 

@@ -17,10 +17,12 @@ import { useNavigate } from 'react-router-dom';
 import { FilterMiss } from './FilterMiss';
 import {
   ArrowLeft,
+  ChartGantt,
   ChevronDown,
   ChevronUp,
   CircleAlert,
   Copy,
+  List,
   ListTodo,
   Maximize2,
   Plus,
@@ -247,9 +249,10 @@ export function TasksLayoutSwitch({
       label="Tasks layout"
       hideLabel
       size="sm"
+      iconOnly
       options={[
-        { value: 'list', label: 'List' },
-        { value: 'timeline', label: 'Timeline' },
+        { value: 'list', label: 'List', icon: <List /> },
+        { value: 'timeline', label: 'Timeline', icon: <ChartGantt /> },
       ]}
       value={layout}
       onChange={onChange}

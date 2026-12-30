@@ -1535,6 +1535,19 @@ try {
     assert.equal(await control('Outcome, invalid').getAttribute('aria-invalid'), 'true');
     assert.equal(await side.getByRole('radio', { checked: true }).count(), 0);
     assert.equal(await side.locator('[tabindex="0"]').innerText(), 'Pull request');
+
+    const layout = control('Tasks layout');
+    const list = layout.getByRole('radio', { name: 'List', exact: true });
+    const timeline = layout.getByRole('radio', { name: 'Timeline', exact: true });
+    assert.equal(await layout.innerText(), '');
+    assert.equal(await layout.locator('svg').count(), 2);
+    await list.hover();
+    await body.getByRole('tooltip').filter({ hasText: 'List' }).waitFor();
+    await list.click();
+    await page.keyboard.press('ArrowRight');
+    await focused(timeline);
+    assert(await timeline.isChecked());
+    await body.getByRole('tooltip').filter({ hasText: 'Timeline' }).waitFor();
   });
   await step('checkboxes: label, Space, messages, and what keeps them as they are', async () => {
     await show('Checkbox');
