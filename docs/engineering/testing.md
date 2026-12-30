@@ -321,8 +321,9 @@ narrow window without touch.
 
 - `phone-frame-browser-test.ts`: places, Back and the history, reconnecting.
 - `phone-overview-`, `phone-pages-` and `phone-answers-browser-test.ts`: the
-  overview, Work (`phone-work-checks.ts`), Agents (`phone-agent-checks.ts`),
-  epics and tasks, and what they ask.
+  Now page, Work (`phone-work-checks.ts`), Agents (`phone-agent-checks.ts`),
+  epics and tasks, and what they ask. Set `OODI_AGENT_SCREENSHOTS` to a path
+  prefix to capture a permission and a question above working agents.
 - `phone-find-more-browser-test.ts`: Find, More, Usage, Settings, sign-in, the
   New forms, workspaces, old addresses, and that nothing is left of what phones
   don't have. It goes through every screen in both orientations and checks

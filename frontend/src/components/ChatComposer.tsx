@@ -429,6 +429,10 @@ export function ChatComposer({
     : phoneWindow
       ? 'Agent stopped'
       : 'The agent isn’t running';
+  // Leave room for Back and Go to at 320px.
+  const recipient = (agent: string) => (agent === 'copilot' ? 'Copilot' : cliLabel(agent).split(' ')[0]);
+  const label = answer ? 'Answer' : 'Message';
+  const shortPlaceholder = !connected ? 'Retrying…' : live ? label : view?.startFailure ? 'Failed' : 'Stopped';
   const placeholder = ghost
     ? ghost
     : !connected
@@ -436,7 +440,7 @@ export function ChatComposer({
       : !live
         ? stopped
         : phoneWindow
-          ? `${answer ? 'Answer' : 'Message'} ${view!.agent}`
+          ? `${label} ${recipient(view!.agent)}`
           : running
             ? `${view?.agent === 'codex' || view?.agent === 'claude' ? 'Steer the turn' : 'Queue a message'}${touch ? '' : `, or ${SEND_NOW_KEY} to send now`}…`
             : `Message ${cliLabel(view?.agent ?? 'claude')}…`;
@@ -469,10 +473,11 @@ export function ChatComposer({
         )}
         <Composer
           ref={inputRef}
-          label={answer ? 'Answer' : 'Message'}
+          label={label}
           value={draft}
           onChange={updateDraft}
           placeholder={placeholder}
+          shortPlaceholder={phoneWindow && !keyboard ? shortPlaceholder : undefined}
           ghost={!!ghost}
           suggestions={suggestions}
           history={answer ? [] : sent}

@@ -7,7 +7,7 @@ import { epicPath, taskPath } from './views';
 export type Need = { label: string } & ({ path: string } | { pane: string });
 
 /**
- * What the bar's **Next** opens once `here` is answered: the first in the overview's order that isn't `here`,
+ * What the bar's **Next** opens once `here` is answered: the first in the order on Now that isn't `here`,
  * a page's path or a pane. A planner is answered on its epic's page.
  */
 export function nextNeed({ tasks, epics, allSessions }: LadderState, here: string): Need | null {

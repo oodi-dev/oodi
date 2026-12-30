@@ -121,29 +121,65 @@ the port, or another listening on a more specific address, gets nothing.
 
 ## On a phone or tablet
 
-On a phone, use the tabs to switch between **Now**, **Agents**, **Work**, **Terminals**, and **Find**.
-oodi opens on **Now**, where you can see how far your epics are, what needs you,
-what is running, and what finished since you last looked.
-Tap a task to answer its question, read its report, or merge it.
+On a phone, oodi opens on **Now**. The number on the tab tells you how many
+things need your attention. Tap a task to answer a question, read a report
+or merge a pull request. Running tasks come next, followed by merges and
+accepted reports since your last look. Scroll down to read them. If you leave
+before seeing them all, they stay on Now for your next visit. When nothing
+needs you and no tasks are running, tap **Browse Work** to pick up a task.
 
 <div class="phone-shots">
 
-![The overview on a phone: two epics with their progress, two tasks that need you, two running, and two finished since the last visit](../../../assets/screenshots/phone-overview-dark.png)
-![The overview on a phone: two epics with their progress, two tasks that need you, two running, and two finished since the last visit](../../../assets/screenshots/phone-overview-light.png)
-![A task on a phone that is ready to merge: its last report, its agent's chat, its terminal, and its steps, with Back and Merge at the bottom](../../../assets/screenshots/phone-task-dark.png)
-![A task on a phone that is ready to merge: its last report, its agent's chat, its terminal, and its steps, with Back and Merge at the bottom](../../../assets/screenshots/phone-task-light.png)
+![Now shows two tasks that need you, two running and two finished since 09:00](../../../assets/screenshots/phone-overview-dark.png)
+![Now shows two tasks that need you, two running and two finished since 09:00](../../../assets/screenshots/phone-overview-light.png)
+![A task on a phone that is ready to merge: its last report, its agent's chat, its terminal, and its steps, with Back, Go to and Merge at the bottom](../../../assets/screenshots/phone-task-dark.png)
+![A task on a phone that is ready to merge: its last report, its agent's chat, its terminal, and its steps, with Back, Go to and Merge at the bottom](../../../assets/screenshots/phone-task-light.png)
 
 </div>
 
+### Switch tabs
 
-- The top says where you are: a task's number, epic, title, and state, or the
-  session and window.
+Tap **+** at the top of any tab to start work. The first choice depends on
+the tab. Tap **More** on Now for **Usage and limits**, **Settings**,
+**About oodi** and, on a team server, your account.
+
+- **Agents** lists live agents, with those that need you first. Tap a row
+  to open the agent, even in a split. For short chat requests you can tap a
+  choice right in the list. Open the chat to type an answer or see a longer
+  request. Working agents show their last three lines. Tap **Show output**
+  to hide or show them. Your phone remembers that choice. Tap **+** to start a chat.
+- **Work** lists **Epics**, **Tasks**, or **Workspaces**. Choose a repository
+  or see them all. Switch from **Open** to **Closed** for epics or **Finished**
+  for tasks and workspaces. Under **Not started**, tap **Start** to run a draft.
+  Work returns to the last list you used. Each list remembers your filters
+  and where you were.
+- **Terminals** lists sessions and their windows, last used first. Tap **+** to
+  start a session or add a window to an existing one. Tap a window to open it
+  or the layout at the end of its row to pick a pane directly. Expand
+  **Of tasks and workspaces** to see their windows too.
+- **Find** opens on recent places with the keyboard closed. Choose **Epics**,
+  **Tasks**, **Workspaces** or **Windows** to browse before typing, or narrow
+  a search by number, title or name. **Windows** shows windows outside tasks
+  and workspaces. Find keeps your words and filter when you switch tabs.
+
+<div class="phone-shots">
+
+![Work shows progress on two open epics and buttons for Tasks and Workspaces](../../../assets/screenshots/phone-work-dark.png)
+![Work shows progress on two open epics and buttons for Tasks and Workspaces](../../../assets/screenshots/phone-work-light.png)
+![Find with the Tasks filter selected and five results for orders](../../../assets/screenshots/phone-find-dark.png)
+![Find with the Tasks filter selected and five results for orders](../../../assets/screenshots/phone-find-light.png)
+
+</div>
+
+### Move between places
+
+- The top shows a task's number, epic, title and state, or the session and window.
 - Tap **Go to** or the window's name to see related places, recent places
   and the tabs. From a task, you can jump to its epic or another unfinished
   task in it. The sheet shows up to four other tasks, starting with those
   that need you, then running tasks, then the rest. The closest tasks in
   each group come first. **Back** returns to where you came from.
-  Choosing a tab takes you straight to its main page.
+  Choosing a tab takes you straight to its main page. Back skips earlier tabs.
 - Slide the strip below the name sideways to see the session's other windows.
   Tap one to switch. **Back** still takes you out of the session. The strip
   skips task and workspace windows and hides while you type.
@@ -167,38 +203,19 @@ Tap a task to answer its question, read its report, or merge it.
   **Cancel task**, and who merges or accepts. For a draft, **Edit draft** opens the
   whole form, with its reviews and dependencies. On other tasks, removing a review or
   changing dependencies takes a computer or tablet, as does editing an epic's docs.
-- **Agents** lists live agents, with those that need you first. Tap a row
-  to open the agent, even in a split. For short chat requests you can tap a
-  choice right in the list. Open the chat to type an answer or see a longer
-  request. Working agents show their last three lines. Tap **Show output**
-  to hide or show them. Your phone remembers that choice. Tap **+** to start a chat.
-- **Work** lists **Epics**, **Tasks**, or **Workspaces**. Choose a repository
-  or see them all. Switch from **Open** to **Closed** for epics or **Finished**
-  for tasks and workspaces. Under **Not started**, tap **Start** to run a draft.
-  Tap **+** to create something new. Each list remembers your filters and where
-  you were when you go back.
-- **Terminals** lists sessions and their windows, last used first. Tap **+** to
-  start a session or add a window to an existing one. Tap a window to open it
-  or the layout at the end of its row to pick a pane directly. Expand
-  **Of tasks and workspaces** to see their windows too.
-- **Find** searches tasks, epics, workspaces, and windows by
-  number, title, or name. Before you type, it lists where you were last. Your words are
-  still there when you come back.
-- **More** in the header of **Now** has **New task**, which also makes epics and workspaces, **New chat**,
-  **Usage and limits**, **Settings**, **About oodi**, and, on a team server, your account. Settings leaves out what a phone has no
-  use for, such as key binds.
 - In a terminal you read the output first. **Type** or a tap on the output opens the
   keyboard, with a row for the keys it lacks: Esc, Tab, Ctrl, and arrows. Ctrl
   applies to the next key, and offers `C stop`, `D end`, and `R find`. **Done** closes
   the keyboard.
 - A terminal keeps the size it has on your computer. Swipe sideways to read long lines,
   or choose **Fit to phone** to resize it for everyone.
-- Windows that belong to no task also appear at the end of **Now**.
-- Editors, the browser, files and Git, processes, splitting panes, the timeline, and oodi's
+- Editors, the browser, files and Git, processes, splitting or closing panes, the timeline, and oodi's
   key bindings are on a computer or tablet. A link to one of them says so and offers the
   closest page, and a command that opens a file shows a notification with the pane it came from.
 
-Tablets and other touchscreens have a key bar below the panes.
+### On a tablet
+
+Tablets and other large touchscreens have a key bar below the panes.
 
 - Swipes scroll, including in full-screen programs such as `less`.
 - On narrow screens the file browser and process viewer fill the screen.

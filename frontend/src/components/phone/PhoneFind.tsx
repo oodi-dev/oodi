@@ -5,8 +5,8 @@ import { useKept } from '../../hooks/useKept';
 import { useLadderState } from '../../hooks/useLadderState';
 import { ladderOf, type Step } from '../../lib/ladder';
 import { openPlace } from '../../lib/openPlace';
-import { findPlaces } from '../../lib/phoneFind';
-import { findWords } from '../../lib/phonePlaces';
+import { FIND_KINDS, findPlaces, type FindKind } from '../../lib/phoneFind';
+import { findWords, taskAsks } from '../../lib/phonePlaces';
 import { recentPlaces, useRecentItems } from '../../lib/recent';
 import { hideKeyboard } from '../../lib/touchKeys';
 import type { ClientMessage } from '../../protocol/messages';
@@ -15,12 +15,14 @@ import { Button } from '../../ui/Button';
 import { EmptyState } from '../../ui/EmptyState';
 import { TextInput } from '../../ui/Field';
 import { ScreenBar } from '../../ui/Screen';
+import { Text } from '../../ui/Text';
 import { useNow } from '../tasks/TasksView';
 import { PhoneTabs } from './PhoneBar';
 import { NewSheet } from './PhoneNew';
 import { PhonePage, PhoneSection } from './PhonePage';
 import { EpicRow, SessionRow, WindowRow, WorkspaceRow } from './PlaceRows';
 import { TaskRow } from './TaskRow';
+import { useStill } from './useOverview';
 
 const RECENT = 10;
 const SHOWN = 20;
@@ -30,28 +32,44 @@ export function PhoneFind({ send }: { send: (message: ClientMessage) => void }) 
   const { search } = useLocation();
   const navigate = useNavigate();
   const [{ words, linked }, setQuery] = useKept('query', { words: findWords(search), linked: true });
+  const [kind, setKind] = useKept<FindKind>('kind', 'all');
   const [limit, setLimit] = useKept('limit', SHOWN);
-  const state = useLadderState();
-  const memberNames = useStore((s) => s.memberNames);
-  const recentItems = useRecentItems();
-  const now = useNow(60_000);
+  const { state, memberNames, recentItems, now } = useStill({
+    state: useLadderState(),
+    memberNames: useStore((s) => s.memberNames),
+    recentItems: useRecentItems(),
+    now: useNow(60_000),
+  });
   const results = useRef<HTMLDivElement>(null);
   const ladder = ladderOf(state);
   const asked = !!words.trim();
+  const browsing = kind !== 'all';
+  const reset = () => {
+    setLimit(SHOWN);
+    results.current?.closest('[data-keep-scroll]')?.scrollTo({ top: 0 });
+  };
   const found = useMemo(
-    () => findPlaces(ladder, { ...state, sessions: state.allSessions, memberNames }, words, linked),
-    [ladder, state, memberNames, words, linked],
+    () => findPlaces(ladder, { ...state, sessions: state.allSessions, memberNames }, words, { linked, kind }),
+    [ladder, state, memberNames, words, linked, kind],
   );
-  const recent = recentPlaces(recentItems, ladder, state.workspaces).flatMap((place) => ladder.step(place) ?? []);
-  const steps = asked ? found.slice(0, limit) : recent.slice(0, RECENT);
+  const steps =
+    asked || browsing
+      ? found.slice(0, limit)
+      : recentPlaces(recentItems, ladder, state.workspaces)
+          .flatMap((place) => ladder.step(place) ?? [])
+          .slice(0, RECENT);
   const row = (step: Step) => {
     const { place } = step;
     const key = `${place.kind}:${place.id}`;
-    const open = () => openPlace(ladder, step, send, navigate);
+    const open = () => {
+      const current = ladderOf(useStore.getState());
+      const live = current.step(place);
+      if (live) openPlace(current, live, send, navigate);
+    };
     switch (place.kind) {
       case 'task': {
         const task = state.tasks.find((item) => item.id === place.id);
-        return task && <TaskRow key={key} task={task} now={now} inEpic />;
+        return task && <TaskRow key={key} task={task} now={now} asks={taskAsks(task, state.allSessions)} inEpic />;
       }
       case 'epic': {
         const epic = state.epics.find((item) => item.id === place.id);
@@ -75,6 +93,25 @@ export function PhoneFind({ send }: { send: (message: ClientMessage) => void }) 
       place={{ title: 'Find', actions: <NewSheet /> }}
       bar={
         <>
+          <div role="group" aria-label="Kind" className="flex flex-wrap px-1 pt-2">
+            {(Object.keys(FIND_KINDS) as FindKind[]).map((value) => (
+              <Button
+                key={value}
+                variant="ghost"
+                className="min-h-11 min-w-11 grow px-0.5"
+                aria-pressed={value === kind}
+                onClick={() => {
+                  if (kind === value) return;
+                  setKind(value);
+                  reset();
+                }}
+              >
+                <Text variant="supporting" color="primary" weight="medium">
+                  {FIND_KINDS[value]}
+                </Text>
+              </Button>
+            ))}
+          </div>
           <ScreenBar>
             <form
               role="search"
@@ -99,8 +136,7 @@ export function PhoneFind({ send }: { send: (message: ClientMessage) => void }) 
                 value={words}
                 onChange={(value) => {
                   setQuery({ words: value, linked: false });
-                  setLimit(SHOWN);
-                  results.current?.closest('[data-keep-scroll]')?.scrollTo({ top: 0 });
+                  reset();
                 }}
               />
             </form>
@@ -111,13 +147,15 @@ export function PhoneFind({ send }: { send: (message: ClientMessage) => void }) 
     >
       <div ref={results} className="flex flex-col gap-1" data-phone-find>
         {steps.length > 0 ? (
-          <PhoneSection title={asked ? 'Found' : 'Recent'}>{steps.map(row)}</PhoneSection>
+          <PhoneSection title={asked ? 'Found' : browsing ? 'All' : 'Recent'}>{steps.map(row)}</PhoneSection>
         ) : asked ? (
           <EmptyState compact title={`Nothing found for “${words.trim()}”`} />
+        ) : browsing ? (
+          <EmptyState compact title={`No ${FIND_KINDS[kind].toLowerCase()} found`} />
         ) : (
-          <EmptyState compact title="Nothing recent" description="Find any task, epic, or session." />
+          <EmptyState compact title="Nothing recent" description="Choose a kind or search by number, title, or name." />
         )}
-        {asked && found.length > limit && (
+        {found.length > limit && (
           <Button variant="ghost" className="min-h-11 w-full" onClick={() => setLimit(limit + SHOWN)}>
             Show more
           </Button>

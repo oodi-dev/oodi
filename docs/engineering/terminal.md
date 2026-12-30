@@ -149,8 +149,8 @@ PTY. Followers also report their available size, ready for a handoff.
   claim only for an owner. Popups claim on input.
 - On `PHONE_QUERY`, panes and popups follow a shown desktop or tablet.
   Neither input nor a focus change sends a claim.
-  **Fit to phone** claims without changing focus. A page or the overview over a
-  terminal parks it, though it stays mounted and connected. `TerminalViewport` measures the
+  **Fit to phone** claims without changing focus. A phone page over a terminal
+  parks it, though it stays mounted and connected. `TerminalViewport` measures the
   space including the offer so removing it doesn't cause a second resize.
 - A phone can size a pane alone. A desktop joining or showing its parked
   terminal again takes precedence over a phone. A desktop can also take

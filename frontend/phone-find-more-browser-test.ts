@@ -306,6 +306,57 @@ try {
       await look(page, 'find', name);
     });
 
+    const kinds = bar(page).getByRole('group', { name: 'Kind' });
+    const filter = (name: string) => kinds.getByRole('button', { name, exact: true });
+    await step(`${name}: enlarged kind and tab labels stay inside their buttons`, async () => {
+      const large = await page.addStyleTag({
+        content: `:root {
+          --scale-caption1: 2 !important;
+          --scale-footnote: 2 !important;
+          --scale-body: 2 !important;
+          --scale-title3: 2 !important;
+        }`,
+      });
+      for (const size of [SMALL, { width: 568, height: 320 }]) {
+        await page.setViewportSize(size);
+        await settled(page);
+        assert((await place(page).boundingBox())!.height >= 44, 'room for the header action');
+        const buttons = bar(page).getByRole('button');
+        assert.deepEqual(await touchMisses(buttons, { wide: true }), []);
+        const clipped = await buttons.evaluateAll((items) =>
+          items.filter((button) => {
+            const rect = button.getBoundingClientRect();
+            const bar = button.closest('[data-screen-bar]')!.getBoundingClientRect();
+            return rect.left < bar.left || rect.right > bar.right || rect.bottom > innerHeight ||
+              button.scrollWidth > button.clientWidth;
+          }).map((button) => button.textContent),
+        );
+        assert.deepEqual(clipped, []);
+        await filter('Windows').tap();
+        await results.getByText('Session homelab, window logs').waitFor();
+        await filter('All').tap();
+      }
+      await large.evaluate((el) => el.remove());
+      await page.setViewportSize(PORTRAIT);
+      await settled(page);
+    });
+    await step(`${name}: browse by kind before typing and narrow a search`, async () => {
+      assert.deepEqual(await kinds.getByRole('button').allInnerTexts(), ['All', 'Epics', 'Tasks', 'Workspaces', 'Windows']);
+      for (const [label, title] of [['Epics', EPIC], ['Tasks', TASK], ['Workspaces', `W${spike}`], ['Windows', 'Session homelab, window logs']]) {
+        await filter(label).tap();
+        await results.getByRole('list', { name: 'All' }).getByText(title, { exact: true }).waitFor();
+        assert.equal(await filter(label).getAttribute('aria-pressed'), 'true');
+      }
+      await field(page).fill('homelab');
+      await results.getByText('Session homelab, window logs').waitFor();
+      await look(page, 'windows', name);
+      await filter('Epics').tap();
+      await results.getByRole('heading', { name: 'Nothing found for “homelab”' }).waitFor();
+      await field(page).fill('');
+      await filter('All').tap();
+      await results.getByRole('region', { name: 'Recent' }).waitFor();
+    });
+
     await step(`${name}: a number, a title, and a name find what they name`, async () => {
       const first = async (words: string, wanted: string | RegExp) => {
         await field(page).fill(words);
@@ -363,6 +414,7 @@ try {
     });
 
     await step(`${name}: a longer list, its words, and its place stay after Back`, async () => {
+      await filter('Tasks').tap();
       await field(page).fill('draft');
       const rows = results.getByRole('listitem');
       await poll(async () => (await rows.count()) === 20);
@@ -377,6 +429,7 @@ try {
       await back(page).tap();
       await at(page, '/find');
       assert.equal(await field(page).inputValue(), 'draft');
+      assert.equal(await filter('Tasks').getAttribute('aria-pressed'), 'true');
       assert.equal(await rows.count(), 25);
       await poll(async () => Math.abs((await last.boundingBox())!.y - top) < 2);
       await bar(page).getByRole('button', { name: /^Now/ }).tap();
@@ -384,20 +437,23 @@ try {
       await bar(page).getByRole('button', { name: 'Find' }).tap();
       await at(page, '/find');
       assert.equal(await field(page).inputValue(), 'draft', 'Find keeps its words between tabs');
+      assert.equal(await filter('Tasks').getAttribute('aria-pressed'), 'true');
+      await filter('All').tap();
+      await poll(async () => (await rows.count()) === 20);
       await go(page, '/');
     });
 
-    await step(`${name}: More starts work, and says what is on a computer`, async () => {
+    await step(`${name}: More lists app and account controls`, async () => {
       await place(page).getByRole('button', { name: 'More' }).tap();
       await at(page, '/more');
       await titled(page, 'More');
       await page
         .locator('[data-phone-computer]')
-        .getByText(/^On a computer: editors/)
+        .getByText(/^Use a computer or tablet .*splitting or closing panes/)
         .waitFor();
       assert.deepEqual(
         await page.locator('[data-phone-page]').getByRole('listitem').getByRole('button').allInnerTexts(),
-        ['New task', 'New chat', 'Usage and limits', 'Settings', 'About oodi'],
+        ['Usage and limits', 'Settings', 'About oodi'],
       );
       await look(page, 'more', name);
     });
@@ -483,8 +539,14 @@ try {
       await at(page, '/more');
     });
 
+    const newTask = async () => {
+      await place(page).getByRole('button', { name: 'New', exact: true }).tap();
+      await page.getByRole('menuitem', { name: 'New task', exact: true }).tap();
+    };
+    await back(page).tap();
+    await at(page, '/');
     await step(`${name}: a new task keeps what was typed as the phone turns`, async () => {
-      await row(page, 'New task').tap();
+      await newTask();
       await titled(page, 'New task');
       await look(page, 'new-task', name, 'dialog[open]');
       const text = dialog.getByRole('textbox', { name: /^Title/ });
@@ -497,7 +559,7 @@ try {
       assert.equal(await text.inputValue(), 'Say where the reports are');
       await back(page).tap();
       await dialog.waitFor({ state: 'detached' });
-      await at(page, '/more');
+      await at(page, '/');
     });
 
     const kind = (what: string) => dialog.getByRole('tab', { name: what });
@@ -505,7 +567,7 @@ try {
     const typed = (what: string, label: RegExp) => form(what).getByRole('textbox', { name: label });
     const makes = (what: string) => bar(page).getByRole('button', { name: `Create ${what}`, exact: true });
     await step(`${name}: Back answers the question before it leaves the form`, async () => {
-      await row(page, 'New task').tap();
+      await newTask();
       await titled(page, 'New task');
       await kind('Epic').tap();
       await typed('epic', /^Title/).fill(`Ship it with ${name}`);
@@ -546,9 +608,9 @@ try {
         await page.unroute(`**/api/${what}s`);
         await settled(page);
         await back(page).tap();
-        await at(page, '/more');
+        await at(page, '/');
         if (what === 'workspace') break;
-        await row(page, 'New task').tap();
+        await newTask();
         await kind('Workspace').tap();
         await form('workspace').getByRole('textbox', { name: /^Repository/ }).fill(repo);
         await form('workspace').getByRole('combobox', { name: 'Start' }).tap();
@@ -558,8 +620,8 @@ try {
       }
     });
 
-    await step(`${name}: a new task is on the overview`, async () => {
-      await row(page, 'New task').tap();
+    await step(`${name}: a new task is on Now`, async () => {
+      await newTask();
       await kind('Task').tap();
       await typed('task', /^Title/).fill(`Say where the reports are, ${name}`);
       await form('task').getByRole('textbox', { name: /^Repository/ }).fill(repo);
@@ -621,7 +683,7 @@ try {
     });
 
     await step(`${name}: a workspace that is no task's has a page`, async () => {
-      await go(page, '/');
+      await go(page, '/workspaces');
       await row(page, /Try the parser/).tap();
       await at(page, `/workspaces/${spike}`);
       await titled(page, 'Try the parser');

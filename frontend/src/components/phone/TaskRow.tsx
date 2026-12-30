@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { TaskView as Task } from '../../generated/protocol';
 import { formatSince } from '../../lib/agentGroups';
+import { finishedAt } from '../../lib/phoneOverview';
 import { taskRef } from '../../lib/tasks';
 import { taskPath } from '../../lib/views';
 import type { ControlRequest } from '../../protocol/messages';
@@ -12,7 +13,7 @@ import { Text } from '../../ui/Text';
 import { startable } from './startable';
 import { taskRowState, taskSince } from './taskPage';
 
-export function Start({ id, request }: { id: number; request: ControlRequest }) {
+function Start({ id, request }: { id: number; request: ControlRequest }) {
   const [busy, setBusy] = useState(false);
   const start = async () => {
     if (!startable(id)) return;
@@ -36,17 +37,22 @@ interface Props {
   status?: string;
   /** Names its epic, where that isn't clear. */
   inEpic?: boolean;
+  /** Show delivery even when subsequent cleanup needs attention. */
+  news?: boolean;
   start?: ControlRequest;
 }
 
 /** A task in a list of a page. */
-export function TaskRow({ task, now, asks = false, status, inEpic = false, start }: Props) {
+export function TaskRow({ task, now, asks = false, status, inEpic = false, news = false, start }: Props) {
   const navigate = useNavigate();
-  const { shape, label } = taskRowState(task, asks);
-  const since = taskSince(task, null);
+  const { shape, label } = news
+    ? { shape: 'done' as const, label: task.accepted ? 'Accepted' : 'Merged' }
+    : taskRowState(task, asks);
+  const since = news ? finishedAt(task) : taskSince(task, null);
   return (
     <ListRow
       align="start"
+      data-news={news ? task.id : undefined}
       data-phone-task={task.id}
       media={<StateDot shape={shape} />}
       title={<span className="wrap-anywhere">{task.title}</span>}
@@ -65,7 +71,7 @@ export function TaskRow({ task, now, asks = false, status, inEpic = false, start
         </span>
       }
       meta={
-        since !== null && (
+        since != null && (
           <Text variant="supporting" tabular>
             {formatSince(since, now)}
           </Text>

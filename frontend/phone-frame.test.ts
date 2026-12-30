@@ -483,14 +483,14 @@ describe('Find', () => {
   test('linked filters keep matches by workspace number, branch, and words across task fields', () => {
     const data = {
       ...state,
-      tasks: [{ ...state.tasks[0], repo: '/src/oodi' }],
+      tasks: [{ ...state.tasks[0], repo: '/src/oodi-staging' }],
       workspaces: [
-        { ...state.workspaces[0], branch: 'better-labels' },
+        { ...state.workspaces[0], branch: 'better-labels', base: 'staging' },
         { ...state.workspaces[1], phase: 'cleaned_up' as const },
       ],
     };
     const linked = (words: string) =>
-      findPlaces(createLadder(data), { ...data, sessions: data.allSessions, memberNames: new Map() }, words, true).map(
+      findPlaces(createLadder(data), { ...data, sessions: data.allSessions, memberNames: new Map() }, words, { linked: true }).map(
         ({ label }) => label,
       );
     expect(linked('W1')[0]).toBe('W1');
@@ -498,5 +498,13 @@ describe('Find', () => {
     expect(linked('oodi labels')).toEqual(['T464']);
     expect(linked('phone frame')).toEqual(['T464']);
     expect(linked('DESIGN')).toEqual(['E44']);
+    const byKind = (kind: 'workspace' | 'task', words = '') =>
+      findPlaces(createLadder(data), { ...data, sessions: data.allSessions, memberNames: new Map() }, words, { linked: true, kind }).map(({ label }) => label);
+    expect(byKind('workspace')).toEqual(['W9', 'W1']);
+    expect(byKind('workspace', 'W9')).toEqual(['W9']);
+    expect(byKind('task', 'W9')).toEqual([]);
+    expect(byKind('task', 'oodi labels')).toEqual(['T464']);
+    expect(linked('staging')).toEqual(['T464']);
+    expect(byKind('workspace', 'staging')).toEqual(['W1']);
   });
 });

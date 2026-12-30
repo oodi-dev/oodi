@@ -97,6 +97,8 @@ export interface ComposerProps {
   onChange: (value: string) => void;
   /** One line, cut off where it is longer. */
   placeholder: string;
+  /** Visible in a narrow chat. The text box still announces the full prompt. */
+  shortPlaceholder?: string;
   /** The placeholder is a guess at the text, for `data-chat-ghost`. */
   ghost?: boolean;
   /** Keep the array the same between renders. */
@@ -129,6 +131,7 @@ export function Composer({
   value,
   onChange,
   placeholder,
+  shortPlaceholder,
   ghost = false,
   suggestions,
   history = [],
@@ -319,7 +322,14 @@ export function Composer({
                 aria-hidden
                 className="pointer-events-none absolute inset-x-0 top-0 truncate text-secondary select-none"
               >
-                {placeholder}
+                {shortPlaceholder ? (
+                  <>
+                    <span className="@max-[20rem]:hidden">{placeholder}</span>
+                    <span className="hidden @max-[20rem]:inline">{shortPlaceholder}</span>
+                  </>
+                ) : (
+                  placeholder
+                )}
               </div>
             )}
             {/* The same text, which gives the box its height. Unlike `field-sizing`, every browser can do this. */}

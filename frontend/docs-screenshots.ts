@@ -146,7 +146,7 @@ const overlay = (mode: string, focus?: string) =>
   }).then((response) => assert(response.ok, `open ${mode}: ${response.status}`));
 
 /**
- * Two epics for the phone's overview, on real tasks of the fake agents
+ * Two epics for the phone pages, on real tasks of the fake agents
  * (test-bin): one pull request merged and one to merge, a report accepted, two
  * at work and one that asks. Returns their IDs.
  */
@@ -635,7 +635,7 @@ try {
       const page = await context.newPage();
       page.setDefaultTimeout(10_000);
       await signIn(page, '');
-      // The last look at the overview was at 9.
+      // The last look at Now was at 9.
       await page.evaluate(() => {
         const at = new Date().setHours(9, 0, 0, 0) / 1000;
         localStorage.setItem('oodi-phone-look', JSON.stringify({ at, finished: [] }));
@@ -684,6 +684,8 @@ try {
         }, ids);
       for (const [name, place, text] of [
         ['phone-overview', '/', /^Finished since 09:00/],
+        ['phone-work', '/epics', /^Orders API$/],
+        ['phone-find', '/find?words=orders', /^Export orders as CSV$/],
         ['phone-task', `/tasks/${ids.ready}`, /^Ran 3 tests/],
       ] as const) {
         if (only.length && !only.includes(name)) continue;
@@ -693,6 +695,9 @@ try {
           const state = useStore.getState();
           return state.tasksLoaded && state.epicsLoaded && state.allSessions.length && state.workspacesLoaded;
         });
+        if (name === 'phone-find') {
+          await page.getByRole('group', { name: 'Kind' }).getByRole('button', { name: 'Tasks' }).tap();
+        }
         await page.locator('[data-phone-page]').getByText(text).waitFor();
         await page.waitForTimeout(1200);
         await believable();

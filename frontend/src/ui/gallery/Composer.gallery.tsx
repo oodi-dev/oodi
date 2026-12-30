@@ -55,10 +55,11 @@ export default function Composers() {
       />
       <Text>Text alone, with the buttons outside</Text>
       <Composer
-        label="Answer codex"
+        label="Answer Codex"
         value={answer}
         onChange={setAnswer}
-        placeholder="Answer codex"
+        placeholder="Answer Codex"
+        shortPlaceholder="Answer"
         suggestions={suggestions}
         onSubmit={noop}
         actions={null}

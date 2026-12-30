@@ -23,7 +23,7 @@ import { PhoneTabs } from './PhoneBar';
 import { NewSheet } from './PhoneNew';
 import { PhonePage } from './PhonePage';
 import { useStill } from './useOverview';
-import { useShown } from './usePageActions';
+import { useOpenPane } from './useOpenPane';
 
 interface Group {
   session: SessionSnapshot;
@@ -31,9 +31,8 @@ interface Group {
 }
 
 export function PhoneTerminals({ send, request }: { send: (message: ClientMessage) => void; request: ControlRequest }) {
-  const shown = useShown();
+  const { openPane, cancel } = useOpenPane(send, request);
   const navigate = useNavigate();
-  const selection = useRef(0);
   const [expanded, setExpanded] = useKept('owned', false);
   const live = useLadderState();
   const snapshot = useStill({
@@ -68,25 +67,11 @@ export function PhoneTerminals({ send, request }: { send: (message: ClientMessag
     count += others.length;
   }
   const open = (id: string) => {
-    selection.current++;
+    cancel();
     // A window may have gone or changed names during the press.
     const current = ladderOf(useStore.getState());
     const step = current.step({ kind: 'window', id });
     if (step) openPlace(current, step, send, navigate);
-  };
-  // Wait for both broadcasts before showing a terminal. Otherwise the old pane can connect first.
-  const openPane = async (sessionId: string, windowId: string, paneId: string) => {
-    const choice = ++selection.current;
-    const session = useStore.getState().allSessions.find((s) => s.id === sessionId);
-    if (!session) return;
-    const index = session.windows.findIndex((win) => win.id === windowId);
-    if (index < 0 || !session.windows[index].panes.some((pane) => pane.id === paneId)) return;
-    send({ type: 'switch_window', session_id: sessionId, index });
-    const error = await request({ type: 'select_pane', session_id: sessionId, pane_id: paneId });
-    if (error || choice !== selection.current || !shown()) return;
-    const state = useStore.getState();
-    const step = ladderOf(state).step({ kind: 'pane', id: paneId });
-    if (step) navigate(step.route);
   };
   const row = (session: SessionSnapshot, win: WindowSnapshot, title: string) => {
     const pane = shownPane(win);

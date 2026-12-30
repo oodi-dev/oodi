@@ -17,7 +17,7 @@ import { DISPLAY_PREFIX } from '../state/displayPreferences';
 import { SYSTEM_LIGHT_QUERY, systemColorMode } from '../state/startupTheme';
 import { openOutputSocket, receiveOutput } from '../lib/socketOutput';
 import { onWake, PING, resuming, watchSocket } from '../lib/liveness';
-import { outageLost, type ControlOutage, UNANSWERED } from '../lib/connectionState';
+import { commandNotSent, type ControlOutage, UNANSWERED } from '../lib/connectionState';
 
 const BROWSER_MODES = { files: 'Files are', git: 'Git is', process: 'Processes are' };
 /** Instead of what phones don't have. The toast offers its pane. */
@@ -27,11 +27,7 @@ const onComputer = (what: string, paneId: string) =>
 let nextRequestId = 0;
 // Callers awaiting a command's result, by request id.
 const pendingRequests = new Map<string, { resolve: (error: string | null) => void; inlineError: boolean }>();
-// Worded like the connection dialog, which a resume's quick reconnect doesn't show.
-const notSent = () => {
-  const outage = useStore.getState().controlOutage;
-  return `${outage && !outageLost(outage) ? 'Reconnecting…' : 'Connection lost.'} The command was not sent.`;
-};
+const notSent = () => commandNotSent(useStore.getState().controlOutage);
 const RECONNECT_GRACE_MS = 3000;
 const RETRY_GUARD_MS = 5000;
 let osNotificationsOffered = false;

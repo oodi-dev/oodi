@@ -1,5 +1,4 @@
 import type { EpicView, SessionSnapshot, TaskProfile, TaskView as Task, Workspace } from '../generated/protocol';
-import { sortEpics } from './epics';
 import { blockedAgentRows, needsYouItems } from './needsYou';
 import { phoneNeeds } from './phoneNeeds';
 import { delivered, endedUnmerged, linkState, taskGroup } from './tasks';
@@ -44,9 +43,9 @@ function progressGroup(task: Task, waiting: Set<Task>) {
   return 'remaining';
 }
 
-function countTask(counts: EpicProgressProps | undefined, task: Task, waiting: Set<Task>) {
+function countTask(counts: EpicProgressProps, task: Task, waiting: Set<Task>) {
   const group = progressGroup(task, waiting);
-  if (counts && group) {
+  if (group) {
     counts.total++;
     if (group !== 'remaining') counts[group]++;
   }
@@ -69,14 +68,13 @@ export function canStart(task: Task, tasks: Map<number, Task>, epics: Map<number
 }
 
 export interface Progress extends EpicProgressProps {
-  news: number;
   plannerAsks?: boolean;
   afterMerge?: number;
 }
 
 function progressRows(epics: EpicView[], agents: ReturnType<typeof blockedAgentRows>) {
   const progress = new Map<number, Progress>();
-  for (const epic of epics) progress.set(epic.id, { total: 0, finished: 0, running: 0, needs: 0, news: 0 });
+  for (const epic of epics) progress.set(epic.id, { total: 0, finished: 0, running: 0, needs: 0 });
   for (const { epic } of agents) {
     const counts = epic == null ? undefined : progress.get(epic);
     if (counts) counts.plannerAsks = true;
@@ -84,26 +82,21 @@ function progressRows(epics: EpicView[], agents: ReturnType<typeof blockedAgentR
   return progress;
 }
 
-function countEpicTask(progress: Map<number, Progress>, task: Task, waiting: Set<Task>) {
-  const counts = task.epic == null ? undefined : progress.get(task.epic);
-  const group = countTask(counts, task, waiting);
-  if (counts && group === 'finished' && waiting.has(task)) counts.afterMerge = (counts.afterMerge ?? 0) + 1;
-  return { counts, group };
-}
-
 /** Count all the visible epics in one pass, including tasks from other repositories. */
 export function workProgress(epics: EpicView[], tasks: Task[], sessions: SessionSnapshot[], workspaces: Workspace[]) {
   const needs = needsYouItems(tasks, sessions);
   const waiting = new Set(needs.tasks);
   const progress = progressRows(epics, blockedAgentRows(needs.agents, workspaces, epics, new Map(), ''));
-  for (const task of tasks) countEpicTask(progress, task, waiting);
+  for (const task of tasks) {
+    const counts = task.epic == null ? undefined : progress.get(task.epic);
+    if (!counts) continue;
+    if (countTask(counts, task, waiting) === 'finished' && waiting.has(task))
+      counts.afterMerge = (counts.afterMerge ?? 0) + 1;
+  }
   return progress;
 }
 
-export function progressLine(
-  { total, finished, running, needs, news, plannerAsks, afterMerge }: Progress,
-  since?: string,
-) {
+export function progressLine({ total, finished, running, needs, plannerAsks, afterMerge }: Progress) {
   if (!total) return plannerAsks ? 'Planner needs you' : 'No tasks';
   const remaining = total - finished - running - needs;
   return [
@@ -112,7 +105,6 @@ export function progressLine(
       : finished === total
         ? `All ${total} finished`
         : `${finished} of ${total} finished`,
-    news && since && `${news} since ${since}`,
     running ? `${running} running` : !needs && !afterMerge && !plannerAsks && finished < total && 'nothing running',
     needs && `${needs} ${needs === 1 ? 'needs' : 'need'} you`,
     remaining > 0 && `${remaining} remaining`,
@@ -130,69 +122,31 @@ export function phoneOverview(
   tasks: Task[],
   sessions: SessionSnapshot[],
   epics: EpicView[],
-  profiles: TaskProfile[],
   look: Look,
-  {
-    workspaces = [],
-    memberNames = new Map(),
-    offered,
-  }: {
-    workspaces?: Workspace[];
-    memberNames?: Map<string, string>;
-    offered?: ReadonlySet<number>;
-  } = {},
+  workspaces: Workspace[] = [],
+  memberNames = new Map<string, string>(),
 ) {
   const needs = phoneNeeds(tasks, sessions);
   const waiting = new Set(needs.tasks);
-  const byId = new Map(tasks.map((task) => [task.id, task]));
-  const byEpic = new Map(epics.map((epic) => [epic.id, epic]));
   const agents = blockedAgentRows(needs.agents, workspaces, epics, memberNames, '');
-  const progress = progressRows(
-    sortEpics(epics).filter((epic) => epic.state !== 'closed'),
-    agents,
-  );
-
   const running: Task[] = [];
   const news: Task[] = [];
-  const drafts: Task[] = [];
-  const loose: Task[] = [];
-  const past: Task[] = [];
   const finished: number[] = [];
   for (const task of tasks) {
-    const { counts, group } = countEpicTask(progress, task, waiting);
+    const group = progressGroup(task, waiting);
     if (group === 'finished') {
       // A cleanup problem needs attention but never reverses a delivery.
       finished.push(task.id);
       if (look.finished ? !look.finished.has(task.id) : (finishedAt(task) ?? Infinity) >= look.at) {
-        if (counts) counts.news++;
         news.push(task);
-        continue;
       }
-      if (waiting.has(task)) continue;
-    } else if (group === 'needs') {
-      continue;
-    } else if (group === 'running') {
-      running.push(task);
-      continue;
-    }
-    if (task.epic == null) {
-      if (task.phase === 'done' || task.phase === 'canceled' || group === 'finished') past.push(task);
-      else loose.push(task);
-    }
+    } else if (group === 'running') running.push(task);
   }
-  for (const task of tasks)
-    if ((!running.length || offered?.has(task.id)) && canStart(task, byId, byEpic, profiles)) drafts.push(task);
-  const starting = new Set(drafts);
   return {
     needs,
     agents,
-    progress,
-    byEpic,
     finished,
     running: running.sort(newest),
     news: news.sort((a, b) => (finishedAt(b) ?? Infinity) - (finishedAt(a) ?? Infinity) || newest(a, b)),
-    drafts: drafts.sort((a, b) => a.id - b.id),
-    loose: loose.filter((task) => !starting.has(task)).sort(newest),
-    past: past.sort(newest),
   };
 }

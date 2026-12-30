@@ -4,7 +4,7 @@ import { phoneNeeds } from './phoneNeeds';
 import { canStart, finishedAt, phoneDelivered } from './phoneOverview';
 import { taskGroup } from './tasks';
 
-/** By what a task needs, each list in the overview's order. */
+/** By what a task needs, each list in the order on Now. */
 export function phoneTaskLists(tasks: Task[], state: LadderState, profiles: TaskProfile[]) {
   const { tasks: needs, requesting } = phoneNeeds(tasks, state.allSessions);
   const asking = new Set(needs);

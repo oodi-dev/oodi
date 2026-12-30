@@ -146,7 +146,7 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
       </Button>
     )
   );
-  // As the overview counts.
+  // As Work counts.
   const total = mine.filter((task) => !endedUnmerged(task)).length;
   const finished = mine.filter(phoneDelivered).length;
   // One that was delivered and still needs the user, as for its cleanup, fills the bar once.
