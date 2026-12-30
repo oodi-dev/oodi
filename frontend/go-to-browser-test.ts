@@ -514,7 +514,7 @@ try {
     };
     for (const colorScheme of ['dark', 'light'] as const) {
       await setColorScheme(page, colorScheme);
-      for (const [width, height, lines] of [[1280, 800, 1], [600, 800, 2], [320, 568, 3]]) {
+      for (const [width, height, lines] of [[1280, 800, 1], [600, 800, 1], [320, 568, 2]]) {
         await page.setViewportSize({ width, height });
         await openGoTo();
         await type('e ');
@@ -525,6 +525,10 @@ try {
           if (help) await page.keyboard.press('Control+/');
           const fit = await expectFit(dialog, `${colorScheme} ${width}×${height}, help ${help}`, 6);
           assert.equal(new Set(fit.hints.map((h) => h.row)).size, lines, fit.what);
+          const row = dialog.locator('[data-go-to-hints]');
+          const end = await row.evaluate((el) => el.getBoundingClientRect().right);
+          const close = await row.getByRole('button', { name: 'esc: close' }).boundingBox();
+          assert(close && Math.abs(end - close.x - close.width) < 1, fit.what);
           assert(fit.helpCut <= 0 && fit.results >= 150, fit.what);
         }
         await page.keyboard.press('Escape');

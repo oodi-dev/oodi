@@ -106,8 +106,8 @@ fill the screen on narrow ones. The command palette keeps a fixed 480px
 height, capped by the visual viewport (`--btm-viewport-height`) less 2rem and
 centered in it, so its input stays put and the results scroll.
 The footer shows navigation, cycling, and run hints only when a command
-matches. Escape always closes the palette. Go to is the same `Palette`
-(`src/ui/`), but wide.
+matches. Escape always closes the palette. Go to uses the same `Palette`
+(`src/ui/`) at a wider size. Both put the close hint at the end of the row.
 `Badge` is for what the user should notice or act on, in semantic colors
 (warnings, errors, "needs you", ready to review), for category tags in
 non-semantic ones (`blue` for an epic's number or the Admin role), and for
@@ -351,9 +351,16 @@ tools are one menu, and the file browser
 and process viewer are fullscreen, showing a list or, after a tap, the
 preview or details. Footer key hints everywhere type their key when tapped
 (`usePressHint`); on touch screens, filters type into an input and a tap on a
-Go to result opens it. The process viewer's hints and the file browser's
-desktop hints wrap. Below 768px wide or at most 500px tall (`SHORT_QUERY`)
-they scroll in one row. The process viewer also scrolls its hints on touch.
+Go to result opens it.
+
+Processes and desktop Files and Git share `ViewerHints`. The row reserves
+room for **All keys** and close. A resize observer hides whole hints from
+the end of the left group. Each view lists the first key of each priority
+hint in order. Only enabled hints from the groups appear there. Pressing
+`?` toggles the grouped list above the row, including unavailable actions.
+The groups scroll within 45% of the viewer. Handle `?` after prompts and
+outside filters and searches so fields can still type it. Files and Git
+keep `TouchActions` on touchscreens.
 
 ### Phones
 
@@ -1187,7 +1194,13 @@ and screens with no location bar.
 
 The bar is 28px in windows and 36px on pages. Page controls have 4px above
 and below for the focus outline. Window controls draw it inside each button.
-The prefix key cap keeps its room while hidden.
+The prefix mark keeps its room while hidden. Both bars use `ArmedKey`,
+as do the expanded sidebar and drawer while `prefixActive` is set.
+`AppNav` reads `viewBinds` for the current view. A direct key takes priority
+over `toggle-page`, which points at Sessions from pages and the page in
+`lastPagePath()` from windows. `NavItem` keeps the count's space and
+accessible name. The rail shows no keys. Check the accent on both bar
+fills, their hover and press states and the selected navigation fill.
 
 `useFit` measures the session and tabs or page title before paint. Keep
 the ID buttons whole. Compact the tools first, then scroll tabs, leaving
@@ -1356,7 +1369,7 @@ to the detail section.
 Live agents filters the urgency-ordered list by shown pane IDs before packing
 tiles. Keep mirrors keyed by pane through reorders. DOM moves can reset
 native scrollback, so restore the live bottom in a layout effect when the
-shown order changes. After regrouping, restore the same control (eye or
+shown order changes and after the resized tile fits its mirror. After regrouping, restore the same control (eye or
 open pane) even on an unselected row. Fall back to the selection, then the
 view. Reveal the title if a selected tile exceeds its viewport.
 

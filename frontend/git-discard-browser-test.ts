@@ -122,7 +122,9 @@ try {
   await openGit(repo, 2);
   await page.getByText('new.txt', { exact: true }).first().waitFor();
 
-  const hint = (name: string) => page.getByRole('button', { name, exact: true });
+  const hint = (name: string) => page.getByRole('status').getByRole('button', { name, exact: true });
+  const confirm = page.getByRole('button', { name: 'y: confirm', exact: true });
+  await page.keyboard.press('?');
   assert(await hint('d: discard').isDisabled(), 'header');
   await page.keyboard.press('j');
   await settled(page);
@@ -131,7 +133,7 @@ try {
   assert(await hint('u: unstage').isEnabled());
   await page.keyboard.press('d');
   await settled(page);
-  assert.equal(await hint('y: confirm').count(), 0);
+  assert.equal(await confirm.count(), 0);
   await page.keyboard.press('j');
   await page.keyboard.press('j');
   await settled(page);
@@ -140,7 +142,7 @@ try {
   await page.keyboard.press('G');
   await hint('d: delete').waitFor();
   await rapidKeys(page, '/', 'd');
-  assert.equal(await hint('y: confirm').count(), 0);
+  assert.equal(await confirm.count(), 0);
   assert(await page.getByText('Filter: d', { exact: true }).isVisible());
   await rapidKeys(page, 'Backspace', 'a', '.', 't', 'ArrowDown', 'Enter', 'd');
   await page.getByText('Discard changes to a.txt?', { exact: true }).waitFor();
@@ -250,6 +252,7 @@ try {
   for (let i = 1; i <= 8; i++) rmSync(path.join(repo, 'sub' + i), { recursive: true });
   await openGit(path.join(repo, 'src'), 0);
   await page.getByText('No changes in src/', { exact: true }).waitFor();
+  await page.keyboard.press('?');
   assert(await hint('S: stage tracked').isDisabled());
   assert(await hint('U: unstage all').isDisabled());
   assert(await hint('c: commit').isDisabled());
@@ -334,11 +337,12 @@ try {
   await openGit(path.join(repo, 'src'), 1);
   await page.keyboard.press('j');
   await page.locator('[data-git-index="1"][aria-current="true"]').waitFor();
+  await page.keyboard.press('?');
   assert(await hint('enter: open').isDisabled());
   assert(await hint('u: unstage').isEnabled());
   await page.keyboard.press('G');
   await page.keyboard.press('d');
-  await hint('y: confirm').click();
+  await confirm.click();
   await page.locator('[data-git-index="3"]').waitFor({ state: 'detached' });
   await page.locator('[data-git-index="1"][aria-current="true"]').waitFor();
   assert.equal(read('src/c.txt'), 'staged again\n');

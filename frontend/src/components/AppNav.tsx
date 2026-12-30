@@ -20,7 +20,17 @@ import { taskCounts } from '../lib/tasks';
 import { currentPlace, navPlaces, recentPlaces, recentRows, useRecentItems } from '../lib/recent';
 import { ladderOf, samePlace } from '../lib/ladder';
 import { openPlace } from '../lib/openPlace';
-import { PAGES, PAGE_TITLES, lastWindowPath, pageNavPath, type PageRoute, type PageName } from '../lib/views';
+import { viewBinds } from '../lib/viewKeys';
+import {
+  lastPagePath,
+  parsePagePath,
+  PAGES,
+  PAGE_TITLES,
+  lastWindowPath,
+  pageNavPath,
+  type PageRoute,
+  type PageName,
+} from '../lib/views';
 import { Badge, CornerCount } from '../ui/Badge';
 import { IconButton } from '../ui/Button';
 import { Menu, MenuGroup, MenuItem } from '../ui/Menu';
@@ -73,14 +83,26 @@ export function AppNav({
   const tasks = useStore((s) => s.tasks);
   const { started, summary } = useMemo(() => taskCounts(tasks), [tasks]);
   const tab = route?.page;
+  const armed = useStore((s) => s.prefixActive) && !rail;
+  const config = useStore((s) => s.config);
+  const binds = armed ? viewBinds(config, route ? 'pages' : 'windows') : [];
+  const keyFor = (action: string) => binds.find((bind) => bind.action === action)?.key;
+  const returnPage = armed && !route ? parsePagePath(lastPagePath())?.page : undefined;
+  const toggle = keyFor('toggle-page');
   const sessions = useStore((s) => s.allSessions);
   const { pathname } = useLocation();
   return (
     <>
       <div className="flex shrink-0 flex-col gap-1.5">
         <NavSection title="Dialogs">
-          <NavItem size={size} label="Go to" icon={<Search />} onClick={onGoTo} />
-          <NavItem size={size} label="Commands" icon={<Command />} onClick={onCommands} />
+          <NavItem size={size} label="Go to" armedKey={keyFor('go-to')} icon={<Search />} onClick={onGoTo} />
+          <NavItem
+            size={size}
+            label="Commands"
+            armedKey={keyFor('command-palette')}
+            icon={<Command />}
+            onClick={onCommands}
+          />
         </NavSection>
         <NavDivider className="my-0.5" />
         <NavSection title="Pages">
@@ -94,6 +116,7 @@ export function AppNav({
                 size={size}
                 key={page}
                 label={PAGE_TITLES[page]}
+                armedKey={keyFor(`page-${page}`) ?? (returnPage === page ? toggle : undefined)}
                 details={isTasks ? summary : count?.toString()}
                 // On the whole row, since the number hides at zero.
                 tooltip={isTasks ? summary : undefined}
@@ -129,6 +152,7 @@ export function AppNav({
           <NavItem
             size={size}
             label="Sessions"
+            armedKey={route ? (keyFor('page-sessions') ?? keyFor('return-to-window') ?? toggle) : undefined}
             details={String(sessions.length)}
             data-nav-page="sessions"
             icon={<Terminal />}

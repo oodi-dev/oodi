@@ -80,7 +80,7 @@ export function checks(palette: Theme, base?: BaseTheme): Check[] {
   check('bright', token('text-bright'), states(neutral));
   check('secondary', token('text-secondary'), { ...states(surfaces), ...neutral });
   check('gray', token('text-gray'), { ...surfaces, tint: token('background-gray') });
-  for (const name of ['accent', 'success', 'warning', 'error']) check(name, token(`text-${name}`), rows);
+  for (const name of ['success', 'warning', 'error']) check(name, token(`text-${name}`), rows);
   const [darkest, lightest] = covered(token('background-body'));
   for (const name of ['primary', 'secondary'])
     check(`${name} on a cover`, token(`text-${name}`), { darkest, lightest });
@@ -132,12 +132,19 @@ export function checks(palette: Theme, base?: BaseTheme): Check[] {
   check('needs you shape', token('text-warning'), { 'yellow token': token('background-yellow') }, 3);
   // The bars shift 3% toward the text over the body (toolbar opacity 0) or a surface (1); tabs are hovered and pressed.
   const frame = (fill: string) => mix(token(fill), token('text-primary'), 0.03);
+  const bars = { bar: frame('background-body'), 'opaque bar': frame('background-surface') };
+  check('accent', token('text-accent'), {
+    ...rows,
+    ...neutral,
+    ...states(bars),
+    ...suffix(', selected nav item', under(token('neutral'), bars)),
+  });
   check(
     'active line',
     activeLineColor(palette),
     {
       pane: token('background-body'),
-      ...states({ bar: frame('background-body'), 'opaque bar': frame('background-surface') }),
+      ...states(bars),
       // Window thumbnails frame the active pane on a dialog and on the frame's 60% body fill.
       dialog: token('background-surface'),
       thumbnail: mix(token('background-surface'), token('background-body'), 0.6),

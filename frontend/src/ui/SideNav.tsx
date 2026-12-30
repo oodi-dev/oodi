@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { IconButton } from './Button';
+import { ArmedKey } from './KeyHint';
 import { cn } from './cn';
 import { CutOff } from './CutOff';
 import { Dialog } from './Dialog';
@@ -192,6 +193,8 @@ export interface NavItemProps {
   icon?: ReactNode;
   /** At the end: a count. No controls. */
   meta?: ReactNode;
+  /** Visual only. Keep the count's space and accessible name. */
+  armedKey?: string;
   /** Shown instead of the icon and label, which still names it. */
   children?: ReactNode;
   selected?: boolean;
@@ -210,6 +213,7 @@ export function NavItem({
   tooltip,
   icon,
   meta,
+  armedKey,
   children,
   selected = false,
   size = 'md',
@@ -233,7 +237,12 @@ export function NavItem({
         <>
           {mark}
           <Label className="min-w-0 flex-1 truncate">{label}</Label>
-          {meta != null && <span className="flex shrink-0 items-center">{meta}</span>}
+          {meta != null && <span className={cn('flex shrink-0 items-center', armedKey && 'invisible')}>{meta}</span>}
+          {armedKey && (
+            <span aria-hidden className="absolute end-2 flex">
+              <ArmedKey keys={armedKey} />
+            </span>
+          )}
         </>
       ));
   return (

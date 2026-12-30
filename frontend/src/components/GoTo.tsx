@@ -49,7 +49,7 @@ const PREFIX_MIN = 5;
 const HELP_KEY = 'ctrl+/';
 
 /** Wrapped hints stay close together. */
-const HINTS = 'flex flex-wrap items-center gap-x-4 gap-y-1 pointer-coarse:gap-y-0';
+const HINTS = 'flex flex-wrap items-center gap-x-4.5 gap-y-1 pointer-coarse:gap-y-0';
 
 /** Above a tablet's keyboard, the help scrolls rather than push out the results. Two rows of letters always fit. */
 const HELP_SIZE = { maxHeight: 'max(3.25rem, calc(var(--btm-viewport-height, 100dvh) - 16rem))' };
@@ -223,7 +223,7 @@ function GoToPalette({ send }: Props) {
               expanded={helpOpen}
               controls={helpId}
             />
-            <KeyHint keys={['esc']} label="close" onPress={pressHint} />
+            <KeyHint className="ms-auto" keys={['esc']} label="close" onPress={pressHint} />
           </div>
         </>
       }
@@ -235,7 +235,7 @@ function GoToPalette({ send }: Props) {
 function PrefixHelp() {
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <div className="flex flex-wrap items-center gap-x-4.5 gap-y-1">
         {Object.entries(KIND_PREFIXES).map(([letter, kind]) => (
           <KeyHint
             key={letter}

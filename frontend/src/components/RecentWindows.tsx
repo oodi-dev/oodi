@@ -301,7 +301,7 @@ export function RecentWindows({ ref, shown, shownWindowId, send }: Props) {
           </div>
         )}
       </div>
-      <footer className="flex shrink-0 flex-wrap gap-4 p-2">
+      <footer className="flex shrink-0 flex-wrap gap-x-4.5 gap-y-1 px-2 py-1.5">
         {HINTS.map(([keys, label]) => (
           <KeyHint key={label} keys={keys} label={label} onPress={pressHint} />
         ))}

@@ -815,7 +815,7 @@ try {
     await page.keyboard.press('Escape');
     // The shorter heading normally leaves room for both actions at desktop widths.
     const constraint = await page.addStyleTag({
-      content: '@media (max-width: 800px) { [data-location-bar="page"] { max-width: 210px } }',
+      content: '@media (max-width: 800px) { [data-location-bar="page"] { max-width: 176px } }',
     });
     const timeline = page.getByRole('radio', { name: 'Timeline', exact: true });
     await page.locator('[data-pages-view] [data-page-action="tasks-layout"]').waitFor();
@@ -985,6 +985,9 @@ try {
           }
           await page.keyboard.press('Control+a');
           await poll(() => store<boolean>(page, 'prefixActive'), { message: `no prefix ${where}` });
+          const mark = page.locator('[data-location-bar]').getByRole('img', { name: /^(Ctrl|Control)\+a$/ });
+          assert.equal(await mark.innerText(), '^a');
+          assert.equal(await page.locator('nav.btm-side-nav-collapsed kbd').count(), 0);
           const during = await expectFits(page, `with the prefix ${where}`);
           assert.deepEqual(during, before, `the prefix resized the bar ${where}`);
           await page.keyboard.press('Escape');

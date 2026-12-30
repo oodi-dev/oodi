@@ -155,7 +155,7 @@ export function PanePicker(props: PaneWidgetProps) {
         )}
       </div>
       {multi && (
-        <div className="flex shrink-0 gap-4">
+        <div className="flex shrink-0 gap-4.5">
           <KeyHint keys={['tab']} label="mark" onPress={pressHint} />
           <KeyHint keys={['enter']} label="choose" onPress={pressHint} />
         </div>

@@ -252,7 +252,7 @@ function Picker({
         select(index, event.key === 'Enter');
       }}
       footer={
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4.5 gap-y-1">
           <KeyHint keys={['up', 'down']} label="navigate" onPress={pressHint} />
           {picker.pickLabel ? (
             <KeyHint keys={['enter']} label={picker.pickLabel} onPress={() => select(index, true)} />

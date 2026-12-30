@@ -1409,6 +1409,51 @@ try {
   assert.equal(await account.count(), 0, 'an account in the nav outside team mode');
   const liveLink = nav.locator('a[data-nav-page="live"]');
   assert.equal(await liveLink.getAttribute('aria-current'), 'page');
+  await step('the prefix replaces counts with this view’s keys without moving labels', async () => {
+    const counts = nav.locator('[data-page-count="live"]');
+    const mark = page.locator('[data-location-bar] kbd:visible');
+    const keys = nav.locator('kbd');
+    const names = () => nav.locator('a[data-nav-page]').evaluateAll((links) =>
+      links.map((link) => [link.getAttribute('aria-label'), link.children[1].getBoundingClientRect().toJSON()]),
+    );
+    const arm = async (prefix = 'a') => {
+      await settled(page);
+      const before = await names();
+      await page.keyboard.press(`Control+${prefix}`);
+      await mark.waitFor();
+      assert.equal(await mark.textContent(), '^' + prefix);
+      assert.deepEqual(await names(), before);
+      assert(await nav.getByRole('button', { name: 'Go to', exact: true }).isVisible());
+      assert(await nav.getByRole('button', { name: 'Commands', exact: true }).isVisible());
+      assert(!(await counts.isVisible()));
+    };
+    await counts.waitFor();
+    await arm();
+    assert.deepEqual(await keys.allTextContents(), ['s', ':', 'n', 'e', 't', 'w', 'l', 'u', 'a']);
+    await page.keyboard.press('a');
+    await page.locator('[data-pages-view]').waitFor({ state: 'detached' });
+    await counts.waitFor();
+    await arm();
+    assert.deepEqual(await keys.allTextContents(), ['s', ':', 'a']);
+    assert.equal(await liveLink.locator('kbd').textContent(), 'a');
+    assert(await nav.locator('[data-page-count="sessions"]').isVisible());
+    await page.keyboard.press('Escape');
+    await counts.waitFor();
+    assert.equal(await keys.count(), 0);
+
+    await command(page, { type: 'update_config', update: { prefix: 'C-g', keys: { 'page-live': 'F2', 'return-to-window': 'F3' } } });
+    await arm('g');
+    assert.equal(await liveLink.locator('kbd').textContent(), 'F2');
+    assert(await nav.locator('[data-page-count="sessions"]').isVisible());
+    await page.keyboard.press('F2');
+    await page.waitForURL(/\/live$/);
+    await counts.waitFor();
+    await arm('g');
+    assert.equal(await nav.locator('[data-nav-page="sessions"] kbd').textContent(), 'F3');
+    await page.keyboard.press('Escape');
+    await counts.waitFor();
+    await command(page, { type: 'update_config', update: { prefix: 'C-a', keys: {} } });
+  });
   const navItems = () =>
     nav
       .locator('.btm-nav-body > :first-child')

@@ -534,7 +534,7 @@ try {
     await unfoldSession.click();
     await portRow.waitFor();
     await page.keyboard.press('Tab');
-    await viewer.getByRole('button', { name: 'tab: panes', exact: true }).waitFor();
+    await viewer.getByRole('button', { name: 's: sort', exact: true }).waitFor();
     const dialog = (await viewer.boundingBox())!;
     const divider = (await viewer.getByRole('separator', { name: 'Resize pane usage' }).boundingBox())!;
     const list = (await viewer.getByRole('list', { name: 'Processes', exact: true }).boundingBox())!;
@@ -555,7 +555,7 @@ try {
     await page.keyboard.press('Tab');
     await viewer.getByRole('button', { name: 'tab: processes', exact: true }).waitFor();
     await page.keyboard.press('Tab');
-    await viewer.getByRole('button', { name: 'tab: panes', exact: true }).waitFor();
+    await viewer.getByRole('button', { name: 's: sort', exact: true }).waitFor();
     // A click takes the keys; folding walks up from a leaf.
     await portRow.click();
     await viewer.getByRole('button', { name: 'tab: processes', exact: true }).waitFor();
@@ -624,9 +624,9 @@ try {
     await page.keyboard.press('x');
     assert.equal(await viewer.getByRole('button', { name: 'y: confirm', exact: true }).count(), 0);
     await page.keyboard.press('/');
-    await viewer.getByRole('button', { name: 'tab: panes', exact: true }).waitFor({ state: 'detached' });
+    await viewer.getByRole('button', { name: 's: sort', exact: true }).waitFor({ state: 'detached' });
     await page.keyboard.press('Escape');
-    await viewer.getByRole('button', { name: 'tab: panes', exact: true }).waitFor();
+    await viewer.getByRole('button', { name: 's: sort', exact: true }).waitFor();
     await usage.getByText(`TCP 127.0.0.1:${usagePort}`).click();
     await viewer.getByRole('button', { name: 'tab: processes', exact: true }).waitFor();
     // The list shows what the focused row covers, and stays so back on the list.
@@ -857,7 +857,6 @@ try {
         footer: footer.getBoundingClientRect().height,
         footerBottom: footer.getBoundingClientRect().bottom,
         wrap: style.flexWrap,
-        overflowX: style.overflowX,
         scrollable: footer.scrollWidth > footer.clientWidth,
         bottom: window.innerHeight,
       };
@@ -865,8 +864,7 @@ try {
   const expectOneRow = (label: string, l: Awaited<ReturnType<typeof processLayout>>) => {
     assert(l.footer < 48 && l.footerBottom <= l.bottom + 0.5, `${label}: footer ${JSON.stringify(l)}`);
     assert.equal(l.wrap, 'nowrap', label);
-    assert.equal(l.overflowX, 'auto', `${label}: hints scroll`);
-    assert(l.scrollable, `${label}: hints overflow into a scroll`);
+    assert(!l.scrollable, `${label}: hints fit`);
   };
   const expectSelectedInView = async (label: string, text: string, minRows: number) => {
     const l = await processLayout();
@@ -905,9 +903,25 @@ try {
     await hintsPage.setViewportSize({ width: 1000, height: 800 });
     await openViewer();
     const desktop = await processLayout();
-    assert.equal(desktop.wrap, 'wrap', 'desktop hints wrap');
-    assert.notEqual(desktop.overflowX, 'auto');
-    assert(!desktop.scrollable && desktop.footer > 48, 'desktop hints fit on multiple lines');
+    expectOneRow('desktop', desktop);
+    const toggle = dialog.getByRole('button', { name: '?: all keys' });
+    const help = dialog.locator(`[id="${await toggle.getAttribute('aria-controls')}"]`);
+    const before = await toggle.boundingBox();
+    await hintsPage.keyboard.press('?');
+    await help.getByRole('button', { name: 'tab: panes' }).waitFor();
+    assert.deepEqual(await help.getByRole('heading').allTextContents(), ['Move', 'Process', 'View']);
+    assert.deepEqual(await toggle.boundingBox(), before);
+    await hintsPage.keyboard.press('?');
+    await settled(hintsPage);
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    await hintsPage.keyboard.press('/');
+    await hintsPage.keyboard.press('?');
+    await waitForAsync(hintsPage, async () => {
+      const { useProcessStore } = await import('/src/state/processStore.ts' as string);
+      return useProcessStore.getState().filterQuery === '?';
+    });
+    assert.equal(await toggle.count(), 0);
+    await hintsPage.keyboard.press('Escape');
 
     // Processes at 320 × 540, ports at 568 × 320; then shrink to 768 × 320 without a new sample.
     for (const { size, ports, text } of [

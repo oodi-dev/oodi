@@ -751,10 +751,15 @@ try {
   assert(
     await page.locator('[data-process-hints]').evaluate((el) => {
       const style = getComputedStyle(el);
-      return style.flexWrap === 'nowrap' && style.overflowX === 'auto' && el.scrollWidth > el.clientWidth;
+      return style.flexWrap === 'nowrap' && el.scrollWidth <= el.clientWidth;
     }),
-    'touch hints scroll sideways in one row',
+    'touch hints fit in one row',
   );
+  const allKeys = page.getByRole('button', { name: '?: all keys' });
+  await allKeys.tap();
+  await page.getByRole('heading', { name: 'Move', exact: true }).waitFor();
+  assert.equal(await allKeys.getAttribute('aria-expanded'), 'true');
+  await allKeys.tap();
   await page.getByRole('button', { name: 'Close process viewer' }).tap();
   await page.getByRole('button', { name: 'Close process viewer' }).waitFor({ state: 'hidden' });
   await page.setViewportSize(portrait);

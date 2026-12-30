@@ -190,7 +190,9 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Badge`, `BadgeLink` | What the user should notice or act on, category tags, and counts. `BadgeLink` opens what it names, such as a row's epic |
 | `CornerCount` | What needs the user, as a count on the corner of an icon without room for a `Badge` beside it |
 | `KeyCap`, `Cap` | A key or chord, such as `esc` or `C-p`, and a cap with any text, large in the key overlay |
-| `KeyHint` | One or more key caps with a label. With `onPress`, each key also takes taps without moving focus. `expanded` and `controls` are for one that shows more |
+| `KeyHint` | Plain monospace chords with a sans serif label. Each alternative takes taps through `onPress` without moving focus. Use `disabled` to dim the whole hint and `expanded` and `controls` for one that shows more |
+| `ArmedKey` | The configured prefix or next key, in semibold accent text. Keep `KeyCap` for key help, the overlay, settings, tooltips and running text |
+| `ViewerHints` | A single row ending in close. Pass `hints` as expandable groups with shortcuts in priority order, or as a flat list for a short mode like filtering |
 | `ViewerPanel`, `ViewerRow` | A terminal-sized viewer and rows with a keyboard cursor |
 | `ColumnHeader`, `SortButton`, `FoldButton` | Sticky headings and controls in a viewer's tree |
 | `GraphSurface`, `ResizeHandle` | A graph over rows and a draggable divider between panels |

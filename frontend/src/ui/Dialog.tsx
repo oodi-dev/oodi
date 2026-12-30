@@ -398,7 +398,7 @@ export function ConfirmDialog({
       initialFocus={refuse}
       footer={
         <>
-          {hints != null && <div className="me-auto flex items-center gap-3 max-sm:hidden">{hints}</div>}
+          {hints != null && <div className="me-auto flex items-center gap-4.5 max-sm:hidden">{hints}</div>}
           <Button ref={refuse} onClick={onClose}>
             {cancel}
           </Button>
