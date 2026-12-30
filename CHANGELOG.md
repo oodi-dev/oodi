@@ -8,6 +8,8 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+## [0.0.271] - 2026-12-30
+
 ### Added
 
 - Use **Go to** on phones to open related or recent places and switch tabs.
