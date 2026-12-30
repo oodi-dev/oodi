@@ -99,6 +99,7 @@ export const KEY_SECTIONS: { title: string; actions: string[] }[] = [
       'command-palette',
       'list-keys',
       'toggle-key-overlay',
+      'sandbox',
       'dismiss-notifications',
       'sign-out',
       'choose-appearance',

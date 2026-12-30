@@ -211,7 +211,8 @@ async function switchWindow(api: APIRequestContext, tabs: Tab[], session: string
       clicks: i === 0,
     });
   }
-  await tabs[0].page.locator(`[data-tab-value="${to.window}"]`).click();
+  // The location bar keeps some out of view.
+  await tabs[0].page.locator(`[data-tab-value="${to.window}"]`).evaluate((el: HTMLElement) => el.click());
   await Promise.all(
     tabs.map(({ page }) => page.waitForFunction(() => window.switchProbe.done(), null, { timeout: 10_000 })),
   );

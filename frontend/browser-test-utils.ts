@@ -407,6 +407,30 @@ export async function command(page: Page, msg: { type: string; [key: string]: un
   if (error) throw new Error(`${msg.type} failed: ${error}`);
 }
 
+/** Picks an action in Commands, opened from the sidebar, by its whole label. */
+export async function runFromCommands(page: Page, label: string) {
+  await page.getByRole('button', { name: 'Commands', exact: true }).click();
+  const palette = page.locator('dialog[open]').filter({ has: page.getByLabel('Search commands') });
+  await palette.locator('input').fill(label);
+  await palette.getByText(label, { exact: true }).click();
+  await palette.waitFor({ state: 'detached' });
+}
+
+/** What covers the active pane of the first session, or of the one named: an editor, `browser`, `chat`, or null. */
+export async function expectSurface(page: Page, surface: string | null, session?: string) {
+  const shown = () =>
+    page.evaluate(async (name) => {
+      const { paneSurface, useStore } = await import('/src/state/store.tsx' as string);
+      const state = useStore.getState();
+      const session = state.allSessions.find((item: { name: string }) => !name || item.name === name);
+      return paneSurface(state, state.getActivePaneId(session.id)) as string | null;
+    }, session);
+  let last: string | null = null;
+  await poll(async () => (last = await shown()) === surface, {
+    message: () => `${last ?? 'nothing'} covers the pane instead of ${surface ?? 'nothing'}`,
+  });
+}
+
 /** Defer automatic chat resumes until the test has inspected or canceled the pause. */
 export function holdLimitResumes(agents: string) {
   const file = path.join(agents, 'hold-limit-resumes');

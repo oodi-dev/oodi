@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { webkit, type Locator, type Page, type WebSocketRoute } from 'playwright';
-import { command, launchBrowser, poll, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
+import { command, expectSurface, launchBrowser, poll, runFromCommands, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -79,7 +79,7 @@ try {
     await page.locator(`[data-editor-pane="${id}"]`).waitFor();
   };
 
-  const zoomColor = await step('the active pane keeps its gray line below the neutral window fill', async () => {
+  const zoomColor = await step('the active pane keeps its gray line', async () => {
     const colors = await page.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       const { activeLineColor } = await import('/src/ui/tokens.ts' as string);
@@ -98,13 +98,10 @@ try {
         blue: css(theme.blue),
         zoom: css(theme.magenta),
         line: background('[data-pane-line]'),
-        neutral: css('var(--color-neutral)'),
-        tab: background('[data-location-bar] [data-tab-fill]'),
       };
     });
     assert.notEqual(colors.expected, colors.blue);
     assert.equal(colors.line, colors.expected, 'the active pane line');
-    assert.equal(colors.tab, colors.neutral, 'the current window tab');
     assert.notEqual(colors.zoom, colors.expected);
     return colors.zoom;
   });
@@ -171,10 +168,9 @@ try {
   });
 
   const pageOf = (target: Page) => {
-    const bar = target.getByRole('toolbar', { name: 'Terminal controls' });
     return {
-      toggle: (name: string, pressed: boolean) => bar.getByRole('button', { name, exact: true, pressed }).waitFor(),
-      click: (name: string) => bar.getByRole('button', { name, exact: true }).click(),
+      covered: (surface: string | null) => expectSurface(target, surface),
+      run: (label: string) => runFromCommands(target, label),
       status: (surface: string) => target.locator(`[data-surface-status="${surface}"]`),
       inTerminal: (id: string) =>
         waitForAsync(
@@ -235,7 +231,7 @@ try {
     await target.evaluate(async () => (await import('/src/lib/notifications.ts' as string)).dismissAllNotifications());
     await settled(target);
   };
-  const { toggle, click, status, inTerminal, onRetry } = pageOf(page);
+  const { covered, run, status, inTerminal, onRetry } = pageOf(page);
   const SURFACES = [
     {
       surface: 'neovim',
@@ -277,56 +273,45 @@ try {
   const other = panes.find((id) => id !== pane)!;
   // The steps above left an editor over both.
   await command(page, { type: 'editor_view', pane_id: other, op: { kind: 'hide' } });
-  await step('the toggles name and hide what covers the pane, whichever editor is configured', async () => {
+  await step('commands show and hide what covers the pane, one layer at a time', async () => {
     await page.setViewportSize({ width: 1200, height: 800 });
     await page.evaluate(async (id) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       useStore.getState().hideEditorSurfaces(id);
     }, pane);
-    await toggle('Hide editor', true);
-    await toggle('Browser', false);
-    await click('Hide editor');
-    await toggle('Editor', false);
+    await covered('native');
+    await run('Editor');
+    await covered(null);
     await inTerminal(pane);
-    await click('Editor');
-    await toggle('Hide editor', true);
+    await run('Editor');
+    await covered('native');
+    await run('Browser');
+    await covered('browser');
+    await run('Browser');
+    await covered('native');
 
-    // The browser over the editor: only the browser's toggle is pressed.
-    await click('Browser');
-    await toggle('Hide browser', true);
-    await toggle('Editor', false);
-    await click('Hide browser');
-    await toggle('Browser', false);
-    await toggle('Hide editor', true);
-
-    // Another editor configured: its menu names the native one and hides it.
     await useEditor('neovim');
-    await toggle('Editor', true);
-    await click('Editor');
-    const menu = page.getByRole('menu', { name: 'Editor' });
-    await menu.getByRole('menuitem', { name: 'Show Neovim' }).waitFor();
-    await menu.getByRole('menuitem', { name: /^Shut down Neovim/ }).waitFor();
-    await menu.getByRole('menuitem', { name: 'Hide editor' }).click();
-    await toggle('Neovim', false);
-    await inTerminal(pane);
+    await run('Editor');
+    await covered('neovim');
+    await run('Editor');
+    await covered('native');
 
-    // And the other way around, one layer at a time.
-    await openEditor(pane);
-    await click('Editor');
-    await menu.getByRole('menuitem', { name: 'Show Neovim' }).click();
-    await toggle('Neovim', true);
-    await useEditor('native');
-    await toggle('Hide Neovim', true);
-    await click('Hide Neovim');
-    await toggle('Hide editor', true);
-
-    // Compact tools name it too.
+    // The narrow window's Tools name what covers the pane, whichever editor is configured.
+    const tool = async (name: string) => {
+      await page.getByRole('button', { name: 'Tools', exact: true }).click();
+      await page.getByRole('menuitem', { name, exact: true }).click();
+    };
     await page.setViewportSize({ width: 600, height: 800 });
-    await click('Tools');
-    await page.getByRole('menuitem', { name: 'Hide editor', exact: true }).click();
+    await tool('Hide editor');
+    await covered(null);
+    await inTerminal(pane);
+    await tool('Neovim');
+    await covered('neovim');
+    await useEditor('native');
+    await tool('Hide Neovim');
+    await covered(null);
     await inTerminal(pane);
     await page.setViewportSize({ width: 1200, height: 800 });
-    await toggle('Editor', false);
   });
 
   const accepted = await page.request.post(`${url}/api/vscode/license`, {
@@ -644,8 +629,8 @@ try {
     held.clear();
     await openSurface(page, SURFACES[2], pane);
     const ws = await heldBrowser();
-    await click('Neovim');
-    const menu = page.getByRole('menu', { name: 'Neovim' });
+    await page.locator('[data-session-menu]').click();
+    const menu = page.getByRole('menu');
     await menu.waitFor();
     await page.keyboard.press('ArrowDown');
     const inMenu = () => waitForAsync(page, () => !!document.activeElement?.closest('[role="menu"]'));
@@ -796,8 +781,7 @@ try {
     await page.locator(`[data-blocked-agent="${chat}"]`).click();
     await waitForAsync(page, () => location.pathname.startsWith('/s/'));
     await poll(async () => (await activePane(page)) === chat, { message: 'the chat is active' });
-    await toggle('Chat', true);
-    await toggle('Editor', false);
+    await covered('chat');
     const shown = () =>
       page.evaluate(async (id) => {
         const { editorShown, useStore } = await import('/src/state/store.tsx' as string);
@@ -807,27 +791,23 @@ try {
     await page.locator(`[data-chat-pane="${chat}"]`).getByRole('button', { name: 'Blue', exact: true }).click();
     await badge.waitFor({ state: 'detached' });
     assert(await shown());
-    // The toggle goes back to the editor.
-    await click('Editor');
-    await toggle('Hide editor', true);
-    await toggle('Chat', false);
-    await click('Hide editor');
-    await toggle('Editor', false);
+    // The command goes back to the editor.
+    await run('Editor');
+    await covered('native');
+    await run('Editor');
+    await covered(null);
     // In one press from the browser over the chat, too.
-    await click('Chat');
-    await page.getByRole('menuitem', { name: /^Show chat/ }).click();
-    await toggle('Chat', true);
-    await click('Browser');
+    await run('Toggle chat');
+    await covered('chat');
+    await run('Browser');
     await onRetry('browser');
-    await click('Editor');
-    await toggle('Hide editor', true);
-    await toggle('Chat', false);
+    await run('Editor');
+    await covered('native');
     await waitForAsync(page, (id) => !!document.activeElement?.closest(`[data-editor-pane="${id}"]`), chat);
-    await click('Hide editor');
-    await click('Chat');
-    await page.getByRole('menuitem', { name: /^Show chat/ }).click();
-    await toggle('Chat', true);
-    await click('Browser');
+    await run('Editor');
+    await run('Toggle chat');
+    await covered('chat');
+    await run('Browser');
     await onRetry('browser');
     const folder = path.join(dir, 'deep', 'nested', 'project', 'fixtures');
     mkdirSync(folder, { recursive: true });
@@ -845,8 +825,7 @@ try {
     await native.getByRole('option', { name: /quick-open-with/ }).waitFor();
     await picker.press('Enter');
     await native.locator('.cm-line').filter({ hasText: 'deep file' }).waitFor();
-    await toggle('Hide editor', true);
-    await toggle('Chat', false);
+    await covered('native');
     for (const width of [1200, 390]) {
       await page.setViewportSize({ width, height: 800 });
       await settled(page);

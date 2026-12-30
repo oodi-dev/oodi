@@ -68,6 +68,7 @@ export type KeyView = 'windows' | 'pages';
 export type Overlay =
   | { mode: 'info'; title: string; tab?: 'about' | 'system' | 'health' }
   | { mode: 'config-error'; title: string }
+  | { mode: 'sandbox' }
   | { mode: 'kill-session'; targetSessionId: string }
   | {
       mode: 'prompt';
@@ -101,6 +102,9 @@ export type Overlay =
       /** A menu: Enter picks with this hint, and nothing is applied before. */
       pickLabel?: string;
     };
+
+/** What the user can do with the Multipass instance. */
+export type SandboxAction = 'start' | 'stop' | 'force-stop' | 'restart' | 'delete';
 
 export interface NewSessionSandbox {
   enabled: boolean;

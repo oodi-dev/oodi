@@ -83,9 +83,8 @@ surfaces over a pane repeat as their top border. It is gray, the text color
 toward the background at 3:1 on panes and on the bars at either toolbar
 opacity, hovered and pressed (`activeLineColor` in `ui/tokens.ts`), not the
 accent. The status bar underlines the current window in the same gray
-(`--btm-tab-line`). The desktop location bar uses a centered 22px neutral fill
-around the current window's label and status indicator to keep the pane's line
-distinct. `WindowThumbnail` frames the active pane in the same gray (3:1 on
+(`--btm-tab-line`). The desktop location bar shows it on a solid block, which
+keeps the pane's line distinct. `WindowThumbnail` frames the active pane in the same gray (3:1 on
 dialogs too). With `activeIndicator="dim"`, as in
 Recent windows, it dims the other panes instead. Sessions have no color or
 icon of their own: their mono name identifies them, beside a neutral
@@ -305,8 +304,8 @@ UI navigation must preserve terminal and socket lifetimes.
 ## Input and layout by device
 
 Tablets (`(pointer: coarse)`, `lib/touch.ts`, as wterm decides, without phones) get
-`MobileKeyBar` in the footer. It and the location bar are 44px high, as their
-scroll areas and the screen's edge cut off `touch-target`. Phones have
+`MobileKeyBar` in the footer. It and the location bar are 44px high, as its
+scroll area and the screen's edge cut off `touch-target`. Phones have
 [a row of keys](#phones) instead. The keys of both go through
 `PaneTerminal.pressKey`, a synthetic keydown on wterm's textarea, so
 keybindings and wterm's encoding (kitty protocol, cursor modes) apply, or to
@@ -1300,13 +1299,16 @@ two target the current session by ID. Rename is absent for system sessions.
 The kill confirmation follows live window and pane counts and closes if
 the session disappears or becomes the last one.
 
-`WindowTabs` in `WindowControls.tsx` lists all windows as a named group,
-including workspace windows, in the same order as `prefix 0`–`9`. For a
+`useWindowList` gives the bar's `DotWindows` and the status bar's `WindowTabs`
+all windows, including workspace windows, in the same order as `prefix 0`–`9`.
+The bar shows the current one in the middle and up to two on each side, and
+the others when they get the keyboard's focus. For a
 live workspace, `windowLinks` takes the epic, task and workspace from the
 window's ladder path. Each ID is a link
 with its title in the tooltip and accessible name. The workspace button uses
 `workspacePath` because the step's own route would reopen this window.
-`WindowTools` ends the bar in the Terminal controls toolbar.
+The bar has no tools. Editors, browser, chat, files, Git and processes are in
+Commands and on keys, and the narrow status bar's `WindowTools` menu.
 
 Shared action `parent` (`prefix Backspace`) uses `parentRoute` independently
 of the bar. A detail opens its owner or the current page's list. A workspace
@@ -1315,29 +1317,25 @@ standalone. Page roots and plain windows stay put. `session-menu` (`prefix >`)
 opens the dropdown, or shows one info toast without moving focus on pages
 and screens with no location bar.
 
-The bar is 28px in windows and 36px on pages. Page controls have 4px above
-and below for the focus outline. Window controls draw it inside each button.
-The prefix mark keeps its room while hidden. Both bars use `ArmedKey`,
-as do the expanded sidebar and drawer while `prefixActive` is set.
+The bar is a [dot-matrix display](design-system.md#components), 39px high and a
+1px border on pages and windows alike. The prefix mark keeps its room while
+hidden, so it moves nothing. The expanded sidebar and drawer show it as
+`ArmedKey` while `prefixActive` is set.
 `AppNav` reads `viewBinds` for the current view. A direct key takes priority
 over `toggle-page`, which points at Sessions from pages and the page in
 `lastPagePath()` from windows. `NavItem` keeps the count's space and
-accessible name. The rail shows no keys. Check the accent on both bar
+accessible name. The rail shows no keys. Check the accent on the bars'
 fills, their hover and press states and the selected navigation fill.
 
-`useFit` measures the session and tabs or page title before paint. Keep
-the ID buttons whole. Compact the tools first, then scroll tabs, leaving
-112px for the number and both arrows, then shorten the session name.
-After refitting, reveal the focused tab or, without tab focus, the selected
-one. Reveal the selected tab again when focus leaves the strip. Include
-tab dots and zoom marks when checking for size changes.
-
-Remember the width of each wider row to avoid remounting tools on resize
-and closing an open menu. When the tools fold, move focus from the active
-tool to Tools and return it on expansion. Page actions follow the store's
-`locationFit`. Measure each `FIT` level once the page applies it. Compact
-New in place before moving the Tasks layout switch into the page, following
-the focused layout option when it moves.
+`fitSession` in `lib/location.ts` gives both ends of the bar their columns. The
+session name gets at most 28% of the bar. Both ends leave room for the number,
+marks and focus ring of any window in the middle (`leastRoom`), so the name is
+cut further or the `system` marker goes in a narrow bar. Each window's links
+fold on their own: the epic's goes first, then the workspace's and the task's.
+All windows leave the room of the longest links that still show, so they
+stay in place from one to the next. `ring` in `ui/dotWindows.ts` lays out the
+windows in between: with two neighbors on each side, then one, then none, and
+only then does it cut the current name.
 
 `SessionView` follows the server's name after a rename. Older history entries
 keep the old name, so look up the session of an address with `sessionNamed`. The
@@ -1547,7 +1545,7 @@ filtering and check both result lists afterward.
 Tasks and Needs you keep one full-width field above the list or timeline,
 with the same padding and spacing as Epics and Workspaces. On wide screens
 keep it above a Timeline detail too. The layout switch stays in the location
-bar when it fits and otherwise goes above the field. A List miss uses the
+bar, and above the field on narrow screens. A List miss uses the
 free detail pane so the field keeps its width. In a narrow window a detail hides
 the field and its shortcuts. Escape returns with the query intact.
 
@@ -1559,7 +1557,7 @@ On narrow screens an empty List keeps the toolbar while the query is
 active or the field is focused. Deleting the last character keeps the field editable until blur.
 Escape and the clear button collapse the empty toolbar immediately.
 When resizing moves the toolbar, keep the focused layout option or filter
-and its selection direction. The location bar portal can mount one render
+and its selection direction. The location bar's portal can mount one render
 later. Restore focus only if it fell to the body. If the focused section
 disappears without a replacement, return focus to the page for shortcuts.
 Timeline always keeps the layout switch.

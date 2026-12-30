@@ -1132,7 +1132,7 @@ fn prepare(args: &GuestShellArgs) -> Result<(), String> {
                 return Err(if current.state == "Running" {
                     format!(
                         "{instance} doesn't answer ({error}). Multipass says it is running, so it may have crashed: \
-                         force stop it from the status bar's sandbox button (or run \
+                         force stop it with the Sandbox command (or run \
                          `multipass stop --force {instance}`) and open a sandboxed pane again"
                     )
                 } else {
@@ -1749,7 +1749,7 @@ async fn instance_status(instance: String, panes: usize) -> Result<InstanceStatu
     })
 }
 
-/// How the sandbox is doing, for the status bar's dot.
+/// How the sandbox is doing, for the status bar's dot and a notification.
 #[derive(Serialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(test, derive(ts_rs::TS))]

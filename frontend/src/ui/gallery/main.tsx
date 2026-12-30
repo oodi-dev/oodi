@@ -6,6 +6,7 @@ import { guardModals } from '../../lib/modalGuard';
 import { CONFIG_DEFAULTS } from '../../state/configDefaults';
 import { createTokens, terminalColorMode, tokenStyleSheet, TOUCH_MEDIA, TOUCH_TOKENS, type Tokens } from '../tokens';
 import { dismissLayers } from '../layers';
+import { themeChanged } from '../themeChange';
 import { useMediaQuery } from '../useMediaQuery';
 import { parseScheme } from './contrast';
 import { Colors, Type, Spacing, Radius } from './scales';
@@ -49,7 +50,7 @@ const groups = new Map<string, string[]>([
       'Selector',
     ],
   ],
-  ['Navigation', ['Breadcrumbs', 'Tabs', 'TabStrip', 'SideNav', 'SectionNav', 'Stepper']],
+  ['Navigation', ['DotDisplay', 'Breadcrumbs', 'Tabs', 'TabStrip', 'SideNav', 'SectionNav', 'Stepper']],
   ['Overlays', ['Dialog', 'ConfirmDialog', 'Palette', 'Popover', 'Menu', 'ContextMenu', 'Tooltip', 'InfoTip']],
   [
     'Feedback',
@@ -257,7 +258,9 @@ function Theme({ scheme, tokens }: { scheme: string; tokens: Tokens }) {
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = mode;
   }, [mode]);
-  return <style>{tokenStyleSheet(tokens, mode)}</style>;
+  const styleSheet = tokenStyleSheet(tokens, mode);
+  useLayoutEffect(themeChanged, [styleSheet]);
+  return <style>{styleSheet}</style>;
 }
 
 const Example = memo(function Example({ name }: { name: string }) {

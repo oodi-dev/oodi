@@ -286,11 +286,11 @@ try {
       .waitFor();
     for (const collapsed of [false, true]) {
       if (collapsed) await page.getByRole('button', { name: 'Collapse sidebar' }).click();
-      for (const height of [800, 760, 759, 700, 600, 480, 479, 360]) {
+      for (const height of [860, 760, 759, 700, 600, 480, 479, 360]) {
         await page.setViewportSize({ width: 1600, height });
         await settled(page);
         assert(await group.evaluate((el) => el.scrollWidth <= el.clientWidth), 'limits overflow at ' + height);
-        if (height === 800) {
+        if (height === 860) {
           const overflow = await group.evaluate((el) => ({
             scrolls: el.scrollHeight > el.clientHeight,
             mask: getComputedStyle(el).maskImage,

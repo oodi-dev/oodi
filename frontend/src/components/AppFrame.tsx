@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Settings2, Keyboard, Info, Zap, ZapOff } from 'lucide-react';
+import { Cast, Settings2, Keyboard, Info, Zap, ZapOff } from 'lucide-react';
 import { useStore } from '../state/store';
 import { NARROW_QUERY, PHONE_QUERY } from '../lib/touch';
 import { getAnimations } from '../state/configDefaults';
@@ -28,7 +28,7 @@ const MIN_NAV_LIST_HEIGHT = 120;
  * would leave the nav body no room: there it scrolls with the body. The rail stacks the
  * stats and icons, so it needs more height, most on touchscreens.
  */
-const SHORT_RAIL_QUERY = '(max-height: 699px), (pointer: coarse) and (max-height: 799px)';
+const SHORT_RAIL_QUERY = '(max-height: 731px), (pointer: coarse) and (max-height: 859px)';
 const COMPACT_NAV_QUERY = '(max-height: 759px)';
 const SHORT_NAV_QUERY = '(max-height: 479px)';
 /** Extra room needed to pin again, so the section doesn't flip at the threshold. */
@@ -73,6 +73,9 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const nextAppearance = APPEARANCES[(appearanceIndex + 1) % APPEARANCES.length];
   const animations = getAnimations(config);
   const updateDisplay = useStore((state) => state.updateDisplay);
+  const keyOverlay = useStore((state) => state.keyOverlay);
+  const setKeyOverlay = useStore((state) => state.setKeyOverlay);
+  const keyOverlayLabel = keyOverlay ? 'Hide pressed keys' : 'Show pressed keys';
   const scope = config?.team_url ? ' · This browser' : '';
   const displayHint = scope || ' · Until restart or config reload';
   const update = useStore((state) => state.updateStatus);
@@ -225,6 +228,14 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
                     closeSurfaces();
                     setOverlay({ mode: 'keys', title: 'Key bindings', view: pagesShown ? 'pages' : 'windows' });
                   }}
+                />
+                <IconButton
+                  size="sm"
+                  label={keyOverlayLabel}
+                  tooltip={tooltip(keyOverlayLabel)}
+                  icon={<Cast />}
+                  aria-pressed={keyOverlay}
+                  onClick={() => setKeyOverlay(!keyOverlay)}
                 />
                 <span className="relative inline-flex">
                   <IconButton

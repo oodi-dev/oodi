@@ -9,7 +9,8 @@
  * A recording carries the whole DOM, not only what is visible, so text naming
  * the user's home or the playground's is rewritten, and it fails if the home,
  * the user's name, or the token remain. Waits marked as gaps (`skip`) are cut
- * from it, all but a second.
+ * from it, all but a second. Canvases stay blank but for those of dots
+ * (`demo-dots.ts`). At the end a replay must show the top bar as the page did.
  */
 // Recorded as users see it: with motion.
 // browser-test-stack: animations
@@ -31,6 +32,7 @@ import { homedir, tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { testBinary, waitForAsync } from './browser-test-utils';
+import { EVERY, mirrorDots } from './demo-dots';
 import { addOrigin, createPlayground, stackCli } from './demo-playground';
 
 const url = process.env.OODI_TEST_URL!;
@@ -46,6 +48,8 @@ assert(scheme === 'dark' || scheme === 'light', 'DOCS_DEMO_SCHEME must be dark o
 const root = path.dirname(import.meta.dir);
 const out = path.join(root, 'docs', 'public', 'demos');
 mkdirSync(out, { recursive: true });
+const replay = path.join(root, 'docs', 'node_modules', '@rrweb', 'replay', 'dist');
+assert(existsSync(replay), 'run `cd docs && bun install` first');
 if (demo === 'editor')
   assert(process.env.RUST_SRC_PATH, 'RUST_SRC_PATH is required (the Rust standard library sources)');
 
@@ -138,6 +142,14 @@ const recorder = readFileSync(path.join(path.dirname(require.resolve('@rrweb/rec
 // As a global, whatever module system the page has.
 await page.addInitScript(`(function(){var module,exports,define;${recorder}\n})()`);
 await page.goto(`${url}/s/${path.basename(first)}?keys`);
+const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+await page.evaluate(mirrorDots, {
+  every: EVERY,
+  banned: [
+    ...[token, homedir(), home, playground.home, tmpdir(), realpathSync(tmpdir())].map(literal),
+    `\\b${literal(userInfo().username)}\\b`,
+  ],
+});
 await page.getByLabel('Access token').fill(token);
 await page.getByRole('button', { name: 'Connect', exact: true }).click();
 await waitForAsync(page, async () => {
@@ -673,11 +685,17 @@ async function pickCompletion(page: Page, label: string) {
 
 await scripts[demo]();
 
+// The last dots and their mirror rest.
+await pace(1);
+assert.equal(await page.evaluate(() => (window as any).demoDotsBlank), 0, 'the top bar names a private path or user');
+const bar = await page.locator('[data-dot-display]:visible').first().boundingBox();
+const shown = bar && (await page.screenshot({ clip: bar }));
 let events: any[] = await page.evaluate(() => {
   const w = window as any;
   w.stopDemo();
   return w.demoEvents;
 });
+if (bar && shown) await checkReplay(events, bar, shown);
 await browser.close();
 // Vite tags its dev styles with their source paths.
 const strip = (value: any) => {
@@ -686,6 +704,48 @@ const strip = (value: any) => {
   for (const child of Object.values(value)) strip(child);
 };
 strip(events);
+
+// The end of the replay, whose top bar must look as it did.
+async function checkReplay(events: any[], clip: { x: number; y: number; width: number; height: number }, shown: Buffer) {
+  const page = await context.newPage();
+  await page.setContent('<body style="margin: 0"></body>');
+  await page.addStyleTag({ path: path.join(replay, 'style.css') });
+  await page.addStyleTag({ content: 'iframe { border: 0 } .replayer-mouse { display: none }' });
+  await page.addScriptTag({ path: path.join(replay, 'replay.umd.min.cjs') });
+  await page.evaluate((events) => {
+    const { Replayer } = (window as any).rrwebReplay;
+    const replayer = new Replayer(events, {
+      root: document.body,
+      mouseTail: false,
+      triggerFocus: false,
+      showWarning: false,
+    });
+    replayer.pause(replayer.getMetaData().totalTime);
+  }, events);
+  await page.waitForTimeout(1000);
+  const replayed = await page.screenshot({ clip });
+  const differs = await page.evaluate(
+    async (pictures) => {
+      const [a, b] = await Promise.all(
+        pictures.map(async (picture) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${picture}`;
+          await image.decode();
+          const canvas = new OffscreenCanvas(image.width, image.height);
+          const g = canvas.getContext('2d')!;
+          g.drawImage(image, 0, 0);
+          return g.getImageData(0, 0, image.width, image.height).data;
+        }),
+      );
+      let count = 0;
+      for (let i = 0; i < a.length; i += 4)
+        if ([0, 1, 2].some((channel) => Math.abs(a[i + channel] - b[i + channel]) > 60)) count++;
+      return count / (a.length / 4);
+    },
+    [shown, replayed].map((picture) => picture.toString('base64')),
+  );
+  assert(differs < 0.01, `${(differs * 100).toFixed(1)}% of the top bar differs in the replay`);
+}
 
 // rrweb snapshots a <style> as `_cssText`, without a child node. When the page
 // later replaces its text (CodeMirror adds a theme), live playback copies the

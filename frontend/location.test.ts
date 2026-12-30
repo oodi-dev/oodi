@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { createLadder, type LadderState } from './src/lib/ladder';
-import { parentRoute, windowLinks } from './src/lib/location';
+import { fitSession, parentRoute, windowLinks } from './src/lib/location';
+import { labelWidth, type DotLabel } from './src/ui/dotText';
+import { ring, type WindowLabel } from './src/ui/dotWindows';
 import type { EpicView, Layout, SessionSnapshot, TaskView, Workspace } from './src/generated/protocol';
 
 const epic = (id: number, title: string) => ({ id, title, state: 'open', closed_at: null }) as unknown as EpicView;
@@ -94,5 +96,91 @@ describe('up a level', () => {
     expect(parentRoute(ladder, { page: 'needs-you', taskId: 12 }, null)).toBe('/needs-you');
     expect(parentRoute(ladder, { page: 'tasks', taskId: null }, 'p-264')).toBeNull();
     expect(parentRoute(ladder, { page: 'usage', taskId: null }, null)).toBeNull();
+  });
+});
+
+describe('the ends of the bar', () => {
+  const links = [['E44', 'T562', 'W572'], [], ['W9']];
+  const windows: WindowLabel[] = ['dev', 'logs', 'web'].map((name, i) => ({ text: `${i} · ${name}`, number: 1 }));
+  const width = (labels: string[]) => labels.reduce((sum, text) => sum + labelWidth({ text }), 0);
+  const fit = (cols: number, active = 0, change: Partial<Parameters<typeof fitSession>[1]> = {}) =>
+    fitSession(cols, { session: { text: 'acme-api' }, system: false, prefix: 'ctrl+a', windows, links, active, ...change });
+
+  test('the windows and the prefix hint stay where they are in every window', () => {
+    for (const cols of [160, 200, 320, 480]) {
+      const [first, ...others] = [0, 1, 2].map((active) => fit(cols, active));
+      for (const { left, right, prefix } of others)
+        expect([left, right, prefix]).toEqual([first.left, first.right, first.prefix]);
+    }
+    expect([0, 1, 2].map((active) => fit(480, active).links)).toEqual(links);
+  });
+
+  test('nothing overlaps, and links go before the current window gets no room', () => {
+    for (let cols = 100; cols < 500; cols++) {
+      const { session, links: shown, left, right, prefix } = fit(cols);
+      expect(left).toBeGreaterThanOrEqual(labelWidth(session));
+      expect(right).toBeLessThan(prefix);
+      expect(prefix + labelWidth({ text: '^a' }) + width(shown)).toBeLessThan(cols);
+      expect(left).toBeLessThan(cols >> 1);
+      expect(right).toBeGreaterThan(cols >> 1);
+    }
+    const counts = [260, 200, 160, 130, 100].map((cols) => fit(cols).links);
+    expect(counts[0]).toEqual(links[0]);
+    for (const shown of counts) expect([links[0], ['T562', 'W572'], ['T562'], []]).toContainEqual(shown);
+  });
+
+  test('the links of one window leave those of another alone', () => {
+    const mixed = [['E44', 'T562', 'W572'], ['W573'], ['T563', 'W574'], []];
+    const shown = (cols: number) => mixed.map((_, active) => fit(cols, active, { links: mixed }).links);
+    expect(shown(200)).toEqual([['T562', 'W572'], ['W573'], ['T563', 'W574'], []]);
+    expect(shown(169)).toEqual([['T562'], ['W573'], ['T563'], []]);
+    // The room kept is that of the widest that shows.
+    for (const cols of [169, 200]) {
+      const { prefix } = fit(cols, 3, { links: mixed });
+      const widest = Math.max(...shown(cols).map(width));
+      expect(prefix + labelWidth({ text: '^a' }) + widest).toBe(cols - 1);
+    }
+  });
+
+  test('the session, the system marker and the links leave the current window its number, marks and focus ring', () => {
+    const states: WindowLabel[] = [
+      { text: '0 · planner', number: 1, marks: ['zoom', 'done'] },
+      { text: '1 · logs', number: 1 },
+      { text: '10 · tests', number: 2, marks: ['zoom', 'attention'] },
+    ];
+    const names: DotLabel[] = ['a', 'E5678', 'customer-dashboard'].map((text) => ({ text, marks: ['down'] }));
+    for (let cols = 160; cols < 260; cols++)
+      for (const session of names)
+        for (const system of [true, false])
+          for (const [active, label] of states.entries()) {
+            const at = fit(cols, active, { session, system, windows: states });
+            const end = 1 + labelWidth(at.session) + (at.system ? labelWidth({ text: 'system' }) : 0);
+            expect(end).toBeLessThan(at.left);
+            for (const focus of [null, 0, 1, 2]) {
+              const items = ring(states, active, { left: at.left, right: at.right, middle: cols >> 1 }, focus);
+              const own = items.find(({ slot }) => !slot)!;
+              expect(own.label.text.slice(0, label.number)).toBe(label.text.slice(0, label.number));
+              expect(own.label.marks).toEqual(label.marks);
+              if (focus !== null) expect(items.map(({ index }) => index)).toContain(focus);
+              items.slice(1).forEach((item, i) => expect(item.x).toBeGreaterThan(items[i].x + items[i].width));
+              expect(items[0].x).toBeGreaterThanOrEqual(at.left);
+              // Its focus ring keeps clear of the parts at the ends.
+              expect(own.x - 1).toBeGreaterThanOrEqual(end);
+              expect(items.at(-1)!.x + items.at(-1)!.width).toBeLessThanOrEqual(at.right);
+              expect(own.x + own.width + 1).toBeLessThanOrEqual(at.prefix);
+            }
+          }
+    const narrow = fit(169, 0, { session: names[1], system: true, windows: states.slice(0, 1) });
+    expect(narrow.system).toBeTrue();
+    expect(narrow.session.text).toMatch(/^E.*…$/);
+  });
+
+  test('a long session name is cut, with its marks', () => {
+    const session = { text: 'customer-onboarding-dashboard', marks: ['box', 'down'] as const };
+    const cut = fit(200, 0, { session }).session;
+    expect(cut.text).toMatch(/^cust.*…$/);
+    expect(cut.marks).toEqual(session.marks);
+    expect(fit(480, 0, { session: { text: 'acme-api' } }).session.text).toBe('acme-api');
+    expect(fit(320, 0, { system: true }).left).toBeGreaterThan(fit(320).left);
   });
 });

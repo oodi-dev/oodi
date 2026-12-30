@@ -16,6 +16,7 @@ import {
   launchBrowser,
   openSettingsSection,
   poll,
+  runFromCommands,
   settled,
   signInAs,
   step,
@@ -78,12 +79,10 @@ try {
       return useStore.getState().config?.window_grid_count === 7;
     });
     assert.deepEqual(await surfaces(), offConfig);
-    // No browser button; the editor button is the native editor's.
-    assert.equal(await ada.getByRole('button', { name: 'Browser', exact: true }).count(), 0);
-    assert.equal(await ada.getByRole('button', { name: /Neovim|VS Code/ }).count(), 0);
-    await ada.getByRole('button', { name: 'Editor', exact: true }).click();
+    // The editor command is the native editor's.
+    await runFromCommands(ada, 'Editor');
     await nativeEditor().waitFor();
-    await ada.getByRole('button', { name: 'Hide editor', exact: true, pressed: true }).click();
+    await runFromCommands(ada, 'Editor');
     await nativeEditor().waitFor({ state: 'hidden' });
     // Without a kind, `oodi open-editor` follows the setting, so the native editor.
     const reply = await fetch(`${url}/api/panes/${paneId}/open-editor`, {
@@ -93,7 +92,7 @@ try {
     });
     assert.deepEqual(await reply.json(), { opened: true });
     await nativeEditor().getByText('team notes').waitFor();
-    await ada.getByRole('button', { name: 'Hide editor', exact: true }).click();
+    await runFromCommands(ada, 'Editor');
     await nativeEditor().waitFor({ state: 'hidden' });
     noneRan('config reload');
   });

@@ -26,9 +26,9 @@ Editors and the [browser](browser.md) share these controls.
 - Zooming the pane (`<prefix> + z`) makes them fill the window.
 - The same key, or Esc twice quickly, hides them. Pressed from another pane,
   the key moves them there.
-- Their button in the location bar is highlighted while they cover the active
-  pane. Neovim and VS Code have a menu there with **Hide** and **Shut down**.
-  Hiding keeps them running. Phones have none of them.
+- Hiding Neovim or VS Code keeps it running. **Shut down Neovim** and
+  **Shut down VS Code** in the command palette stop them. Phones have none of
+  the editors.
 - If Neovim, VS Code, or the browser doesn't start, the pane says why. **Retry**
   starts it again, and **Close** or Esc returns to the terminal.
 - Clients share one Neovim, one VS Code, and one browser per server. Each
@@ -56,9 +56,7 @@ and `--kind native|neovim|vscode|pane` overrides it. Outside oodi it runs `$EDIT
 
 ## Using both
 
-The location bar shows a button for the configured editor. While another
-editor covers the pane, the button names and hides that one instead.
-Use `editor-native`, `editor-neovim`, or `editor-vscode` to toggle one from
+`<prefix> + e` toggles the configured editor. Use `editor-native`, `editor-neovim`, or `editor-vscode` to toggle one from
 the command palette or a [`[keys]`](../configuration/keybindings.md) binding.
 
 Put `nvim` on the server's `PATH`. See [VS Code server options](vscode.md#server)

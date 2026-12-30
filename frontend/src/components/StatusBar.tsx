@@ -57,7 +57,7 @@ export function StatusBar({ sessionId, send }: { sessionId: string; send: (messa
       <WindowTabs session={session} send={send} className="min-w-28 flex-1" />
       {prefixActive && <ArmedKey keys={getPrefix(config)} />}
       <MultipassButton />
-      <WindowTools session={session} send={send} compact />
+      <WindowTools session={session} send={send} />
     </div>
   );
 }

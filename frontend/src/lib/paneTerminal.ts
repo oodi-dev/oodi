@@ -740,10 +740,9 @@ export class PaneTerminal {
     const rect = (viewport ?? this.phoneViewport ?? this.element).getBoundingClientRect();
     if (!cell || rect.width <= 0 || rect.height <= 0) return null;
     const scale = elementScale(this.element);
-    return {
-      cols: Math.max(1, Math.floor(rect.width / scale / cell.width)),
-      rows: Math.max(1, Math.floor(rect.height / scale / cell.height)),
-    };
+    // Under a transform, a size that fits exactly comes out a little short.
+    const fit = (size: number, cell: number) => Math.max(1, Math.floor(size / scale / cell + 0.01));
+    return { cols: fit(rect.width, cell.width), rows: fit(rect.height, cell.height) };
   }
 
   usingAltScreen() {

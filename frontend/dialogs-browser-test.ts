@@ -359,7 +359,10 @@ for (const { name: device, phone, options } of testDevices) {
             tailscale: { state: 'serving', url: 'https://engine.example.ts.net' },
           });
         });
-        await press(page.getByRole('button', { name: 'Multipass sandbox: running' }).filter({ visible: true }));
+        await page.evaluate(async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.getState().setOverlay({ mode: 'sandbox' });
+        });
         const sandbox = page.getByRole('dialog', { name: 'Multipass sandbox' });
         await sandbox.getByRole('button', { name: 'Restart' }).waitFor();
         await capture('multipass', sandbox);

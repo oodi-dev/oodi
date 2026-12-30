@@ -25,7 +25,8 @@ const plain: Record<string, string> = {
   Tab: 'tab',
 };
 
-function chord(keys: string) {
+/** `ctrl+a` as `^a`. */
+export function chord(keys: string) {
   return keyCaps(keys)
     .map(({ cap }) => plain[cap] ?? cap)
     .join('');

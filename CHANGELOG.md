@@ -8,6 +8,23 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- Use the **Sandbox** command to see, start, stop or delete the Multipass
+  sandbox. A notification says when it stops answering
+  ([T569](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A569-dot-matrix-top-bar)).
+
+### Changed
+
+- The top bar is a dot-matrix display. Windows roll through its middle, with
+  their neighbors on both sides. Editors, browser, chat, files, Git and processes
+  moved from the bar to the command palette and their keys, and **Show pressed keys**
+  to the sidebar
+  ([T569](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A569-dot-matrix-top-bar)).
+- Progress bars light up when they first come into view, and the task timeline
+  shows unlit dots
+  ([T569](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A569-dot-matrix-top-bar)).
+
 ## [0.0.271] - 2026-12-30
 
 ### Added

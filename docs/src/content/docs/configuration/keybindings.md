@@ -135,6 +135,7 @@ session's active window. Both are unbound by default, as are
 `choose-tree`, `choose-colors`, `choose-appearance`,
 `choose-font`, `choose-font-weight`, `dismiss-notifications`,
 `toggle-key-overlay` (the [key overlay](../features/key-overlay.md)),
+`sandbox` (the [sandbox](../features/sandbox.md)'s state and controls),
 `shut-down-neovim`, `shut-down-vscode`, and `sign-out` (team mode).
 
 Every action is also in the command palette. An action oodi doesn't know in

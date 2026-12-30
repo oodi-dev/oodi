@@ -384,7 +384,7 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # command = "basedpyright-langserver"
 # args = ["--stdio"]
 
-# The pressed keys shown on screen, for recording demos; the location bar's
+# The pressed keys shown on screen, for recording demos; the sidebar's
 # "Show pressed keys" button turns it on for one client.
 # [key-overlay]
 # mode = "all"   # or "chords": key bindings and Ctrl, Alt, or Cmd chords only

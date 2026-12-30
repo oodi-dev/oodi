@@ -225,18 +225,21 @@ Each page but Usage has a count of what it holds that's still open:
 
 ### Location bar
 
-On desktop, every window has a session menu and a tab for each window in
-the session. The numbers match `<prefix> + 0` through `<prefix> + 9`, including
-task and workspace windows. Click a tab to switch windows. To pick a pane,
+On desktop, the bar has a session menu and the session's windows. The current
+window is in the middle, on a solid block, with its neighbors on both sides. The
+list goes around, so the last window is next to the first. The numbers match
+`<prefix> + 0` through `<prefix> + 9`, including task and workspace windows. Click a
+name to switch windows. For a window out of view, use its number, or move
+through the names with the arrow keys and press Enter. To pick a pane,
 click it or press `<prefix> + q` and its number.
 
-In a workspace window, the buttons beside the tools open the pages for
+In a workspace window, the links at the right end open the pages for
 its epic, task and workspace. For example, `E38` opens the epic, `T264` the
-task and `W281` the workspace. Hover for the full title. Only the buttons
-that apply appear. When space runs out, the tools move into **Tools** and
-the tabs scroll.
+task and `W281` the workspace. Hover for the full title. Only the links
+that apply and fit appear. For files, Git, processes, editors, the browser and
+chats, use their keys or the command palette.
 
-On a page the bar shows the page title and its actions. Use the list beside
+On a page the bar shows the page title and its actions, with **+** to create something new. Use the list beside
 the detail to choose another item. In a task opened from the timeline, use
 **Timeline** to go back.
 

@@ -93,12 +93,11 @@ server (`POST /api/panes/{id}/open-editor`, `--kind` overriding the setting): wi
 and broadcasts `open_nvim` to show the surface; otherwise, or outside oodi, it
 execs `$EDITOR`.
 `ClientConfig.editors` lists the editors the server can run (`nvim::available`,
-`vscode::available`); the status bar shows a button for the configured
+`vscode::available`); the narrow status bar's Tools menu lists the configured
 one, or for another editor that covers the pane (`paneEditor`), and the unbound `editor-native`/`editor-neovim`/`editor-vscode` actions toggle
-one regardless of `editor`. A built-in editor's button opens a menu to show or
-hide it or shut its server down (`shut_down_editor`, also the unbound
-`shut-down-neovim`/`shut-down-vscode` actions; Neovim refuses with unsaved
-changes); `GET /api/editors` lists the running ones, and every tab closes the
+one regardless of `editor`. The unbound
+`shut-down-neovim`/`shut-down-vscode` actions shut a built-in editor's server
+down (`shut_down_editor`; Neovim refuses with unsaved changes); `GET /api/editors` lists the running ones, and every tab closes the
 surface on `editor_shut_down` (VS Code's iframe remounts, `vscodeEpoch`).
 VS Code's last shutdown is resent by id on connect and lag, so tabs that missed
 it close the surface too, and until `GET /api/vscode` starts it again, proxied
@@ -107,9 +106,8 @@ requests from iframes still open get 503 rather than restarting it.
 ## Failures
 
 `paneSurface` in `state/store.tsx` says what this tab shows over a pane, and
-every toggle, the key bar and the prefix key read it. Toggles say **Hide …**
-with `aria-pressed`. A built-in editor's menu button keeps the editor's name,
-since it opens a menu. `hideSurface` hides without shutting anything down.
+every toggle, the key bar and the prefix key read it. While it shows, toggles say
+**Hide …**. `hideSurface` hides without shutting anything down.
 Phones have no editors or browser. A tablet folded to a phone keeps the one it shows
 until **Show terminal** in the bar (`usePhoneWindowBar`) hides it. Use `getShownPaneId`, not
 `getActivePaneId`, for the pane that has the keyboard: the zoomed pane needn't

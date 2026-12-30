@@ -180,6 +180,7 @@ const UNBOUND_ACTIONS: &[&str] = &[
     "choose-font",
     "choose-font-weight",
     "toggle-key-overlay",
+    "sandbox",
     "editor-native",
     "editor-neovim",
     "editor-vscode",
@@ -251,6 +252,7 @@ const SHARED_ACTIONS: &[&str] = &[
     "command-palette",
     "list-keys",
     "toggle-key-overlay",
+    "sandbox",
     "dismiss-notifications",
     "sign-out",
     "go-to",
@@ -2846,7 +2848,7 @@ pub struct ClientConfig {
 /// frontend handler. Note `0-9` window-select is special-cased in the frontend
 /// and intentionally absent here, as are `kill-session`, `last-window`,
 /// `return-to-window`, `editor-native`, `editor-neovim`, `editor-vscode`, `shut-down-neovim`,
-/// `shut-down-vscode`, `toggle-chat`, and the native editor's `editor-*` commands (quick
+/// `shut-down-vscode`, `toggle-chat`, `sandbox`, and the native editor's `editor-*` commands (quick
 /// open, language server, and Git commands; unbound by default).
 const DEFAULT_BINDS: &[(&str, &str)] = &[
     ("%", "split-vertical"),
@@ -3545,7 +3547,7 @@ pub fn generate_config_toml() -> String {
 # command = "basedpyright-langserver"
 # args = ["--stdio"]
 
-# The pressed keys shown on screen, for recording demos; the location bar's
+# The pressed keys shown on screen, for recording demos; the sidebar's
 # "Show pressed keys" button turns it on for one client.
 # [key-overlay]
 # mode = "all"   # or "chords": key bindings and Ctrl, Alt, or Cmd chords only

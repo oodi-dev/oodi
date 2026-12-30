@@ -234,6 +234,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `SideNav`, `NavSection`, `NavItem` | The app's navigation, as a list, a rail of icons, or a drawer |
 | `Bar`, `TitleBar` | A bar over or under the page, and one over a pane |
 | `TabStrip`, `StripTab` | Places to go to in one row of a bar, such as a session's windows |
+| `DotDisplay` and `DotTitle`, `DotText`, `DotKey`, `DotButton`, `DotLink`, `DotChoice`, `DotWindows` | A dot-matrix display across the top of the page, with its text, controls and a circular list of windows |
 | `Toast` | A notification's card, which a finger or pen can swipe down. `NotificationToasts` places and queues them |
 | `Banner` | A message in the page about what is around it |
 | `Divider` | A line between the parts of a page. Rows have `List divided` |
@@ -521,10 +522,17 @@ legends. `ui/chevrons.ts` moves all plots with one timer. Plots out of view
 don't use it. Reduced motion and `animations = false` stop the timer and show
 solid dots, so keep states clear from labels or counts.
 
-`ProgressPlot` in `ui/dotPaths.tsx` measures the width with a ResizeObserver,
+`ui/ProgressPlot.tsx` measures the width with a ResizeObserver,
 caps it at 512 columns and rounds to equal segments when given a step count.
 Use `dotPath` and `dotStroke` from `ui/dots.ts` for the same round caps as the meters.
 `dotPaths` groups dots by brightness for meters, progress and Orbit.
+
+Progress plots start with their dots off until they first come into view. Then the
+lit ones turn over from the left in 420ms, and plots that come into view
+together follow each other by 60ms from the top (`ui/firstView.ts`). Later changes
+turn only the dots that differ. `ui/plotTurns.ts` reads the dots from the SVG and
+draws them on a canvas while they turn. Turning motion off on the way shows the
+SVG at once.
 
 **Timeline.** Use `useTimelineWidth` on one `TimelineAxis` and pass its width
 to every `TimelineTrack`. Positions and break widths are fractions of that
@@ -532,7 +540,8 @@ axis. Give each item a button label, a short description and optional tooltip
 content. Task data, clocks, and navigation stay in the screen.
 
 `TimelineLegend` draws the same still dot rows as the buttons. Each pattern
-fits in one column. A gap separates neighbors, and steps too close together
+fits in one column. The rows it leaves empty have unlit dots in the neutral text
+color, so every step has all five rows. Gaps and time without a step stay blank. A gap separates neighbors, and steps too close together
 to fit near their ticks stack. Waits have their own band above the steps so
 both buttons remain reachable. Use `TimelineHeader` for a sticky axis.
 
@@ -769,8 +778,31 @@ icons, as for a count that then needs a `CornerCount`. `NavItem`'s `details` are
 name and of the rail's tooltip, so `meta` doesn't need a label. `Tabs` switch
 panels in one place. A `TabStrip` goes to other places and marks where the user is with
 `aria-current`: arrows move the focus and only Enter or Space opens.
-The default indicator is an underline. Use `soft` beside a pane focus line
-to put bright text (`text-bright`) on a neutral fill inside the full target.
+An underline marks the current one.
+
+**A dot-matrix display.** `DotDisplay` is 13 rows of dots high at the pitch of the
+progress plots, 39px, or 44px on touch screens with the dots centered. A canvas,
+hidden from assistive technology, draws what its `Dot*` components show. These
+are real text, links and buttons over it, each as wide as its dots. Put parts
+in a `DotRow` at either end, or give a `DotKey` its column. `useDotDisplay` has the
+width in dots, and `labelWidth` in `ui/dotText.ts` that of a label. `DotSlot` and
+`DotPortal` let another part of the app add controls.
+
+Text has 5 × 7 dots (`ui/dotFont.ts`, all of ASCII) and icons 9 × 9. A label with other
+characters is drawn in the regular font. The selected part is a block of the text
+color with its dots in the background's. Hover only turns the dots from
+`text-primary` to `text-accent`.
+
+`DotDisplayController` compares each new picture with the last and turns only the
+dots that differ (`ui/dotBoard.ts`), 170ms each in a wave. Hover changes the
+controller, not React state. `DotWindows` rolls through a circular list with a
+critically damped spring, so a new selection continues from the current position
+and speed. Names in the regular font are clipped to the room of the windows, as
+dots are. Arrow keys move only the focus: the selected window stays in the middle, and
+one out of view takes the last place on its side, or shows beside it if there are no
+neighbors. A roll starts from that layout. No frame runs once the dots rest. With reduced motion or
+`animations = false` everything changes at once (`ui/motion.ts`).
+Add a glyph or icon as rows of a string in `dotFont.ts`.
 
 **A menu that filters** its items takes `filter`. Its field has the focus from the
 start, Down goes to its `target` and Enter picks that, and Tab moves between both.

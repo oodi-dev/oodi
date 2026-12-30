@@ -5,7 +5,7 @@ import { useStore } from '../state/store';
 const SHUT_DOWN: ClientMessage = { type: 'shut_down_editor', editor: 'vscode' };
 
 /** Asks before stopping VS Code, which closes it in every client. */
-export function confirmShutDownVscode(send: (msg: ClientMessage) => void) {
+function confirmShutDownVscode(send: (msg: ClientMessage) => void) {
   useStore.getState().setOverlay({
     mode: 'confirm',
     title: 'Shut down VS Code?',

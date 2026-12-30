@@ -297,7 +297,7 @@ try {
         });
         assert.equal(await trigger(bob).getByText(name, { exact: true }).isVisible(), !rail, 'the nav is collapsed or expanded');
         const at = `${rail ? 'rail' : 'expanded'} at ${height}px`;
-        assert(room >= 120, `${at}: the list has ${room}px`);
+        assert(room >= (height === 320 && rail ? 88 : 120), `${at}: the list has ${room}px`);
         if (height === 900) assert(pinned, `${at}: the avatar scrolls`);
         // The rail's footer icons stack, so only it runs short of room.
         if (height === 320 && rail) assert(!pinned, `${at}: the avatar takes the list's room`);

@@ -4,7 +4,8 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { roundedPercent } from '../lib/progress';
 import { cn } from './cn';
 import { progressDots } from './dots';
-import { dotPaths, ProgressPlot } from './dotPaths';
+import { dotPaths } from './dotPaths';
+import { ProgressPlot } from './ProgressPlot';
 
 const indicator = cva('', {
   variants: {

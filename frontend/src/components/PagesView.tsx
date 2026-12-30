@@ -32,7 +32,7 @@ import { useHeldInPress } from '../hooks/useHeldInPress';
 import { usePressHint } from '../hooks/usePressHint';
 import { chromePalette } from '../lib/chrome-colors';
 import { AgentUsageView } from './AgentUsageView';
-import { TasksLayoutSwitch, TasksView, useTasksLayout, type TasksLayout } from './tasks/TasksView';
+import { TasksView, useTasksLayout, type TasksLayout } from './tasks/TasksView';
 import { WorkspacesView } from './tasks/WorkspacesView';
 import { EpicsView } from './tasks/EpicsView';
 import { useSelectedRowInView } from '../hooks/useSelectedRowInView';
@@ -50,6 +50,7 @@ import { usePlaceEntry } from '../hooks/useLevel';
 import { Button, IconButton } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Divider } from '../ui/Divider';
+import { DotButton, DotChoice } from '../ui/DotDisplay';
 import { EmptyState } from '../ui/EmptyState';
 import { KeyCap } from '../ui/KeyCap';
 import { List, ListRow } from '../ui/ListRow';
@@ -60,7 +61,6 @@ import { Heading, Text } from '../ui/Text';
 import { ReconnectingIndicator } from './ConnectionBanner';
 import { ChatContext } from './ChatContext';
 import { LocationActions } from './LocationBar';
-import { FIT } from '../lib/location';
 import {
   PAGE_TITLES,
   pageNavPath,
@@ -471,8 +471,6 @@ function MemberPages({ route, send, request }: Props) {
   const navigate = useNavigate();
   // The nav is a drawer then, and the view has no status bar to open it from.
   const isNarrow = useOnePane();
-  const barCompact = useStore((s) => s.locationFit >= FIT.compact);
-  const toolbarInPage = useStore((s) => s.locationFit >= FIT.toolbar);
   const now = useNow(open);
   const tasks = useStore((s) => s.tasks);
   const workspaces = useStore((s) => s.workspaces);
@@ -1651,24 +1649,13 @@ function MemberPages({ route, send, request }: Props) {
   if (!inSurface) lastHints.current = hints;
   const footerHints = inSurface ? lastHints.current : hints;
 
-  const pageActions = (
-    <>
-      {/* Compact headers leave the layout switch in the page. */}
-      {isTasksPage(view) && !isNarrow && !toolbarInPage && (
-        <TasksLayoutSwitch
-          layout={tasksLayout}
-          onChange={(layout) => {
-            changeTasksLayout(layout);
-            // A focused control in the header would take the view's keys.
-            focusDialog();
-          }}
-        />
-      )}
-      {isTasksPage(view) && <NewButton kind="task" iconOnly={isNarrow || barCompact} onClick={create} />}
-      {view === 'epics' && <NewButton kind="epic" iconOnly={isNarrow || barCompact} onClick={create} />}
-      {view === 'workspaces' && <NewButton kind="workspace" iconOnly={isNarrow || barCompact} onClick={create} />}
-    </>
-  );
+  const newKind: NewKind | null = isTasksPage(view)
+    ? 'task'
+    : view === 'epics'
+      ? 'epic'
+      : view === 'workspaces'
+        ? 'workspace'
+        : null;
 
   return (
     <div
@@ -1691,7 +1678,27 @@ function MemberPages({ route, send, request }: Props) {
       }}
     >
       {liveKeys.confirm}
-      {open && !isNarrow && <LocationActions>{pageActions}</LocationActions>}
+      {open && !isNarrow && (
+        <LocationActions>
+          {isTasksPage(view) && (
+            <DotChoice
+              label="Tasks layout"
+              options={[
+                { value: 'list', label: 'List', icon: 'list' },
+                { value: 'timeline', label: 'Timeline', icon: 'timeline' },
+              ]}
+              value={tasksLayout}
+              onChange={(layout) => {
+                changeTasksLayout(layout);
+                // A focused control in the header would take the view's keys.
+                focusDialog();
+              }}
+              data-page-action="tasks-layout"
+            />
+          )}
+          {newKind && <DotButton icon="plus" label={NEW_LABELS[newKind]} onClick={() => create({ kind: newKind })} />}
+        </LocationActions>
+      )}
       <PageKeysContext.Provider value={pageHost}>
         <AgentBroadcastDialog
           isOpen={open && broadcasting}
@@ -1714,7 +1721,15 @@ function MemberPages({ route, send, request }: Props) {
                 {PAGE_TITLES[view]}
               </Heading>
               <ReconnectingIndicator />
-              <div className="flex min-w-0 flex-1 items-center justify-end gap-2">{pageActions}</div>
+              {newKind && (
+                <IconButton
+                  label={NEW_LABELS[newKind]}
+                  icon={<Plus />}
+                  size="sm"
+                  className="ml-auto"
+                  onClick={() => create({ kind: newKind })}
+                />
+              )}
             </header>
             <Divider />
           </>
@@ -1863,23 +1878,6 @@ function MemberPages({ route, send, request }: Props) {
 /** Apart from the view, which needn't render on every press. */
 function FooterHints({ hints, onPress }: { hints: PageHint[]; onPress: (keys: string) => void }) {
   return useHeldInPress(hints).map((h) => <KeyHint key={h.action} keys={h.keys} label={h.label} onPress={onPress} />);
-}
-
-/** A page's primary New button, opening the New dialog on its kind; narrow screens show its icon. */
-function NewButton({
-  kind,
-  iconOnly,
-  onClick,
-}: {
-  kind: NewKind;
-  iconOnly: boolean;
-  onClick: (request: NewRequest) => void;
-}) {
-  return (
-    <Button variant="primary" size="sm" icon={<Plus />} iconOnly={iconOnly} onClick={() => onClick({ kind })}>
-      {NEW_LABELS[kind]}
-    </Button>
-  );
 }
 
 interface LiveCtx {

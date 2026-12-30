@@ -44,7 +44,6 @@ import type {
 } from '../../generated/protocol';
 import type { ClientMessage, ControlRequest } from '../../protocol/messages';
 import { useStore } from '../../state/store';
-import { FIT } from '../../lib/location';
 import { formatSince } from '../../lib/agentGroups';
 import {
   taskRef,
@@ -236,14 +235,8 @@ export function useTasksLayout() {
   return [layout, set] as const;
 }
 
-/** Switches between the list and the timeline. */
-export function TasksLayoutSwitch({
-  layout,
-  onChange,
-}: {
-  layout: TasksLayout;
-  onChange: (layout: TasksLayout) => void;
-}) {
+/** Switches between the list and the timeline, in the page where there is no location bar. */
+function TasksLayoutSwitch({ layout, onChange }: { layout: TasksLayout; onChange: (layout: TasksLayout) => void }) {
   return (
     <SegmentedControl
       label="Tasks layout"
@@ -517,7 +510,6 @@ export function TasksView({
   const [rowTimeMode, setRowTimeMode] = useTimeMode('task', 'wall');
   // Narrow screens show the list or one task, full width.
   const narrow = useOnePane();
-  const toolbarInPage = useStore((s) => s.locationFit >= FIT.toolbar);
   // The timeline shows a task only once one is chosen; the list on wide screens, the first shown.
   const fallback = narrow || timeline ? undefined : visible[0];
   const selected = tasks.find((task) => task.id === selectedId) ?? fallback;
@@ -1534,7 +1526,7 @@ export function TasksView({
   );
   const toolbar = (
     <div className="flex shrink-0 flex-col gap-2">
-      {(narrow || toolbarInPage) && (
+      {narrow && (
         <TasksLayoutSwitch
           layout={layout}
           onChange={(next) => {

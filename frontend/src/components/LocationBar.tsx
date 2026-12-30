@@ -1,27 +1,35 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { createPortal, flushSync } from 'react-dom';
+import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { Box, ChevronDown, Cog } from 'lucide-react';
 import { useStore } from '../state/store';
 import type { ClientMessage } from '../protocol/messages';
 import type { SessionSnapshot } from '../generated/protocol';
 import { ladderOf } from '../lib/ladder';
-import { FIT, sessionMenuOpen, windowLinks } from '../lib/location';
+import { fitSession, sessionMenuOpen, windowLinks } from '../lib/location';
 import { getPrefix, getSessionSort } from '../state/configDefaults';
 import { sortSessions } from '../state/sessionMru';
 import { runAction } from '../hooks/useKeybindings';
+import { useWindowList } from '../hooks/useWindowList';
 import { SYSTEM_SESSION_TIP } from '../state/sessionNavigation';
 import { PAGE_TITLES, sessionPath, type PageRoute } from '../lib/views';
-import { Button, ButtonLink } from '../ui/Button';
-import { cn } from '../ui/cn';
-import { ArmedKey } from '../ui/KeyHint';
+import {
+  DotButton,
+  DotDisplay,
+  DotKey,
+  DotLink,
+  DotPortal,
+  DotRow,
+  DotSlot,
+  DotText,
+  DotTitle,
+  DotWindows,
+  useDotDisplay,
+  windowLabel,
+} from '../ui/DotDisplay';
+import type { DotLabel } from '../ui/dotText';
 import { Menu, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../ui/Menu';
-import { Heading, Text } from '../ui/Text';
-import { Token } from '../ui/Token';
+import { Text } from '../ui/Text';
 import { Tooltip } from '../ui/Tooltip';
-import { useChatMenuState } from './ChatMenu';
-import { MultipassButton } from './MultipassButton';
-import { WindowTabs, WindowTools } from './WindowControls';
 
 type Send = (message: ClientMessage) => void;
 
@@ -35,97 +43,90 @@ export function LocationBar({
   sessionId: string | null;
   send: Send;
 }) {
-  const ladder = useStore(ladderOf);
   const session = useStore((s) => (route ? undefined : s.allSessions.find((item) => item.id === sessionId)));
-  const config = useStore((s) => s.config);
-  const prefixActive = useStore((s) => s.prefixActive);
-  const setActionsSlot = useStore((s) => s.setLocationActionsSlot);
-  const prefix = getPrefix(config);
-  const active = session?.windows[session.active_window];
-  const links = active ? windowLinks(ladder, active.id) : [];
-  const chat = useChatMenuState(session);
-  const controls =
-    route?.page ?? JSON.stringify([!!config?.browser, !!config?.multipass, chat.hasChat || chat.agents.length > 0]);
-  const { navRef, fit } = useFit(
-    JSON.stringify([
-      session?.name,
-      session?.runtime.type,
-      !!session?.owner,
-      active?.id,
-      session?.windows.map((w) => [w.name, !!w.zoomed_pane, w.panes.map((p) => [p.agent_status.state, !!p.unread])]),
-      links.map((link) => link.label),
-      prefix,
-    ]),
-    controls,
-  );
   return (
-    <div
-      className={cn('flex min-w-0 items-center gap-2 px-2 pointer-coarse:min-h-11', route && 'min-h-9 py-1')}
-      data-location-bar={route ? 'page' : 'window'}
-    >
-      <nav aria-label="Location" className="flex min-w-0 flex-1 items-center gap-2">
-        <div ref={navRef} className="min-w-0 flex-1" data-location-start>
-          <div className="flex w-max items-center gap-2">
-            {route ? (
-              <Heading level={2} size={4} className="whitespace-nowrap" data-page-title>
-                {PAGE_TITLES[route.page]}
-              </Heading>
-            ) : (
-              session && (
-                <>
-                  <SessionMenu session={session} send={send} maxWidth={fit.session} />
-                  {session.owner && (
-                    <Tooltip content={SYSTEM_SESSION_TIP}>
-                      <Token color="teal" icon={<Cog />}>
-                        system
-                      </Token>
-                    </Tooltip>
-                  )}
-                  <WindowTabs session={session} send={send} soft maxWidth={fit.tabs} />
-                </>
-              )
-            )}
-          </div>
-        </div>
-        {/* Keep the prefix's room even while hidden. */}
-        <span
-          className={cn('flex flex-none items-center', !prefixActive && 'invisible')}
-          aria-hidden={!prefixActive || undefined}
-        >
-          <ArmedKey keys={prefix} />
-        </span>
-        {links.length > 0 && (
-          <div className="flex flex-none gap-1">
-            {links.map(({ label, title, route }) => (
-              <ButtonLink
-                key={label}
-                to={route}
-                size="sm"
-                className="px-1.5"
-                aria-label={`${label} ${title}`}
-                tooltip={title}
-              >
-                <Text variant="inherit" mono>
-                  {label}
-                </Text>
-              </ButtonLink>
-            ))}
-          </div>
-        )}
-      </nav>
-      {session ? (
-        <div role="toolbar" aria-label="Terminal controls" className="flex flex-none items-center gap-1">
-          <MultipassButton />
-          <WindowTools session={session} send={send} compact={fit.wider.length >= FIT.compact} />
-        </div>
-      ) : (
-        <div ref={setActionsSlot} className="flex flex-none items-center gap-2" data-location-actions />
-      )}
-    </div>
+    <DotDisplay data-location-bar={route ? 'page' : 'window'}>
+      {route ? <PageBar route={route} /> : session && <SessionBar session={session} send={send} />}
+    </DotDisplay>
   );
 }
 
-function SessionMenu({ session, send, maxWidth }: { session: SessionSnapshot; send: Send; maxWidth?: number }) {
+function PageBar({ route }: { route: PageRoute }) {
+  const prefix = useStore((s) => getPrefix(s.config));
+  const prefixActive = useStore((s) => s.prefixActive);
+  const setActionsSlot = useStore((s) => s.setLocationActionsSlot);
+  return (
+    <>
+      <nav aria-label="Location">
+        <DotRow side="start">
+          <DotTitle data-page-title>{PAGE_TITLES[route.page]}</DotTitle>
+        </DotRow>
+      </nav>
+      <DotRow side="end">
+        <DotKey keys={prefix} active={prefixActive} />
+        <DotSlot onSlot={setActionsSlot} data-location-actions />
+      </DotRow>
+    </>
+  );
+}
+
+function SessionBar({ session, send }: { session: SessionSnapshot; send: Send }) {
+  const { cols } = useDotDisplay();
+  const ladder = useStore(ladderOf);
+  const prefix = useStore((s) => getPrefix(s.config));
+  const prefixActive = useStore((s) => s.prefixActive);
+  const { windows, current, choose } = useWindowList(session, send);
+  const links = session.windows.map(({ id }) => windowLinks(ladder, id));
+  const fit = fitSession(cols, {
+    session: sessionLabel(session),
+    system: !!session.owner,
+    prefix,
+    windows: windows.map(windowLabel),
+    links: links.map((links) => links.map(({ label }) => label)),
+    active: session.active_window,
+  });
+  return (
+    <nav aria-label="Location">
+      <DotRow side="start">
+        <SessionMenu session={session} send={send} text={fit.session.text} />
+        {fit.system && (
+          <Tooltip content={SYSTEM_SESSION_TIP}>
+            <DotText color="teal">system</DotText>
+          </Tooltip>
+        )}
+      </DotRow>
+      <DotWindows
+        label="Windows"
+        list={session.id}
+        windows={windows}
+        value={current}
+        onChange={choose}
+        left={fit.left}
+        right={fit.right}
+      />
+      <DotKey keys={prefix} active={prefixActive} left={fit.prefix} />
+      <DotRow side="end">
+        {links[session.active_window]
+          ?.filter(({ label }) => fit.links.includes(label))
+          .map(({ label, title, route }) => (
+            <DotLink key={label} to={route} title={title}>
+              {label}
+            </DotLink>
+          ))}
+      </DotRow>
+    </nav>
+  );
+}
+
+const sandboxed = (session: SessionSnapshot) => session.runtime.type === 'multipass';
+
+const sessionLabel = (session: SessionSnapshot, open = false): DotLabel => ({
+  text: session.name,
+  marks: [...(sandboxed(session) ? (['box'] as const) : []), open ? 'up' : 'down'],
+});
+
+/** `text` is the session's name, perhaps cut. */
+function SessionMenu({ session, send, text }: { session: SessionSnapshot; send: Send; text: string }) {
   const navigate = useNavigate();
   const sessions = useStore((s) => s.allSessions);
   const sort = useStore((s) => getSessionSort(s.config));
@@ -168,8 +169,7 @@ function SessionMenu({ session, send, maxWidth }: { session: SessionSnapshot; se
   };
   const action = (name: string) =>
     runAction(name, session.id, send, (name) => navigate(`/s/${encodeURIComponent(name)}`));
-  const sandbox = session.runtime.type === 'multipass';
-  const label = sandbox ? `${session.name}, sandboxed` : session.name;
+  const label = sandboxed(session) ? `${session.name}, sandboxed` : session.name;
   return (
     <Menu
       label={label}
@@ -178,23 +178,14 @@ function SessionMenu({ session, send, maxWidth }: { session: SessionSnapshot; se
       onOpenChange={show}
       filter={{ label: 'Filter sessions', value: query, onChange: setQuery, target, ref: filter }}
       trigger={
-        <Button
-          variant="ghost"
-          size="sm"
-          icon={sandbox ? <Box /> : undefined}
-          aria-label={label}
-          tooltip={maxWidth != null ? session.name : undefined}
+        <DotButton
+          label={label}
+          text={text}
+          marks={sessionLabel(session, open).marks}
+          bright
+          tooltip={text !== session.name && session.name}
           data-session-menu={session.id}
-        >
-          <span className="flex items-center gap-1.5">
-            <span className="block truncate" style={{ maxWidth }} data-session-name>
-              <Text variant="inherit" mono>
-                {session.name}
-              </Text>
-            </span>
-            <ChevronDown aria-hidden />
-          </span>
-        </Button>
+        />
       }
     >
       {/* The actions stay in view below it. */}
@@ -227,131 +218,8 @@ function SessionMenu({ session, send, maxWidth }: { session: SessionSnapshot; se
   );
 }
 
-interface Fit {
-  key: string;
-  controls: string;
-  /** Measured widths of the wider control rows, indexed by FIT level. */
-  wider: number[];
-  tabs?: number;
-  session?: number;
-  navWidth?: number;
-}
-
-function refit({ key, controls, wider }: Fit): Fit {
-  return { key, controls, wider };
-}
-
-/** Follow a focused control only when changing rows removes it. */
-function useFitFocus(level: number, applied: number) {
-  const lastTool = useRef<string | null>(null);
-  const restore = useRef<(() => void) | null>(null);
-  useLayoutEffect(() => {
-    if (applied !== level) return;
-    const focus = restore.current;
-    restore.current = null;
-    if (document.activeElement === document.body) focus?.();
-  });
-  return (actions: Element, next: number) => {
-    const active = document.activeElement;
-    if (!active) return;
-    if (actions.matches('[role="toolbar"]') && actions.contains(active)) {
-      if (next === FIT.compact) lastTool.current = active.getAttribute('aria-label');
-      restore.current = () => {
-        const label = next === FIT.compact ? 'Tools' : lastTool.current;
-        const buttons = [...actions.querySelectorAll<HTMLButtonElement>(':scope > button')];
-        (buttons.find((button) => button.getAttribute('aria-label') === label) ?? buttons[0])?.focus();
-      };
-    } else if ((level === FIT.toolbar) !== (next === FIT.toolbar)) {
-      const destination = next === FIT.toolbar ? '[data-pages-view]' : '[data-location-actions]';
-      if (active.closest('[data-page-action="tasks-layout"]')) {
-        const value = active.getAttribute('data-value');
-        restore.current = () => {
-          document
-            .querySelector<HTMLElement>(`${destination} [data-page-action="tasks-layout"] [data-value="${value}"]`)
-            ?.focus();
-        };
-      }
-    }
-  };
-}
-
-/** Measure the session and tabs or page title without replacing the current controls. */
-function useFit(key: string, controls: string) {
-  const navRef = useRef<HTMLDivElement>(null);
-  const [state, setState] = useState<Fit>({ key, controls, wider: [] });
-  const fit: Fit =
-    state.controls === controls && state.key === key
-      ? state
-      : { key, controls, wider: state.controls === controls ? state.wider : [] };
-  const level = fit.wider.length;
-  const applied = useStore((s) => s.locationFit);
-  const setApplied = useStore((s) => s.setLocationFit);
-  const rememberFocus = useFitFocus(level, applied);
-  useLayoutEffect(() => () => setApplied(0), [setApplied]);
-  useLayoutEffect(() => {
-    const nav = navRef.current;
-    if (!nav) return;
-    const observer = new ResizeObserver(() => {
-      const width = nav.getBoundingClientRect().width;
-      setState((prev) => (prev.navWidth === width ? prev : refit(prev)));
-    });
-    observer.observe(nav);
-    const fontsChanged = () => setState(refit);
-    document.fonts.addEventListener('loadingdone', fontsChanged);
-    return () => {
-      observer.disconnect();
-      document.fonts.removeEventListener('loadingdone', fontsChanged);
-    };
-  }, []);
-  useLayoutEffect(() => {
-    const nav = navRef.current;
-    if (!nav) return;
-    // Portaled page actions follow the store one render later.
-    if (applied !== level) {
-      setApplied(level);
-      return;
-    }
-    const width = nav.getBoundingClientRect().width;
-    if (fit.navWidth != null) {
-      if (fit.navWidth !== width) setState(refit(fit));
-      return;
-    }
-
-    const over = nav.firstElementChild!.getBoundingClientRect().width - width;
-    const tabs = nav.querySelector('[aria-label="Windows"]');
-    if (fit.tabs == null) {
-      const actions = nav.closest('[data-location-bar]')!.querySelector('[role="toolbar"], [data-location-actions]')!;
-      const actionWidth = actions.getBoundingClientRect().width;
-      // Try wider rows from their measured widths. A trial mount would close Tools.
-      const wider = fit.wider.findIndex((size) => over + size - actionWidth <= 0);
-      if (wider !== -1) {
-        rememberFocus(actions, wider);
-        setState({ key, controls, wider: fit.wider.slice(0, wider) });
-        return;
-      }
-      if (
-        over > 0 &&
-        (level === 0 || (level === FIT.compact && actions.querySelector('[data-page-action="tasks-layout"]')))
-      ) {
-        rememberFocus(actions, level + 1);
-        setState({ key, controls, wider: [...fit.wider, actionWidth] });
-        return;
-      }
-      if (over > 0 && tabs) {
-        // Leave room for the window number between two 28px scroll arrows.
-        setState({ ...fit, tabs: Math.max(112, Math.floor(tabs.getBoundingClientRect().width - over)) });
-        return;
-      }
-    }
-    const name = nav.querySelector('[data-session-name]');
-    const session = over > 0 && name ? Math.max(0, Math.floor(name.getBoundingClientRect().width - over)) : undefined;
-    setState({ ...fit, navWidth: width, session });
-  });
-  return { navRef, fit };
-}
-
 /** A page's actions, shown in the location bar where there is one; else nothing (the page shows its own). */
 export function LocationActions({ children }: { children: ReactNode }) {
   const slot = useStore((s) => s.locationActionsSlot);
-  return slot ? createPortal(children, slot) : null;
+  return slot && <DotPortal slot={slot}>{children}</DotPortal>;
 }

@@ -14,6 +14,7 @@ import {
   holdLimitResumes,
   launchBrowser,
   poll,
+  runFromCommands,
   schemeOr,
   section,
   settled,
@@ -2467,26 +2468,20 @@ try {
   await until('the new chat is active', async () => (await activeChat()) !== null);
   const activeChatPane = (await activeChat())!;
   await surface(page, activeChatPane).waitFor();
-  const chatButton = page
-    .getByRole('toolbar', { name: 'Terminal controls' })
-    .getByRole('button', { name: 'Chat', exact: true });
-  const chatMenu = async (item: string) => {
-    await chatButton.click();
-    await page.getByRole('menuitem', { name: item, exact: true }).click();
-  };
-  await chatMenu('Hide chat');
+  await runFromCommands(page, 'Toggle chat');
   await until(
     'the chat hidden',
     async () => (await surface(page, activeChatPane).getAttribute('aria-hidden')) === 'true',
   );
-  await chatMenu('Show chat');
+  await runFromCommands(page, 'Toggle chat');
   await until(
     'the chat shown',
     async () => (await surface(page, activeChatPane).getAttribute('aria-hidden')) !== 'true',
   );
   before = started('agy');
-  await chatMenu('Antigravity CLI');
-  await until('a chat from the button', () => started('agy') > before);
+  await runFromCommands(page, 'New chat');
+  await picker.getByRole('button', { name: 'Antigravity CLI', exact: true }).click();
+  await until('a chat from Commands', () => started('agy') > before);
 
   await page.setViewportSize({ width: 700, height: 900 });
   const narrowTools = page.getByRole('toolbar', { name: 'Terminal controls' }).getByRole('button', { name: 'Tools' });
@@ -2501,9 +2496,8 @@ try {
     const { useStore } = await import('/src/state/store.tsx' as string);
     useStore.setState((state: { config: object }) => ({ config: { ...state.config, chat_agents: [] } }));
   });
-  await chatMenu('Hide chat');
+  await runFromCommands(page, 'Toggle chat');
   await page.locator(`[data-pane-id="${first}"] [data-pane-terminal]`).click();
-  await chatButton.waitFor({ state: 'hidden' });
   await prefixA();
   await page
     .getByRole('region', { name: 'Notifications' })
