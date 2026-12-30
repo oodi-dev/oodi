@@ -407,6 +407,12 @@ several controls that name themselves. On touchscreens, fields are 44px high.
 control: `label`, `tip`, `description`, `error`, `disabledReason`. A
 `SegmentedControl`'s options can't have descriptions, so explain them in its
 `tip`, and take a `Selector` for longer labels. Disabled ones keep the focus.
+
+For a compact toolbar, use `SegmentedControl` with `iconOnly` and give every
+option an `icon`. Its `label` names the radio and appears in a tooltip on hover
+and keyboard focus. A disabled reason follows the label in the tooltip.
+Without `iconOnly`, labels stay visible alongside any icons.
+
 A `Checkbox` with `end`, such as an agent's state, is a row that is pressed
 anywhere. A long `end` goes below the label.
 

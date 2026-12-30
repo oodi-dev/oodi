@@ -1,5 +1,5 @@
 import { cva, type VariantProps } from 'class-variance-authority';
-import { useId, type ComponentProps, type ReactNode } from 'react';
+import { useId, type ComponentProps, type ReactElement, type ReactNode } from 'react';
 import { cn } from './cn';
 import { Field, splitField, type FieldProps } from './Field';
 import { moveFocus } from './roving';
@@ -10,7 +10,7 @@ const segment = cva(
     'text-secondary select-none not-aria-disabled:cursor-pointer not-aria-disabled:not-aria-checked:hover:veil-hover ' +
     'not-aria-disabled:not-aria-checked:active:veil-pressed aria-checked:bg-neutral aria-checked:text-primary ' +
     "forced-colors:aria-checked:outline [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-  { variants: { size: { sm: 'px-2', md: 'px-3' } } },
+  { variants: { iconOnly: { true: 'pointer-coarse:min-w-11' }, size: { sm: 'px-2', md: 'px-3' } } },
 );
 
 const track = cva('flex w-fit max-w-full rounded-md border border-border-strong bg-surface p-px', {
@@ -20,13 +20,12 @@ const track = cva('flex w-fit max-w-full rounded-md border border-border-strong 
   },
 });
 
-export interface SegmentedControlProps<T extends string>
+interface ControlProps<T extends string>
   extends
     Omit<FieldProps, 'required'>,
     Pick<VariantProps<typeof segment>, 'size'>,
     Omit<ComponentProps<'div'>, keyof FieldProps | 'onChange' | 'children' | 'role'> {
   fill?: boolean;
-  options: readonly { value: T; label: string; icon?: ReactNode }[];
   value: T | null;
   /** Called for the current value too, which sets a default that was only shown. */
   onChange: (value: T) => void;
@@ -36,10 +35,29 @@ export interface SegmentedControlProps<T extends string>
   disabledReason?: string;
 }
 
+type Option<T extends string> = { value: T; label: string };
+
+export type SegmentedControlProps<T extends string> = ControlProps<T> &
+  (
+    | { iconOnly?: false; options: readonly (Option<T> & { icon?: ReactNode })[] }
+    | { iconOnly: true; options: readonly (Option<T> & { icon: ReactElement })[] }
+  );
+
 /** One of two to four choices with short labels, all in view. `data-*` and the like go to the control. */
 export function SegmentedControl<T extends string>(props: SegmentedControlProps<T>) {
   const { field, rest } = splitField(props);
-  const { options, fill, value, onChange, size = 'md', disabled = false, disabledReason, onKeyDown, ...native } = rest;
+  const {
+    options,
+    iconOnly,
+    fill,
+    value,
+    onChange,
+    size = 'md',
+    disabled = false,
+    disabledReason,
+    onKeyDown,
+    ...native
+  } = rest;
   const messageId = useId();
   const reason = disabled ? disabledReason : undefined;
   const said = !!(field.error || field.warning || reason) || field.description != null;
@@ -47,7 +65,7 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
   const stop = options.some((option) => option.value === value) ? value : options[0]?.value;
   return (
     <Field {...field} group messageId={messageId} reason={reason}>
-      <Tooltip content={reason} isLabel>
+      <Tooltip content={iconOnly ? undefined : reason} isLabel>
         <div
           aria-describedby={said ? messageId : undefined}
           {...native}
@@ -63,22 +81,32 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
             if (next !== undefined && next !== value) onChange(next);
           }}
         >
-          {options.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              role="radio"
-              data-value={option.value}
-              aria-checked={option.value === value}
-              aria-disabled={disabled || undefined}
-              tabIndex={option.value === stop ? 0 : -1}
-              className={segment({ size })}
-              onClick={() => !disabled && onChange(option.value)}
-            >
-              {option.icon}
-              <span className="truncate">{option.label}</span>
-            </button>
-          ))}
+          {options.map((option) => {
+            const button = (
+              <button
+                key={option.value}
+                type="button"
+                role="radio"
+                data-value={option.value}
+                aria-label={iconOnly ? option.label : undefined}
+                aria-checked={option.value === value}
+                aria-disabled={disabled || undefined}
+                tabIndex={option.value === stop ? 0 : -1}
+                className={segment({ size, iconOnly })}
+                onClick={() => !disabled && onChange(option.value)}
+              >
+                {option.icon}
+                {!iconOnly && <span className="truncate">{option.label}</span>}
+              </button>
+            );
+            return iconOnly ? (
+              <Tooltip key={option.value} content={reason ? `${option.label} — ${reason}` : option.label} isLabel>
+                {button}
+              </Tooltip>
+            ) : (
+              button
+            );
+          })}
         </div>
       </Tooltip>
     </Field>
