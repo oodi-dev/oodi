@@ -60,14 +60,20 @@ inside the VM to install its hooks and skill. Automatic setup runs once per
 oodi version. Log in to each agent once in the VM. Sandboxed sessions share
 that login.
 
-The location bar's box button shows the instance's state, CPUs, memory, and
+**Sandbox** in the command palette shows the instance's state, CPUs, memory, and
 disk, and starts, stops, restarts, or deletes it (`multipass delete --purge`),
-which you'd do to start over or apply new `[multipass]` settings. When the
+which you'd do to start over or apply new `[multipass]` settings. Bind a key to
+`sandbox` under `[keys]` to open it faster. When the
 instance stops or is deleted, sandboxed panes stay open and offer to start or
 create it again: press Enter. Sessions and their layouts are kept.
 
-While a session uses the sandbox, a dot beside the button shows its health,
-checked every 20 seconds:
+While a session uses the sandbox, oodi checks it every 20 seconds and notifies you
+when it stops answering. This usually means the VM crashed, for example when
+resuming from suspend failed. Pick **Show sandbox** and then **Force stop**, which
+kills the VM without shutting it down; start it again, or open a sandboxed pane.
+
+In narrow windows, the box button in the status bar opens the same controls. The
+dot beside it shows the health:
 
 | Dot | Meaning |
 | --- | --- |
@@ -75,10 +81,6 @@ checked every 20 seconds:
 | Yellow | Starting or stopping. |
 | Gray | Stopped, suspended, or not created yet. |
 | Red | Not answering, though Multipass says it runs, or Multipass failed. |
-
-A red dot usually means the VM crashed, for example when resuming from
-suspend failed. The button's menu then offers **Force stop**, which kills the
-VM without shutting it down; start it again, or open a sandboxed pane.
 
 ## Your shell config
 
@@ -132,7 +134,7 @@ copy = ["~/.config/fish"]   # into the instance's home when a pane starts
 ```
 
 All but `shell` and `copy` apply when oodi creates the instance. To change
-them later, delete it from the location bar (or run `multipass delete --purge
+them later, delete it with the **Sandbox** command (or run `multipass delete --purge
 oodi-sandbox`); the next sandboxed pane creates it again.
 
 A `cloud-init` of your own replaces oodi's, which runs

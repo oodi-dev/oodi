@@ -40,8 +40,9 @@ sessions survive; the wrapper ignores the terminal's job-control signals while
 the shell runs. `[multipass] copy` lists home files sent as a ustar archive
 (symlinks followed) on each start, skipped when its hash matches the guest's
 `COPIED`. `GET /api/multipass` (`InstanceStatus`) and `POST
-/api/multipass/{start,stop,restart,delete}` back the status bar's
-`MultipassButton`; actions refuse while a pane holds the setup lock. Files reach Multipass on stdin (`--cloud-init -`,
+/api/multipass/{start,stop,restart,delete}` back `SandboxPanel`, which the
+`sandbox` action opens in a dialog and the narrow status bar's `MultipassButton` in a popover. `useControlSocket`
+shows one notification when the heartbeat starts to fail. Actions refuse while a pane holds the setup lock. Files reach Multipass on stdin (`--cloud-init -`,
 `write_in`), never by host path: snap Multipass can't read the host's `/tmp`
 or hidden directories.
 

@@ -60,7 +60,7 @@ are in `api.rs`. `[chat]` holds `default-agent`, `permissions` (`ask`,
 `accept-edits`, `auto`, `bypass`; `auto` is each agent's auto mode, for Codex
 the `auto_review` approvals reviewer), and `*-args`. `ClientConfig.chat_agents` lists the
 agents whose CLI `agents.rs` finds (as plan limits do, the shell's `PATH` asked
-once at startup), for the `new-chat` picker and the status bar's `ChatMenu`;
+once at startup), for the `new-chat` picker and the narrow status bar's Tools menu;
 sandboxed sessions use the guest shell's list from `SandboxHealth.chat_agents`,
 checked by the heartbeat. Markdown never renders raw HTML,
 links open with `noopener`, and remote images aren't loaded. Drivers report

@@ -712,7 +712,7 @@ messages after input. The third leaves out the animation frame loop behind
 
 ### Window switching
 
-`window-switch-bench.ts` clicks the status bar's window tabs in a session of six
+`window-switch-bench.ts` selects windows in the location bar (status bar at 760 px) in a session of six
 quiet, identical windows, on a fresh stack per run (default five) and fixture.
 Fixtures add 1 × 1, 6 × 5, 24 × 5 or 6 × 20 unrelated sessions × windows, each
 with an idle shell. Each fixture runs with one viewing tab, with two on the same

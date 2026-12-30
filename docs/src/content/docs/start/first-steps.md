@@ -35,10 +35,10 @@ for warning or an octagon for critical.
 
 The nav also shows a reconnecting spinner and the
 [tailnet](../features/remote-access.mdx) button when they apply, and buttons
-for appearance, settings, key bindings, and About. Its arrow button collapses
+for appearance, settings, key bindings, the [key overlay](../features/key-overlay.md), and About. Its arrow button collapses
 it to icons. The [location bar](../agents/index.md#location-bar) above the
-panes shows the session and numbered tabs for all its windows. Workspace
-windows also have links to their epic, task and workspace beside the tools.
+panes shows the session and its numbered windows, with the current one in the
+middle. Workspace windows also have links to their epic, task and workspace.
 On narrow screens the status bar below the panes holds the tabs and tools.
 
 - `<prefix> + ?` lists every key binding.
@@ -66,7 +66,7 @@ Press the [prefix](../configuration/keybindings.md) twice to send it to the shel
 
 ## Windows
 
-Switch windows from the window tabs or with these keys.
+Switch windows in the location bar or with these keys.
 
 | Key                    | Action                               |
 | ---------------------- | ------------------------------------ |

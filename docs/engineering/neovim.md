@@ -93,7 +93,7 @@ server (`POST /api/panes/{id}/open-editor`, `--kind` overriding the setting): wi
 and broadcasts `open_nvim` to show the surface; otherwise, or outside oodi, it
 execs `$EDITOR`.
 `ClientConfig.editors` lists the editors the server can run (`nvim::available`,
-`vscode::available`); the status bar shows a button for the configured
+`vscode::available`); the narrow status bar's Tools menu lists the configured
 one, or for another editor that covers the pane (`paneEditor`), and the unbound `editor-native`/`editor-neovim`/`editor-vscode` actions toggle
 one regardless of `editor`. A built-in editor's button opens a menu to show or
 hide it or shut its server down (`shut_down_editor`, also the unbound
