@@ -72,6 +72,34 @@ const sortWindows = (phone: Page, window_sort: string) =>
   }, window_sort);
 const typing = (page: Page) => page.evaluate(() => !!document.activeElement?.closest('[data-pane-terminal]'));
 
+function paneConnections(phone: Page) {
+  const sockets: string[] = [];
+  phone.on('websocket', (socket) => {
+    const id = new URL(socket.url()).pathname.match(/^\/ws\/pane\/(.+)/)?.[1];
+    if (id) sockets.push(id);
+  });
+  return sockets;
+}
+
+async function delayReplies(phone: Page) {
+  let held: Promise<void> | undefined;
+  await phone.routeWebSocket(/\/ws\/control/, (socket) => {
+    const server = socket.connectToServer();
+    server.onMessage(async (message) => {
+      if (held) await held;
+      socket.send(message);
+    });
+  });
+  return () => {
+    const gate = Promise.withResolvers<void>();
+    held = gate.promise;
+    return () => {
+      held = undefined;
+      gate.resolve();
+    };
+  };
+}
+
 /** As a notification's press does. */
 const goToPane = (page: Page, pane: string) =>
   page.evaluate(async (pane) => {
@@ -252,15 +280,7 @@ try {
       });
       const phone = await context.newPage();
       phone.on('pageerror', (error) => errors.push(error.message));
-      let hold = false;
-      const release = Promise.withResolvers<void>();
-      await phone.routeWebSocket(/\/ws\/control/, (socket) => {
-        const server = socket.connectToServer();
-        server.onMessage(async (message) => {
-          if (hold) await release.promise;
-          socket.send(message);
-        });
-      });
+      const pause = await delayReplies(phone);
       const base = `/s/${encodeURIComponent(names.session.name)}/w/`;
       await phone.goto(url + base + 'archive');
       const strip = place(phone).getByRole('group', { name: `Windows of ${names.session.name}` });
@@ -271,14 +291,13 @@ try {
       assert.equal(await tabs.count(), 2);
       assert.match(await tabs.first().innerText(), /^0 /);
       const shell = (await tabs.first().innerText()).slice(2);
-      hold = true;
+      const release = pause();
       await tabs.first().tap();
       await phone.waitForURL(url + base + encodeURIComponent(shell));
       assert.equal(await tabs.first().getAttribute('aria-current'), 'true');
       await archive.tap();
       await phone.waitForURL(url + base + 'archive');
-      hold = false;
-      release.resolve();
+      release();
       await settled(phone);
       assert.equal(await archive.getAttribute('aria-current'), 'true');
       await title(phone).getByText(/window archive$/).waitFor();
@@ -292,6 +311,30 @@ try {
       await poll(async () => (await tabs.first().innerText()) === `0 ${shell}`);
       await phone.close();
       const removed = await fetch(`${url}/api/windows/${extra.pane.window_id}`, { method: 'DELETE', headers });
+      assert(removed.ok);
+    });
+
+    await step(`${name}: only the last pane chosen in Terminals opens on a slow connection`, async () => {
+      const other = await post<{ id: string; pane_id: string }>('/sessions', { name: 'other', window_name: 'tests' });
+      await post(`/panes/${other.pane_id}/split`, { direction: 'right', select: false });
+      const phone = await context.newPage();
+      const sockets = paneConnections(phone);
+      const pause = await delayReplies(phone);
+      await phone.goto(url + '/terminals');
+      const first = phone.getByRole('list', { name: 'homelab' }).getByRole('button', { name: /^2 panes in / });
+      await first.waitFor();
+      await settled(phone);
+      const release = pause();
+      for (const trigger of [first, phone.getByRole('button', { name: '2 panes in tests' })]) {
+        await trigger.tap();
+        await phone.getByRole('menuitem', { name: /^Pane 0/ }).tap();
+      }
+      release();
+      await at(phone, '/s/other/w/tests');
+      await poll(() => sockets.length > 0);
+      assert.deepEqual(sockets, [other.pane_id]);
+      await phone.close();
+      const removed = await fetch(`${url}/api/sessions/${other.id}`, { method: 'DELETE', headers });
       assert(removed.ok);
     });
 
@@ -310,11 +353,7 @@ try {
       await command(desktop, { type: 'zoom_pane', session_id: lab.id, pane_id: lab.pane_id });
       await desktop.locator(visible(top)).waitFor({ state: 'hidden' });
       const phone = await open(context, '/terminals');
-      const sockets: string[] = [];
-      phone.on('websocket', (socket) => {
-        const id = new URL(socket.url()).pathname.match(/^\/ws\/pane\/(.+)/)?.[1];
-        if (id) sockets.push(id);
-      });
+      const sockets = paneConnections(phone);
       const map = phone.getByRole('menu', { name: 'Panes in build' });
       const items = map.getByRole('menuitem');
       const item = (number: number) => map.getByRole('menuitem', { name: new RegExp(`^Pane ${number}\\b`) });

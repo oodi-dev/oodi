@@ -519,6 +519,7 @@ two plain windows and the keyboard is closed. Keep the session's last
 complete strip during reconnect and wait for `workspacesLoaded` before
 accepting presses. A press replaces the entry through `openPlace`. Mark
 the pending window so a second press can undo the first before its reply.
+Reveal it again if sorting by last use moves it after the reply.
 
 A split's header and its Terminals row open the same `PaneMap` sheet.
 Use the full width even when the phone's height caps the map on its side.
@@ -528,7 +529,8 @@ of window closes the header sheet. Within a window, update it in place as
 panes change. Check live IDs on release. In the header send `select_pane`
 without navigating so `usePhonePane` records the choice. From Terminals send
 `switch_window` first and wait for the pane selection reply before navigating,
-so an intermediate pane doesn't connect. Both previews use layout data alone.
+so an intermediate pane doesn't connect. Only the latest choice may navigate.
+Both previews use layout data alone.
 
 **Chat in a window.** The place names the agent and opens the window list.
 **Terminal** opens the same pane with `?terminal`. The return link is **Back
