@@ -386,14 +386,21 @@ export function DotWindows({ label, list, windows, value, onChange, left, right 
               aria-current={index === at || undefined}
               tabIndex={index === stop ? 0 : -1}
               className={cn('absolute', item ? 'focus-ring-inset inset-y-0 cursor-pointer select-none' : 'sr-only')}
-              // A dot wider on each side, so the focus ring clears the block.
-              style={item && { left: px(item.x - 1), width: px(item.width + 2) }}
+              // The current one is a dot wider on each side, so the focus ring clears the block.
+              style={item && { left: px(item.x - +!item.slot), width: px(item.width + 2 * +!item.slot) }}
               onClick={() => onChange(id)}
             >
               <span className="sr-only">
                 {labels[index].text}
                 {windows[index].zoomed && ' ⛶'}
-                {state && <span role="img" aria-label={state.label} data-state-shape={state.shape} />}
+                {state && (
+                  <span
+                    role="img"
+                    aria-label={state.label}
+                    data-state-shape={state.shape}
+                    className="inline-block size-px"
+                  />
+                )}
               </span>
             </button>
           </Tooltip>

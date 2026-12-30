@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { expectSegmentsFit, launchBrowser, poll, waitForAsync } from './browser-test-utils';
+import { expectSegmentsFit, launchBrowser, poll, runFromCommands, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const backendUrl = process.env.OODI_TEST_BACKEND_URL;
@@ -146,16 +146,13 @@ try {
   );
   console.log('PASS the pane creates the instance, mounts, and enters it with the guest token');
 
-  const chatButton = page
-    .getByRole('toolbar', { name: 'Terminal controls' })
-    .getByRole('button', { name: 'Chat', exact: true });
-  await chatButton.click({ timeout: 30_000 });
-  const chatMenu = page.getByRole('menu');
-  await chatMenu.getByRole('menuitem', { name: 'Antigravity CLI', exact: true }).waitFor();
-  assert.equal(await chatMenu.getByRole('menuitem').count(), 1);
+  await runFromCommands(page, 'New chat');
+  const picker = page.getByRole('dialog', { name: 'New chat', exact: true });
+  await picker.getByRole('button', { name: 'Antigravity CLI', exact: true }).waitFor();
+  assert.equal(await picker.getByRole('list').getByRole('button').count(), 1);
   await page.keyboard.press('Escape');
-  await chatMenu.waitFor({ state: 'hidden' });
-  console.log("PASS the chat menu uses the guest's executable agents");
+  await picker.waitFor({ state: 'hidden' });
+  console.log("PASS New chat offers the guest's executable agents");
 
   const pane = async () => (await snapshot(sandboxed.id)).windows[0].panes[0];
   const input = (text: string) =>
@@ -227,21 +224,25 @@ try {
   assert(calls().some((args) => args[0] === 'mount' && args[1] === other));
   console.log('PASS a worktree made from a sandboxed session is mounted there');
 
-  await page.getByRole('button', { name: 'Multipass sandbox' }).click();
-  const popover = page.getByRole('dialog', { name: 'Multipass sandbox' });
-  await popover.getByText('Ubuntu 26.04 LTS · 4 CPUs · memory 1.0G of 8.0G · disk 5.0G of 40.0G').waitFor();
-  await popover.getByRole('button', { name: 'Stop', exact: true }).click();
+  await runFromCommands(page, 'Sandbox');
+  const panel = page.getByRole('dialog', { name: 'Multipass sandbox' });
+  await panel.getByText('Ubuntu 26.04 LTS · 4 CPUs · memory 1.0G of 8.0G · disk 5.0G of 40.0G').waitFor();
+  await panel.getByRole('button', { name: 'Stop', exact: true }).click();
   const confirm = page.getByRole('alertdialog');
   await confirm.getByRole('heading', { name: 'Stop sandbox "oodi-sandbox"?', exact: true }).waitFor();
   await confirm.getByText(/^Programs running in it stop\. Its 3 sandboxed panes offer to start it again/).waitFor();
   await confirm.getByRole('button', { name: 'Stop sandbox', exact: true }).waitFor();
   await confirm.getByRole('button', { name: 'Cancel' }).click();
   await confirm.waitFor({ state: 'hidden' });
-  await page.getByRole('button', { name: 'Multipass sandbox' }).click();
-  await popover.getByRole('button', { name: 'Delete' }).click();
+  await panel.getByRole('button', { name: 'Delete' }).click();
   await confirm.getByRole('heading', { name: 'Delete sandbox "oodi-sandbox"?', exact: true }).waitFor();
   await confirm.getByText(/3 sandboxed panes offer to create it again/).waitFor();
   await confirm.getByRole('button', { name: 'Delete sandbox' }).click();
+  // Asking first leads back to the panel.
+  await confirm.waitFor({ state: 'hidden' });
+  await panel.waitFor();
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'hidden' });
   const paneScreen = async () => (await api(`/api/panes/${paneId}/capture`)).text();
   await until('the offer to create it again', async () =>
     /oodi-sandbox was deleted\. Press Enter to create it again/.test(await paneScreen()),
@@ -273,7 +274,7 @@ try {
     /couldn't launch oodi's agent image \(multipass launch: launch failed: Instance shutdown/,
   );
   console.log(
-    'PASS the status bar deletes the instance, and panes create it again, on the stock image if the agent image fails',
+    'PASS the Sandbox command deletes the instance, and panes create it again, on the stock image if the agent image fails',
   );
 
   // A popup runs in the guest, in the directory asked for even outside the mounts.
@@ -303,23 +304,38 @@ try {
   await page.locator('[data-popup]').waitFor({ state: 'detached' });
   console.log('PASS a popup runs in the guest in its own directory, with widgets and pasted images');
 
-  // A VM that crashed while Multipass still calls it running: a red dot, and
-  // Force stop in place of Restart and Stop.
+  // A VM that crashed while Multipass still calls it running: one notification,
+  // and Force stop in place of Restart and Stop.
   writeFileSync(path.join(fake, 'instances', 'oodi-sandbox', 'crashed'), '');
-  const sandboxButton = page.getByRole('button', { name: /^Multipass sandbox/ });
-  const sandboxLabel = async () => (await sandboxButton.getAttribute('aria-label')) ?? '';
-  await until('the red dot', async () => /: not answering: exec failed/.test(await sandboxLabel()), 60_000);
-  await sandboxButton.click();
-  await popover.getByText(/IP not available\. It may have crashed/).waitFor();
-  assert.equal(await popover.getByRole('button', { name: 'Restart' }).count(), 0);
-  assert.equal(await popover.getByRole('button', { name: 'Stop', exact: true }).count(), 0);
-  await popover.getByRole('button', { name: 'Force stop' }).click();
+  const notice = page
+    .getByRole('region', { name: 'Notifications' })
+    .getByText('The sandbox stopped answering', { exact: true });
+  await notice.waitFor({ timeout: 60_000 });
+  assert.equal(await notice.count(), 1);
+  await page.getByRole('button', { name: 'Show sandbox' }).click();
+  await notice.waitFor({ state: 'detached' });
+  await panel.getByText(/IP not available\. It may have crashed/).waitFor();
+  assert.equal(await panel.getByRole('button', { name: 'Restart' }).count(), 0);
+  assert.equal(await panel.getByRole('button', { name: 'Stop', exact: true }).count(), 0);
+  await panel.getByRole('button', { name: 'Force stop' }).click();
   await confirm.getByRole('heading', { name: 'Force stop sandbox "oodi-sandbox"?', exact: true }).waitFor();
   await confirm.getByText(/killed without shutting down/).waitFor();
   await confirm.getByRole('button', { name: 'Force stop sandbox' }).click();
   await until('the force stop', async () => calls().some((args) => args.join(' ') === 'stop --force oodi-sandbox'));
-  await until('the gray dot', async () => /: stopped$/.test(await sandboxLabel()));
-  console.log("PASS a sandbox that doesn't answer shows a red dot and can be force stopped");
+  await panel.getByText('stopped', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'hidden' });
+  assert.equal(await notice.count(), 0, 'one notification per failure');
+  console.log("PASS a sandbox that doesn't answer is reported once and can be force stopped");
+
+  await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    useStore.setState((state: { config: object }) => ({ config: { ...state.config, multipass: null } }));
+  });
+  await page.getByRole('button', { name: 'Commands', exact: true }).click();
+  await page.getByLabel('Search commands').fill('Sandbox');
+  await page.getByText('No commands match “Sandbox”.').waitFor();
+  console.log('PASS only a server with Multipass offers the Sandbox command');
 
   assert.deepEqual(errors, []);
 } finally {

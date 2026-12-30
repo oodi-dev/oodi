@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createLadder, type LadderState } from './src/lib/ladder';
-import { parentRoute, windowLinks } from './src/lib/location';
+import { fitSession, parentRoute, windowLinks } from './src/lib/location';
+import { labelWidth } from './src/ui/dotText';
 import type { EpicView, Layout, SessionSnapshot, TaskView, Workspace } from './src/generated/protocol';
 
 const epic = (id: number, title: string) => ({ id, title, state: 'open', closed_at: null }) as unknown as EpicView;
@@ -94,5 +95,44 @@ describe('up a level', () => {
     expect(parentRoute(ladder, { page: 'needs-you', taskId: 12 }, null)).toBe('/needs-you');
     expect(parentRoute(ladder, { page: 'tasks', taskId: null }, 'p-264')).toBeNull();
     expect(parentRoute(ladder, { page: 'usage', taskId: null }, null)).toBeNull();
+  });
+});
+
+describe('the ends of the bar', () => {
+  const links = [['E44', 'T562', 'W572'], [], ['W9']];
+  const width = (labels: string[]) => labels.reduce((sum, text) => sum + labelWidth({ text }), 0);
+  const fit = (cols: number, active = 0, change: Partial<Parameters<typeof fitSession>[1]> = {}) =>
+    fitSession(cols, { session: { text: 'acme-api' }, system: false, prefix: 'ctrl+a', links, active, ...change });
+
+  test('the windows and the prefix hint stay where they are in every window', () => {
+    for (const cols of [160, 200, 320, 480]) {
+      const [first, ...others] = [0, 1, 2].map((active) => fit(cols, active));
+      for (const { left, right, prefix } of others)
+        expect([left, right, prefix]).toEqual([first.left, first.right, first.prefix]);
+    }
+    expect([0, 1, 2].map((active) => fit(480, active).links)).toEqual(links);
+  });
+
+  test('nothing overlaps, and links go before the current window gets no room', () => {
+    for (let cols = 100; cols < 500; cols++) {
+      const { session, links: shown, left, right, prefix } = fit(cols);
+      expect(left).toBeGreaterThanOrEqual(labelWidth(session));
+      expect(right).toBeLessThan(prefix);
+      expect(prefix + labelWidth({ text: '^a' }) + width(shown)).toBeLessThan(cols);
+      expect(left).toBeLessThan(cols >> 1);
+      expect(right).toBeGreaterThan(cols >> 1);
+    }
+    const counts = [260, 200, 160, 130, 100].map((cols) => fit(cols).links);
+    expect(counts[0]).toEqual(links[0]);
+    for (const shown of counts) expect([links[0], ['T562', 'W572'], ['T562'], []]).toContainEqual(shown);
+  });
+
+  test('a long session name is cut, with its marks', () => {
+    const session = { text: 'customer-onboarding-dashboard', marks: ['box', 'down'] as const };
+    const cut = fit(200, 0, { session }).session;
+    expect(cut.text).toMatch(/^cust.*…$/);
+    expect(cut.marks).toEqual(session.marks);
+    expect(fit(480, 0, { session: { text: 'acme-api' } }).session.text).toBe('acme-api');
+    expect(fit(320, 0, { system: true }).left).toBeGreaterThan(fit(320).left);
   });
 });

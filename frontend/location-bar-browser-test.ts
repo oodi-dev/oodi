@@ -1,4 +1,4 @@
-/** The location bar: session menu, workspace links, window tabs, page actions, keys, and narrow widths. */
+/** The location bar: session menu, workspace links, windows, page actions, keys, and narrow widths. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
@@ -68,18 +68,12 @@ const expectPage = async (page: Page, title: string) => {
 };
 const expectWindow = async (page: Page, session: string, labels: string[]) => {
   await trigger(page).filter({ hasText: session }).waitFor();
-  await windowTabs(page).waitFor();
+  await windowTabs(page).locator('[aria-current="true"]').waitFor();
   await poll(async () => JSON.stringify(await links(page).allInnerTexts()) === JSON.stringify(labels));
   assert.equal(await locationNav(page).locator('button[aria-haspopup]').count(), 1);
 };
 const shot = async (page: Page, name: string) => {
   if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) });
-};
-const escapeMenu = async (menu: Locator) => {
-  const page = menu.page();
-  await page.locator('[role="menu"]:focus-within').waitFor();
-  await page.keyboard.press('Escape');
-  await menu.waitFor({ state: 'hidden' });
 };
 const prefix = async (page: Page, key: string) => {
   await page.keyboard.press('Control+a');
@@ -91,37 +85,28 @@ const store = <T,>(page: Page, pick: string) =>
     const { useStore } = await import('/src/state/store.tsx' as string);
     return (useStore.getState() as Record<string, unknown>)[pick];
   }, pick) as Promise<T>;
-/** The bar's height, and how its controls sit on one line, clear of the tools or actions. */
+/** The bar's parts from the left, in px from its middle. */
 const layout = (page: Page) =>
   bar(page).evaluate((bar) => {
-    const nav = bar.querySelector('nav')!;
-    const box = nav.getBoundingClientRect();
-    const start = nav.querySelector('[data-location-start]')!.getBoundingClientRect();
-    const row = nav.querySelector('[data-location-start] > *')!.getBoundingClientRect();
-    const items = [...nav.querySelectorAll('[data-session-menu], [aria-label="Windows"], a, [data-page-title]')]
-      .map((item) => item.getBoundingClientRect());
-    const endEl = bar.querySelector('[role="toolbar"], [data-location-actions]')!;
-    const end = endEl.getBoundingClientRect();
-    // An open menu has guards here for its focus, outside the row.
-    const parts = [...endEl.children]
-      .filter((child) => !child.hasAttribute('data-base-ui-focus-guard'))
-      .map((child) => child.getBoundingClientRect())
-      .filter((part) => part.width > 0);
+    const outer = bar.getBoundingClientRect();
+    const middle = outer.left + outer.width / 2;
+    const parts = [...bar.querySelectorAll<HTMLElement>('[data-dot-part]')]
+      .map((el) => {
+        const { left, right, top, height } = el.getBoundingClientRect();
+        return { el, left: left - middle, right: right - middle, top: top - outer.top, height };
+      })
+      .sort((a, b) => a.left - b.left);
+    const at = (match: string) => parts.filter(({ el }) => el.matches(match)).map(({ left, right }) => [left, right]);
     return {
-      positions: items.map((item) => [item.left, item.width]),
-      ids: [...nav.querySelectorAll('a')].map((link) => link.getBoundingClientRect().width),
-      height: bar.getBoundingClientRect().height,
+      height: outer.height,
       header: bar.parentElement!.getBoundingClientRect().height,
-      oneLine: items.every((item) => Math.abs(item.top + item.height / 2 - (box.top + box.height / 2)) < 2),
-      page: endEl.hasAttribute('data-location-actions'),
-      inside: row.right <= start.right + 1 && items.every((item, i) =>
-        item.right <= box.right + 1 && (i === 0 || item.left >= items[i - 1].right - 1)),
-      clear: box.right <= end.left + 1,
-      // The tools or actions don't overlap one another, nor run past the bar.
-      apart:
-        parts.every((part, i) => i === 0 || parts[i - 1].right <= part.left + 1) &&
-        endEl.scrollWidth <= endEl.clientWidth + 1 &&
-        bar.scrollWidth <= bar.clientWidth + 1,
+      windows: at('[aria-label="Windows"] button'),
+      current: at('[aria-current="true"]')[0],
+      session: at('[data-session-menu]')[0],
+      links: at('a'),
+      fits: parts.every(({ top, height }) => top === 0 && height === outer.height),
+      apart: parts.every((part, i) => part.left >= (i ? parts[i - 1].right : -outer.width / 2) - 0.1),
+      inside: parts.every(({ right }) => right <= outer.width / 2 + 0.1),
     };
   });
 const expectFits = async (page: Page, where: string) => {
@@ -129,8 +114,9 @@ const expectFits = async (page: Page, where: string) => {
   await poll(
     async () => {
       const at = (last = await layout(page));
-      const height = at.page ? 36 : 28;
-      return at.oneLine && at.inside && at.clear && at.apart && at.height === height && at.header <= height + 1;
+      // The current window is in the middle, to a dot.
+      const middle = !at.current || Math.abs(at.current[0] + at.current[1]) / 2 <= 3;
+      return at.fits && at.apart && at.inside && middle && at.height === 39 && at.header === 40;
     },
     { message: () => `the bar doesn't fit ${where}: ${JSON.stringify(last)}` },
   );
@@ -150,6 +136,7 @@ async function checkFocusRing(control: Locator, name: string) {
     return { width, extent, above: rect.top - bar.top, below: bar.bottom - rect.bottom };
   });
   await shot(page, name);
+  // Inside its control, so that a bar's edge can't cut it.
   assert(ring.width > 0 && ring.extent <= Math.min(ring.above, ring.below), `${name}: ${JSON.stringify(ring)}`);
 }
 
@@ -159,16 +146,9 @@ async function checkTaskControls(page: Page) {
   assert.equal(await actions.locator('[data-page-filter]').count(), 0);
   const layout = actions.getByRole('radiogroup', { name: 'Tasks layout' });
   const create = actions.getByRole('button', { name: 'New task', exact: true });
-  for (const control of [layout, create]) {
-    const box = await control.evaluate((el) => {
-      const bar = el.closest('[data-location-bar]')!.getBoundingClientRect();
-      const rect = el.getBoundingClientRect();
-      return [rect.top - bar.top, rect.height, bar.bottom - rect.bottom];
-    });
-    assert.deepEqual(box, [4, 28, 4], String(control));
-  }
-
-  assert((await create.boundingBox())!.width > 28);
+  await expectFits(page, 'with the Tasks controls');
+  // A plain + at every width.
+  assert.equal((await create.boundingBox())!.width, 39);
   await filter.locator('input').fill('Unified');
   for (const name of ['Timeline', 'List']) {
     const radio = layout.getByRole('radio', { name, exact: true });
@@ -200,7 +180,7 @@ try {
   });
 
   let alpha!: SessionSnapshot;
-  await step('plain windows have session and tabs without a pane selector or status bar', async () => {
+  await step('plain windows have the session and the windows, without tools or a status bar', async () => {
     await command(page, { type: 'create_session', name: 'alpha' });
     alpha = (await named(page, 'alpha'))!;
     // Each renames the active window: the new one is.
@@ -214,54 +194,33 @@ try {
     const tabs = windowTabs(page).getByRole('button');
     assert.deepEqual(await tabs.allInnerTexts(), ['0 · dev', '1 · logs']);
     assert.equal(await windowTabs(page).locator('[aria-current="true"]').innerText(), '0 · dev');
-    // The tools moved up; nothing below the panes.
-    const tools = bar(page).getByRole('toolbar', { name: 'Terminal controls' });
-    const files = tools.getByRole('button', { name: 'File browser' });
-    await files.waitFor();
+    assert.equal(await page.getByRole('toolbar', { name: 'Terminal controls' }).count(), 0);
     assert.equal(await page.locator('[data-status-bar]').count(), 0);
-    // As tall as the status bar was, so the panes keep their room.
-    const at = await layout(page);
-    assert(at.height <= 28 && at.header <= 29, `the bar is too tall: ${JSON.stringify(at)}`);
+    await expectFits(page, 'on a window');
     await shot(page, 'plain');
     await checkFocusRing(trigger(page), 'session-focus');
     await checkFocusRing(tabs.first(), 'tab-focus');
-    await checkFocusRing(files, 'tool-focus');
   });
 
   await step('a window tab switches windows', async () => {
     await windowTabs(page).getByRole('button', { name: /logs/ }).click();
     await page.waitForURL(/\/s\/alpha\/w\/logs$/);
     await expectWindow(page, 'alpha', []);
-    const positions = () => windowTabs(page).getByRole('button').evaluateAll((tabs) =>
-      tabs.map((tab) => [tab.getBoundingClientRect().x, tab.getBoundingClientRect().width]),
-    );
-    const before = await positions();
-    for (const name of [/dev/, /logs/]) {
-      const tab = windowTabs(page).getByRole('button', { name });
+    // The names trade places through the middle.
+    for (const [name, side] of [['0 · dev', 1], ['1 · logs', -1]] as const) {
+      const tab = windowTabs(page).getByRole('button', { name, exact: true });
       await tab.click();
       await poll(async () => (await tab.getAttribute('aria-current')) === 'true');
       await settled(page);
-      assert.deepEqual(await positions(), before);
-      assert.equal(await windowTabs(page).locator('[data-tab-line]').count(), 0);
-      const fill = tab.locator('[data-tab-fill]');
-      const rect = (await fill.boundingBox())!;
-      const button = (await tab.boundingBox())!;
+      const { windows, current } = await expectFits(page, `on ${name}`);
+      assert.equal(windows.length, 2);
+      const other = windows.find(([left]) => left !== current[0])!;
+      assert.equal(Math.sign(other[0] - current[0]), side, 'window 0 is left of window 1');
       const line = (await page.locator('[data-pane-line]:visible').boundingBox())!;
       const pane = (await page.locator('[data-pane-id]:visible').boundingBox())!;
       assert.deepEqual([line.y, line.width, line.height], [pane.y, pane.width, 2]);
-      assert.equal(button.height, 28);
-      assert.equal(rect.height, 22);
-      assert.equal(rect.y, button.y + 3);
-      assert.deepEqual(await fill.evaluate((el) => {
-        const style = getComputedStyle(el);
-        return [style.borderRadius, style.paddingLeft, style.paddingRight, style.fontWeight];
-      }), ['4px', '9px', '9px', '600']);
     }
-    await shot(page, 'tab-fill');
-    await page.emulateMedia({ forcedColors: 'active' });
-    const fill = windowTabs(page).locator('[data-tab-fill]');
-    assert.equal(await fill.evaluate((el) => getComputedStyle(el).outlineWidth), '2px');
-    await page.emulateMedia({ forcedColors: 'none' });
+    await shot(page, 'windows');
   });
 
   const checkPaneFocus = async (count: number) => {
@@ -273,7 +232,7 @@ try {
         const line = pane.locator('[data-pane-line]');
         await line.waitFor();
         assert.equal((await line.boundingBox())!.height, 2);
-        assert.equal(await windowTabs(page).locator('[aria-current="true"] [data-tab-fill]').innerText(), '0 · dev');
+        assert.equal(await windowTabs(page).locator('[aria-current="true"]').innerText(), '0 · dev');
       }
       await shot(page, `windows-${count}-${scheme}`);
     }
@@ -295,7 +254,7 @@ try {
     const other = split.panes.find((p) => p.id !== split.panes[split.active_pane].id)!;
     await command(page, { type: 'select_pane', session_id: alpha.id, pane_id: other.id });
     await settled(page);
-    assert.equal(await windowTabs(page).locator('[aria-current="true"] [data-tab-fill]').innerText(), '0 · dev');
+    assert.equal(await windowTabs(page).locator('[aria-current="true"]').innerText(), '0 · dev');
     assert(await hasFocus(filterSessions(page)), 'a pane change took focus from the session menu');
     await shot(page, 'session-menu');
     const selected = menu.getByRole('menuitemradio', { checked: true });
@@ -653,7 +612,7 @@ try {
       return session && win ? `/s/${session.name}/w/${win.name}` : '';
     }, { timeout: 30_000, message: 'no task window' });
     await page.goto(`${url}${pathToWindow}`);
-    await windowTabs(page).waitFor();
+    await windowTabs(page).locator('[aria-current="true"]').waitFor();
     const workspace = (await store<Workspace[]>(page, 'workspaces')).find(
       ({ owner }) => owner && 'task' in owner && owner.task === taskId,
     )!;
@@ -711,7 +670,7 @@ try {
     return pathToWindow;
   });
 
-  await step('ID links stay whole and focused across resizes and sidebar changes', async () => {
+  await step('ID links stay focused across resizes and sidebar changes, and only the narrowest bars drop some', async () => {
     await page.setViewportSize({ width: 1280, height: 600 });
     await page.evaluate(() => localStorage.setItem('oodi-nav-collapsed', 'false'));
     await page.goto(`${url}${taskWindow}`);
@@ -731,7 +690,8 @@ try {
     const expand = nav.getByRole('button', { name: 'Expand sidebar' });
     await expand.waitFor();
     await settled(page);
-    assert.deepEqual((await layout(page)).ids, initial.ids);
+    const widths = (at: typeof initial) => at.links.map(([left, right]) => Math.round(right - left));
+    assert.deepEqual(widths(await layout(page)), widths(initial));
     await expand.click();
     await collapse.waitFor();
     await settled(page);
@@ -745,7 +705,8 @@ try {
       assert(await task.evaluate((el) => el === document.activeElement));
       assert(await terminal.evaluate((el) => el.isConnected));
       assert.equal((await pane.boundingBox())!.y, top);
-      assert.deepEqual(at.ids, initial.ids);
+      assert(at.links.length === 3 || (width < 1024 && at.links.length > 0), `${at.links.length} links at ${width}px`);
+      assert.deepEqual(widths(at), widths(initial).slice(-at.links.length));
       if (sizes.has(width)) assert.deepEqual(at, sizes.get(width));
       sizes.set(width, at);
     }
@@ -813,22 +774,8 @@ try {
     }
     await expectPageHints(page, ['tab: next control'], ['tab: results']);
     await page.keyboard.press('Escape');
-    // The shorter heading normally leaves room for both actions at desktop widths.
-    const constraint = await page.addStyleTag({
-      content: '@media (max-width: 800px) { [data-location-bar="page"] { max-width: 176px } }',
-    });
-    const timeline = page.getByRole('radio', { name: 'Timeline', exact: true });
-    await page.locator('[data-pages-view] [data-page-action="tasks-layout"]').waitFor();
-    await timeline.focus();
-    for (const target of [1440, 768]) {
-      await page.setViewportSize({ width: target, height: 800 });
-      await settled(page);
-      assert(await timeline.evaluate((el) => el === document.activeElement));
-      assert.equal(await timeline.evaluate((el) => !!el.closest('[data-location-actions]')), target === 1440);
-    }
     await page.getByRole('radio', { name: 'List', exact: true }).click();
     await page.locator('[data-task-list]').waitFor();
-    await constraint.evaluate((el) => el.remove());
     await settled(page);
     assert(await focusMatches(page, '[data-pages-view]'));
     await page.keyboard.press('/');
@@ -852,79 +799,33 @@ try {
     }
   });
 
-  const tools = bar(page).getByRole('button', { name: 'Tools', exact: true });
-  await step('Tools keeps focus and its menu through pane titles and small resizes', async () => {
-    await page.goto(`${url}${taskWindow}`);
-    const shell = taskWorkspace.shell_pane!;
-    await page.locator(`[data-pane-id="${shell}"] [data-pane-terminal]`).click();
-    const setTitle = async (title: string) => {
-      await rest('POST', `/api/panes/${shell}/input`, { text: `printf '\\033]2;${title}\\007'`, keys: ['Enter'] });
-      await poll(async () => (await sessions(page)).some((s) =>
-        s.windows.some((w) => w.panes.some((pane) => pane.id === shell && pane.title === title))));
-      await settled(page);
-    };
-    await resize(768);
-    await page.mouse.move(0, 0);
-    await tools.focus();
-    const button = await tools.elementHandle();
-    assert(button);
-    await setTitle('a-long-running-command-with-progress');
-    const focused = () => button.evaluate((el) => el === document.activeElement);
-    assert(await focused(), 'title change dropped Tools focus');
-    await resize(772);
-    assert(await focused(), 'resize dropped Tools focus');
-    await tools.press('Enter');
-    const menu = page.locator('[role="menu"]:focus-within');
-    await menu.waitFor();
-    await setTitle('another-long-title-with-progress');
-    assert.equal(await menu.count(), 1, 'title change closed Tools');
-    await resize(768);
-    assert.equal(await menu.count(), 1, 'resize closed Tools');
-    await escapeMenu(page.getByRole('menu'));
-    await poll(focused, { message: 'Escape did not return to the same Tools button' });
-    for (const width of [1024, 840, 800, 768]) {
-      const at = await resize(width);
-      assert.equal(at.ids.length, 3);
-    }
-    await setTitle('acme-api-task-1');
-  });
-
-  await step('clearing a tab dot or zoom mark restores the full tools', async () => {
+  await step("a window's state and zoom stay beside its name in the middle", async () => {
     await resize(1440);
     await page.goto(`${url}/s/alpha/w/dev`);
-    await windowTabs(page).waitFor();
+    await windowTabs(page).locator('[aria-current="true"]').waitFor();
     const session_id = alpha.id;
     await command(page, { type: 'rename_window', session_id, name: 'developer-console-with-long-output' });
-    await page.evaluate(() => document.fonts.ready);
-    const spare = await bar(page).locator('[data-location-start]').evaluate((el) =>
-      el.getBoundingClientRect().width - el.firstElementChild!.getBoundingClientRect().width,
-    );
-    // Give the full toolbar two spare pixels, regardless of the platform font.
-    const edge = Math.ceil(1440 - spare) + 2;
-    await resize(edge);
+    const width = async () => {
+      const { current } = await expectFits(page, 'with states');
+      return Math.round(current[1] - current[0]);
+    };
+    const plain = await width();
     const pane_id = alpha.windows[0].panes[0].id;
     const status = `/api/panes/${alpha.windows[1].panes[0].id}/agent-status`;
-    assert.equal(await tools.count(), 0);
-    const files = bar(page).getByRole('button', { name: 'File browser', exact: true });
-    await files.focus();
     await rest('POST', status, { agent: 'claude', state: 'blocked' });
     await windowTabs(page).getByRole('img', { name: 'Agent blocked' }).waitFor();
-    await settled(page);
-    assert.equal(await tools.count(), 1);
-    assert(await tools.evaluate((el) => el === document.activeElement), 'focus missed Tools');
+    await width();
     await rest('DELETE', status);
     await windowTabs(page).getByRole('img', { name: 'Agent blocked' }).waitFor({ state: 'hidden' });
-    await settled(page);
-    assert.equal(await tools.count(), 0, 'Tools stayed compact after the dot cleared');
-    assert(await files.evaluate((el) => el === document.activeElement), 'focus missed File browser');
     for (const zoomed of [true, false]) {
       await command(page, { type: 'zoom_pane', session_id, pane_id });
-      assert.equal(await tools.count(), zoomed ? 1 : 0, `wrong fit with zoom ${zoomed}`);
+      await settled(page);
+      assert.equal((await width()) > plain, zoomed, `wrong width with zoom ${zoomed}`);
     }
     await command(page, { type: 'rename_window', session_id, name: 'dev' });
   });
 
-  await step('the bar keeps one line: many tabs, long names, either nav, and the prefix', async () => {
+  await step('the parts stay apart: many windows, long names, either nav, and the prefix', async () => {
     for (let i = 0; i < 6; i++) {
       if (i === 4) {
         await resize(1440);
@@ -969,9 +870,8 @@ try {
           }
           const before = await expectFits(page, where);
           if (path === taskWindow) {
-            await locationNav(page).getByRole('link', { name: epicTitle }).waitFor();
             await locationNav(page).getByRole('link', { name: `T${taskId} ${taskTitle}`, exact: true }).waitFor();
-            assert.equal(before.ids.length, 3);
+            if (width >= 1024) assert.equal(before.links.length, 3);
           } else if (path === `/tasks/${taskId}` && expanded) {
             const filter = page.locator('[data-page-filter] input:visible');
             await filter.waitFor();
@@ -981,7 +881,8 @@ try {
             await locationNav(page).getByRole('link', { name: workspaceTitle }).waitFor();
           } else if (path === '/s/alpha/w/dev') {
             assert.equal(await windowTabs(page).getByRole('button', { name: /a-window-with-a-long-name/ }).count(), 6);
-            await tools.waitFor();
+            // Two on each side, then one, then none.
+            assert.equal(before.windows.length % 2, 1);
           }
           await page.keyboard.press('Control+a');
           await poll(() => store<boolean>(page, 'prefixActive'), { message: `no prefix ${where}` });
@@ -998,76 +899,46 @@ try {
     await page.evaluate(() => localStorage.removeItem('oodi-nav-collapsed'));
   });
 
-  await step('tabs scroll before the session name shortens beside three whole links', async () => {
+  await step('a narrow bar shows fewer windows, and the keyboard still reaches them all', async () => {
     const name = 'customer-onboarding-dashboard-experiments';
-    const session_id = taskWorkspace.session_id!;
-    await command(page, { type: 'rename_session', session_id, name });
-    await page.evaluate(() => localStorage.setItem('oodi-nav-collapsed', 'false'));
-    await page.setViewportSize({ width: 1280, height: 900 });
-    const session = (await named(page, name))!;
-    const win = session.windows.find((w) => w.id === taskWorkspace.window_id)!;
-    await page.goto(`${url}/s/${name}/w/${win.name}`);
-    await page.getByRole('button', { name: 'Collapse sidebar' }).waitFor();
-    await links(page).last().waitFor();
-    await page.evaluate(() => document.fonts.ready);
-    const wide = await resize(1280);
-    const label = bar(page).locator('[data-session-name]');
-    const full = (await label.boundingBox())!.width;
-    assert(await label.evaluate((el) => el.scrollWidth <= el.clientWidth));
-    const checkTab = async (selector: string) => {
-      const visible = await windowTabs(page).locator(selector).evaluate((tab) => {
-        const rect = tab.getBoundingClientRect();
-        // The tab's number must be clear of both scroll arrows.
-        return tab.contains(document.elementFromPoint(rect.left + 20, rect.top + rect.height / 2));
-      });
-      assert(visible, `window tab hidden after fitting: ${selector}`);
-    };
-    const at = await resize(768);
-    await tools.waitFor();
-    // An agent's state changes with the same widths. The strip is at its end, then where the user scrolled it.
-    const strip = windowTabs(page).locator('> div').first();
-    const others = session.windows.filter((w) => w.id !== win.id);
-    const report = async (state: string) => {
-      await rest('POST', `/api/panes/${others[0].panes[0].id}/agent-status`, { agent: 'claude', state });
-      await windowTabs(page)
-        .locator(`[data-tab-value="${others[0].id}"] [aria-label="Agent ${state}"]`)
-        .waitFor({ state: 'attached' });
-      await settled(page);
-    };
-    await report('working');
-    await checkTab('[aria-current="true"]');
-    await strip.evaluate((el) => (el.scrollLeft = el.scrollWidth));
-    await settled(page);
-    const end = await strip.evaluate((el) => el.scrollLeft);
-    assert(end > 0);
-    await report('done');
-    assert.equal(await strip.evaluate((el) => el.scrollLeft), end, 'a state change scrolled the windows');
-    await rest('DELETE', `/api/panes/${others[0].panes[0].id}/agent-status`);
-    await settled(page);
-    assert.deepEqual(at.ids, wide.ids);
-    assert((await label.boundingBox())!.width < full);
-    assert.equal((await windowTabs(page).boundingBox())!.width, 112);
+    await command(page, { type: 'rename_session', session_id: alpha.id, name });
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await page.goto(`${url}/s/${name}/w/dev`);
+    await windowTabs(page).locator('[aria-current="true"]').waitFor();
+    const all = await windowTabs(page).getByRole('button').count();
+    assert(all >= 8);
+    const wide = await resize(1440);
+    const narrow = await resize(768);
+    assert(narrow.windows.length < wide.windows.length, `${narrow.windows.length} of ${wide.windows.length} windows`);
+    assert(narrow.session[1] - narrow.session[0] < wide.session[1] - wide.session[0], 'the long name is cut');
+    await trigger(page).hover();
+    await page.getByRole('tooltip').getByText(name, { exact: true }).waitFor();
+    await page.mouse.move(400, 400);
     await shot(page, 'tight');
-    await checkTab('[aria-current="true"]');
+
+    const focused = windowTabs(page).locator('button:focus');
     await windowTabs(page).locator('[aria-current="true"]').focus();
+    for (let i = 1; i < all; i++) {
+      await page.keyboard.press('ArrowRight');
+      assert.match(await focused.innerText(), new RegExp(`^${i} ·`));
+      await expectFits(page, `with the focus on window ${i}`).catch(async (error) => {
+        // Without neighbors, the focused one takes the middle.
+        if ((await layout(page)).windows.length > 1) throw error;
+      });
+      assert((await focused.boundingBox())!.width > 9, `window ${i} is out of view`);
+    }
     await page.keyboard.press('Home');
-    await settled(page);
-    await checkTab('button:focus');
+    await page.keyboard.press('ArrowRight');
     await page.keyboard.press('Tab');
     await settled(page);
-    assert.equal(await windowTabs(page).locator(':focus').count(), 0);
-    await checkTab('[aria-current="true"]');
+    assert.equal(await focused.count(), 0);
+    assert.deepEqual((await layout(page)).windows, narrow.windows);
     await windowTabs(page).locator('[aria-current="true"]').focus();
-    await page.keyboard.press('ArrowLeft');
-    await settled(page);
-    await checkTab('button:focus');
-    for (const width of [1280, 768]) {
-      await resize(width);
-      await checkTab('button:focus');
-    }
+    await page.keyboard.press('End');
     await page.keyboard.press('Enter');
-    await page.waitForURL(url + '/s/' + name + '/w/' + session.windows[session.windows.indexOf(win) - 1].name);
-    await expectFits(page, 'after selecting a tab by keyboard');
+    await page.waitForURL(new RegExp(`/s/${name}/w/a-window-with-a-long-name-5$`));
+    await expectFits(page, 'after selecting a window by keyboard');
+    await command(page, { type: 'rename_session', session_id: alpha.id, name: 'alpha' });
   });
 
   await step('a task outside an epic and a planner link only to their own pages', async () => {

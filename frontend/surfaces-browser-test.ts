@@ -414,27 +414,6 @@ for (const { phone: touch, options } of testDevices) {
           }
         }
       });
-      await step(on("an editor's menu"), async () => {
-        await show('menu');
-        if (before && touch) {
-          await press(surface.getByRole('button', { name: 'Neovim' }));
-          await capture('menu', dialog);
-          return show(null);
-        }
-        await press(surface.getByRole('button', { name: 'Neovim' }));
-        await menu.getByRole('menuitem', { name: 'Shut down Neovim' }).waitFor();
-        await poll(async () => !(await menu.getByRole('menuitem', { name: 'Shut down Neovim' }).isDisabled()));
-        await capture('menu', menu);
-        await press(menu.getByRole('menuitem', { name: 'Show Neovim' }));
-        assert.deepEqual(await log(), ['toggle']);
-        await press(surface.getByRole('button', { name: 'Editor', pressed: true }));
-        await menu.getByText('Not running').waitFor();
-        assert(await menu.getByRole('menuitem', { name: /^Shut down VS Code/ }).isDisabled());
-        await capture('menu-shown', menu);
-        await press(menu.getByRole('menuitem', { name: 'Hide editor' }));
-        assert.deepEqual(await log(), ['hide']);
-        await show(null);
-      });
       assert.deepEqual(errors, []);
       await page.close();
       await api(`/api/sessions/${session.id}`, 'DELETE');

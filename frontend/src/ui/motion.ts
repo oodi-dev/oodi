@@ -2,7 +2,8 @@ const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 
 /** Animations are paused, or the system asks for less motion. */
 export const isStill = () =>
-  typeof document === 'undefined' ||
+  // On the server.
+  typeof matchMedia === 'undefined' ||
   document.documentElement.hasAttribute('data-no-animations') ||
   matchMedia(REDUCED_MOTION).matches;
 

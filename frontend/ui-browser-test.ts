@@ -262,12 +262,11 @@ try {
     const config = useStore.getState().config;
     const { getTerminalFontFamily } = await import('/src/state/configDefaults.ts' as string);
     const css = getComputedStyle(document.body);
-    const mono = document.querySelector('.btm-mono');
     return {
       background: css.getPropertyValue('--color-background-body').trim(),
       palette: config.theme.background,
       font: css.fontFamily,
-      monoFont: mono ? getComputedStyle(mono).fontFamily : '',
+      monoFont: css.getPropertyValue('--font-family-code'),
       terminalFont: getTerminalFontFamily(config),
     };
   });

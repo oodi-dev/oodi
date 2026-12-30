@@ -335,15 +335,12 @@ try {
   const vscodeDescription =
     'It closes for everyone connected. Its terminals close, and anything running in them stops. ' +
     'Unsaved edits come back at its next start, only in the browser where they were made.';
-  const fromMenu = async () => {
-    await page.getByRole('button', { name: 'VS Code', exact: true }).click();
-    const item = page.getByRole('menu', { name: 'VS Code' }).getByRole('menuitem', { name: /^Shut down/ });
-    await poll(() => item.isEnabled(), { message: 'VS Code is running' });
-    await item.click();
+  const fromPalette = async () => {
+    await palette('Shut down VS Code');
     const named = page.getByRole('alertdialog', { name: vscodeTitle, exact: true });
     await named.getByText(vscodeDescription, { exact: true }).waitFor();
     await named.getByRole('button', { name: 'Shut down VS Code', exact: true }).waitFor();
-    // The closing menu doesn't take focus back.
+    // The closing palette doesn't take focus back.
     await page.waitForFunction(() => document.activeElement?.textContent === 'Cancel');
   };
 
@@ -367,11 +364,11 @@ try {
   await poll(async () => (await shutDowns()).length === 2, { message: 'no shutdown was sent' });
   console.log('PASS shut-down-vscode asks while VS Code runs, and only then');
 
-  await fromMenu();
+  await fromPalette();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await closed();
   assert.equal((await shutDowns()).length, 2, 'Cancel sends nothing');
-  await fromMenu();
+  await fromPalette();
   await page.keyboard.press('y');
   await closed();
   await poll(async () => (await shutDowns()).length === 3, { message: 'no shutdown was sent' });

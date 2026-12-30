@@ -1,7 +1,6 @@
-// Neovim's widgets and an editor's menu without the programs they are for, for `surfaces-browser-test.ts`.
+// Neovim's widgets without the program they are for, for `surfaces-browser-test.ts`.
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { EditorMenu } from '../src/components/EditorMenu';
 import { NvimFloatFrames, NvimWidgets } from '../src/components/NvimWidgets';
 import { OodiTheme } from '../src/components/OodiTheme';
 import type { FloatFrame, NvimGrid } from '../src/lib/nvimGrid';
@@ -37,7 +36,7 @@ const items = [
 ];
 const cmdline = { content: text('e src/ma'), pos: 8, firstc: ':', prompt: '', indent: 0, special: null };
 
-export type SurfaceName = 'completion' | 'signature' | 'cmdline' | 'messages' | 'floats' | 'menu';
+export type SurfaceName = 'completion' | 'signature' | 'cmdline' | 'messages' | 'floats';
 const STATES: Partial<Record<SurfaceName, Partial<WidgetState>>> = {
   completion: { popupmenu: { items, selected: 0, row: 3, col: 4, grid: 1 } },
   signature: {
@@ -113,7 +112,6 @@ function Fixture() {
     screenCell: (_grid: number, row: number, col: number) => [row, col],
     attrStyle: () => ({}),
   } as unknown as NvimGrid;
-  const note = (what: string) => () => void log.push(what);
   return (
     <section
       aria-label="Surface"
@@ -121,24 +119,7 @@ function Fixture() {
       style={{ position: 'fixed', inset: 0, zIndex: 100, background }}
       key={shown}
     >
-      {shown === 'menu' ? (
-        <div style={{ position: 'absolute', right: 40, bottom: 40, display: 'flex', gap: 24 }}>
-          <EditorMenu
-            editor="neovim"
-            shown={null}
-            onToggle={note('toggle')}
-            onHide={note('hide')}
-            onShutDown={note('shut down')}
-          />
-          <EditorMenu
-            editor="vscode"
-            shown="native"
-            onToggle={note('toggle')}
-            onHide={note('hide')}
-            onShutDown={note('shut down')}
-          />
-        </div>
-      ) : shown === 'floats' ? (
+      {shown === 'floats' ? (
         <NvimFloatFrames
           floats={FLOATS}
           titles={{ 1: 'Hover', 2: 'A title that is longer than its window has room for', 3: 'Blended' }}
@@ -149,7 +130,7 @@ function Fixture() {
           state={{ ...EMPTY, ...STATES[shown] }}
           grid={grid}
           onSelect={(index) => log.push(`select ${index}`)}
-          onDismissPanel={note('dismiss')}
+          onDismissPanel={() => log.push('dismiss')}
           onExpire={() => {}}
           pumblend={0}
         />

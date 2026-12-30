@@ -5,7 +5,7 @@ import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page, WebSocketRoute } from 'playwright';
-import { command, expectActionKeys, fullRecentRows, launchBrowser, poll, section, settled, step, waitForAsync } from './browser-test-utils';
+import { command, expectActionKeys, expectSurface, fullRecentRows, launchBrowser, poll, section, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const backend = process.env.OODI_TEST_BACKEND_URL ?? url;
@@ -1411,7 +1411,7 @@ try {
   assert.equal(await liveLink.getAttribute('aria-current'), 'page');
   await step('the prefix replaces counts with this view’s keys without moving labels', async () => {
     const counts = nav.locator('[data-page-count="live"]');
-    const mark = page.locator('[data-location-bar] kbd:visible');
+    const mark = page.locator('[data-location-bar] kbd');
     const keys = nav.locator('kbd');
     const names = () => nav.locator('a[data-nav-page]').evaluateAll((links) =>
       links.map((link) => [link.getAttribute('aria-label'), link.children[1].getBoundingClientRect().toJSON()]),
@@ -1544,9 +1544,7 @@ try {
   await blockedRow.click();
   await page.waitForURL(/\/s\/agent-mixed-3\/w\//);
   await waitForAsync(page, (id) => !!document.activeElement?.closest(`[data-pane-id="${id}"] [data-pane-terminal]`), blocked);
-  const windowTools = page.getByRole('toolbar', { name: 'Terminal controls' });
-  await windowTools.getByRole('button', { name: 'Editor', exact: true, pressed: false }).waitFor();
-  assert.equal(await windowTools.getByRole('button', { name: 'Hide editor', exact: true }).count(), 0);
+  await expectSurface(page, null, 'agent-mixed-3');
   await needs.click();
   await blockedRow.getByRole('button').focus();
   await notify(blocked, 'UserPromptSubmit', 'agent-mixed-3');
@@ -1646,13 +1644,13 @@ try {
   await page.waitForURL(/\/live$/);
 
   section('pages, their counts and the New dialog');
-  // Pages and windows share one frame: only a window has its tools, and switching
+  // Pages and windows share one frame: only a window has its session, and switching
   // between them keeps the shown pane's terminal and its socket.
-  const toolbar = page.getByRole('toolbar', { name: 'Terminal controls' });
-  assert.equal(await toolbar.count(), 0, 'a page has window tools');
+  const sessionButton = page.locator('[data-location-bar] [data-session-menu]');
+  assert.equal(await sessionButton.count(), 0, 'a page has a session button');
   await toWindow();
   await page.waitForURL(/\/s\//);
-  await toolbar.waitFor();
+  await sessionButton.waitFor();
   const keptPane = await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const state = useStore.getState();
@@ -1675,9 +1673,9 @@ try {
   for (let i = 0; i < 2; i++) {
     await liveLink.click();
     await page.waitForURL(/\/live$/);
-    await toolbar.waitFor({ state: 'detached' });
+    await sessionButton.waitFor({ state: 'detached' });
     await toWindow();
-    await toolbar.waitFor();
+    await sessionButton.waitFor();
   }
   await settled(page);
   assert(
@@ -1917,7 +1915,7 @@ try {
       assert(Math.abs(other.width - button.width) < 0.5 && Math.abs(other.height - button.height) < 0.5, 'sized alike');
       assert(collapsedNav ? Math.abs(other.x - button.x) < 0.5 : Math.abs(other.y - button.y) < 0.5, 'in line');
     }
-    assert.equal(footer.icons.length, 7, `the toggle and six icons: ${JSON.stringify(footer.names)}`);
+    assert.equal(footer.icons.length, 8, `the toggle and seven icons: ${JSON.stringify(footer.names)}`);
     for (const icon of footer.icons)
       assert(
         icon.left >= footer.nav.left && icon.right <= footer.nav.right && icon.bottom <= footer.nav.bottom,
@@ -1960,7 +1958,7 @@ try {
       await setTailscale(tailscale);
       await settled(page);
       const room = await navBody.evaluate((el) => el.clientHeight);
-      const least = collapsedNav && tailscale ? 88 : 120;
+      const least = !collapsedNav ? 120 : tailscale ? 60 : 88;
       assert(room >= least, `the nav body has ${room}px at 1000x320 (collapsed: ${collapsedNav}, tailnet: ${!!tailscale})`);
     }
     await page.setViewportSize({ width: 1440, height: 900 });

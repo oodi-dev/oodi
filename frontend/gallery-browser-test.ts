@@ -1407,10 +1407,10 @@ try {
       assert.equal(Math.round((await lines()) * 10) / 10, count, `${count} lines`);
     }
   });
-  await step('soft window tabs keep the status inside the fill as keyboard focus moves', async () => {
+  await step('window tabs keep their status as keyboard focus moves', async () => {
     await show('TabStrip');
     const windows = main.getByRole('group', { name: 'Windows with states' });
-    const current = windows.locator('[aria-current="true"] [data-tab-fill]');
+    const current = windows.locator('[aria-current="true"]');
     const server = windows.getByRole('button', { name: /server/ });
     const status = server.getByRole('img', { name: 'blocked' });
     const color = () => status.evaluate((el) => getComputedStyle(el).color);

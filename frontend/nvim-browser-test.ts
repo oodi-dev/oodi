@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { chromium, devices } from 'playwright';
 import { encode, MsgpackStream, type MsgpackExt } from './src/lib/msgpack';
-import { launchBrowser, poll, settled, waitForAsync } from './browser-test-utils';
+import { launchBrowser, poll, runFromCommands, settled, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -1145,13 +1145,7 @@ try {
     (window as any).savedConfig = config;
     store.setState({ config: { ...config, editor: 'pane', editors: ['neovim', 'vscode'] } });
   });
-  // Only the configured editor gets a button until another covers the pane; the palette opens the others.
-  const toolbar = page.getByRole('toolbar', { name: 'Terminal controls' });
-  const paneEditor = toolbar.getByRole('button', { name: 'Terminal editor', exact: true, pressed: false });
-  await paneEditor.waitFor();
-  for (const name of ['Neovim', 'VS Code', 'Editor']) {
-    assert.equal(await toolbar.getByRole('button', { name, exact: true }).count(), 0, `no ${name} button`);
-  }
+  // The palette opens editors other than the configured one, and hides them again.
   for (const [label, open] of [
     ['Neovim', 'nvimOpen'],
     ['VS Code', 'vscodeOpen'],
@@ -1163,12 +1157,8 @@ try {
     await page.getByRole('option', { name: `Editor ${label}` }).waitFor();
     await page.keyboard.press('Enter');
     await page.waitForFunction((open) => (window as any).nvimStore.getState()[open], open);
-    const hide = toolbar.getByRole('button', { name: `Hide ${label}`, exact: true, pressed: true });
-    await hide.waitFor();
-    assert.equal(await toolbar.getByRole('button', { name: 'Terminal editor', exact: true }).count(), 0);
-    await hide.click();
+    await runFromCommands(page, `Editor ${label}`);
     await page.waitForFunction((open) => !(window as any).nvimStore.getState()[open], open);
-    await paneEditor.waitFor();
     await page.waitForFunction(() => !!document.activeElement?.closest('[data-pane-terminal]'));
   }
   await page.evaluate(() => (window as any).nvimStore.setState({ config: (window as any).savedConfig }));
@@ -1251,13 +1241,8 @@ try {
   await second.close();
   console.log('PASS a newly attached tab shows existing window contents');
 
-  // The status bar menu shuts Neovim down, unless it has unsaved changes.
-  const shutDown = async () => {
-    await page.getByRole('button', { name: 'Neovim', exact: true }).click();
-    const item = page.getByRole('menu', { name: 'Neovim' }).getByRole('menuitem', { name: /^Shut down/ });
-    await poll(() => item.isEnabled(), { message: 'Neovim is running' });
-    await item.click();
-  };
+  // Its command shuts Neovim down, unless it has unsaved changes.
+  const shutDown = () => runFromCommands(page, 'Shut down Neovim');
   await page.evaluate(() => {
     const store = (window as any).nvimStore;
     const session = store.getState().allSessions.find((s: any) => s.windows.length);
@@ -1279,12 +1264,7 @@ try {
   await page.waitForFunction(() => !(window as any).nvimStore.getState().nvimOpen);
   assert.deepEqual((await api('/api/editors')).running, [], 'Neovim exited');
   rpc = null;
-  await page.getByRole('button', { name: 'Neovim', exact: true }).click();
-  const menu = page.getByRole('menu', { name: 'Neovim' });
-  await menu.getByText('Not running').waitFor();
-  assert(await menu.getByRole('menuitem', { name: /^Shut down/ }).isDisabled(), 'nothing to shut down');
-  await page.keyboard.press('Escape');
-  console.log('PASS the status bar menu shuts Neovim down, unless it has unsaved changes');
+  console.log('PASS the command shuts Neovim down, unless it has unsaved changes');
 
   // A crash says so, and Retry starts a new Neovim that takes the keyboard.
   await page.evaluate((id) => {
