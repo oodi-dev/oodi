@@ -152,6 +152,13 @@ export default function Screens() {
           title="Session homelab, window main"
           state={{ shape: 'done', label: 'Shell' }}
         />
+        <ScreenBar>
+          <BackButton compact to="settings-notification-delivery-investigation" onClick={() => {}} />
+          <GoToButton quiet onClick={() => setGoTo(true)} />
+          <Button size="lg" className="min-h-11 min-w-20">
+            Type
+          </Button>
+        </ScreenBar>
       </div>
       <Heading level={3}>While typing in a terminal</Heading>
       <div className="max-w-sm rounded-lg border border-border">

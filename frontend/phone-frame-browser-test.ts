@@ -465,6 +465,33 @@ try {
       assert(removed.ok, await removed.text());
     });
 
+    await step(`${name}: a long Back destination leaves room for the task and its action`, async () => {
+      const windowName = 'W'.repeat(110);
+      const extra = await post<{ pane: { window_id: string } }>(`/sessions/${homelab.id}/windows`, {
+        name: windowName,
+        select: false,
+      });
+      const path = `/s/homelab/w/${windowName}`;
+      const phone = await open(context, path);
+      await phone.evaluate(async (id) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().navigateFn(`/tasks/${id}`);
+      }, running);
+      await at(phone, `/tasks/${running}`);
+      for (const size of [SMALL, PORTRAIT]) {
+        await phone.setViewportSize(size);
+        await checkFrame(phone, `Long Back label at ${size.width}px`);
+        assert.equal(await back(phone).getAttribute('aria-label'), `Back to ${windowName}`);
+        assert((await bar(phone).boundingBox())!.height < 80);
+        await bar(phone).getByRole('button', { name: 'Message agent' }).waitFor();
+      }
+      await back(phone).tap();
+      await at(phone, path);
+      await phone.close();
+      const removed = await fetch(`${url}/api/windows/${extra.pane.window_id}`, { method: 'DELETE', headers });
+      assert(removed.ok, await removed.text());
+    });
+
     await step(`${name}: the strip keeps desktop numbers and accepts a correction before the reply`, async () => {
       // The session's first shell, its task window, then another plain window.
       const extra = await post<{ pane: { window_id: string } }>(`/sessions/${names.session.id}/windows`, {

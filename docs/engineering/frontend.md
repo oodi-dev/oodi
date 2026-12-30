@@ -377,7 +377,8 @@ draws it around a window (`App.tsx`) and the phone's own pages
 - **The bar** has tabs on Now, Work, Terminals and Find. Inside a place it has
   **Back**, named after where it goes, **Go to** and at most one main action.
   Back wraps its destination in the space left by the other buttons. It shows
-  just the chevron in the chat composer or when less than 6rem remains.
+  just the chevron in the chat composer, when less than 6rem remains or
+  when the name would take more than two lines.
   Back and Next keep the full destination in their accessible names.
   Every control in the frame is 44px in both directions.
 - **On its side** (the `sideways` variant) the place and the bar are a column

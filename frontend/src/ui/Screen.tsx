@@ -10,7 +10,7 @@ import {
   Search,
   SquareTerminal,
 } from 'lucide-react';
-import type { ComponentProps, ReactNode, Ref } from 'react';
+import { useLayoutEffect, useRef, type ComponentProps, type ReactNode, type Ref } from 'react';
 import { computeRectsAndDividers } from '../state/layout';
 import type { LayoutNode } from '../state/types';
 import { BaseButton, Button } from './Button';
@@ -221,6 +221,22 @@ export interface BackButtonProps extends Pick<ComponentProps<'button'>, 'onClick
 }
 
 export function BackButton({ to, compact = false, onClick }: BackButtonProps) {
+  const room = useRef<HTMLDivElement>(null);
+  const label = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const box = room.current;
+    const text = label.current;
+    if (!box || !text) return;
+    // Keep the full name if it fits in two lines beside the other buttons.
+    const fit = () => {
+      text.hidden = false;
+      text.hidden = text.scrollHeight > text.clientHeight;
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [compact, to]);
   const button = (
     <BaseButton
       size="lg"
@@ -230,10 +246,23 @@ export function BackButton({ to, compact = false, onClick }: BackButtonProps) {
       onClick={onClick}
     >
       <ChevronLeft />
-      <span className={compact ? 'wrap-anywhere whitespace-normal @max-[6rem]/back:hidden' : 'truncate'}>{to}</span>
+      <span
+        ref={label}
+        className={
+          compact ? 'max-h-[2lh] overflow-hidden wrap-anywhere whitespace-normal @max-[6rem]/back:hidden' : 'truncate'
+        }
+      >
+        {to}
+      </span>
     </BaseButton>
   );
-  return compact ? <div className="@container/back min-w-11 flex-1">{button}</div> : button;
+  return compact ? (
+    <div ref={room} className="@container/back min-w-11 flex-1">
+      {button}
+    </div>
+  ) : (
+    button
+  );
 }
 
 /** Closes the keyboard, as an iPhone's has no key for it. */
