@@ -65,6 +65,11 @@ const at = async (page: Page, pathname: string) => {
   });
   await settled(page);
 };
+const sortWindows = (phone: Page, window_sort: string) =>
+  phone.evaluate(async (window_sort) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    useStore.setState({ config: { ...useStore.getState().config, window_sort } });
+  }, window_sort);
 const typing = (page: Page) => page.evaluate(() => !!document.activeElement?.closest('[data-pane-terminal]'));
 
 /** As a notification's press does. */
@@ -278,14 +283,10 @@ try {
       assert.equal(await archive.getAttribute('aria-current'), 'true');
       await title(phone).getByText(/window archive$/).waitFor();
 
-      const sort = (window_sort: string) => phone.evaluate(async (window_sort) => {
-        const { useStore } = await import('/src/state/store.tsx' as string);
-        useStore.setState({ config: { ...useStore.getState().config, window_sort } });
-      }, window_sort);
-      await sort('alphabetical');
+      await sortWindows(phone, 'alphabetical');
       await strip.getByRole('button', { name: '0 archive' }).waitFor();
       assert.equal(await tabs.first().innerText(), '0 archive');
-      await sort('mru');
+      await sortWindows(phone, 'mru');
       await tabs.last().tap();
       await at(phone, base + encodeURIComponent(shell));
       await poll(async () => (await tabs.first().innerText()) === `0 ${shell}`);
@@ -390,22 +391,22 @@ try {
       await at(phone, '/s/studio/w/logs-9');
       await map.waitFor({ state: 'hidden' });
       const tab = (i: number) => strip.getByRole('button', { name: `${i} logs-${i}`, exact: true });
-      const revealed = async (i: number) => {
-        await poll(() => tab(i).evaluate((el) => {
+      const revealed = async (button: Locator) => {
+        await poll(() => button.evaluate((el) => {
           const box = el.getBoundingClientRect();
           const viewport = el.closest('[role="group"]')!.getBoundingClientRect();
           return el.ariaCurrent === 'true' && box.left >= viewport.left && box.right <= viewport.right + 1 &&
             box.width >= 44 && box.height >= 44 && document.documentElement.scrollWidth <= innerWidth;
         }));
       };
-      await revealed(9);
+      await revealed(tab(9));
       for (const i of [8, 7, 6]) {
         await tab(i).tap();
         await at(phone, `/s/studio/w/logs-${i}`);
-        await revealed(i);
+        await revealed(tab(i));
       }
       await phone.setViewportSize(SIDEWAYS);
-      await revealed(6);
+      await revealed(tab(6));
       await strip.getByRole('button', { name: '0 build' }).tap();
       await at(phone, '/s/studio/w/build');
       await header(1, 7).tap();
@@ -446,6 +447,15 @@ try {
       assert(boxes.every((box) => box.y === boxes[0].y && box.width >= 44));
       await phone.setViewportSize(SMALL);
       await sheet.getByText('Panes in this window').waitFor();
+      await sheet.getByRole('menuitem').first().tap();
+      await at(phone, '/s/studio/w/columns');
+
+      // After the switch is acknowledged the selected tab moves to the front.
+      await sortWindows(phone, 'mru');
+      await strip.getByRole('button', { name: '0 columns' }).waitFor();
+      await strip.getByRole('button', { name: / logs-5$/ }).tap();
+      await at(phone, '/s/studio/w/logs-5');
+      await revealed(strip.getByRole('button', { name: '0 logs-5', exact: true }));
       await phone.close();
       await desktop.close();
       const removed = await fetch(`${url}/api/sessions/${lab.id}`, { method: 'DELETE', headers });

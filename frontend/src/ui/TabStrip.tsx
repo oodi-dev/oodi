@@ -84,19 +84,24 @@ export function TabStrip({
     }
     measure();
   };
-  const moveStop = () => {
-    const all = tabs();
+  const moveStop = (all = tabs()) => {
     const next =
       all.find((tab) => tab === document.activeElement) ?? all.find((tab) => tab.dataset.tabValue === value) ?? all[0];
     setStop(next?.dataset.tabValue ?? null);
   };
-  // After each render, as they come and go.
-  useLayoutEffect(moveStop);
+  const previous = useRef<{ value: string | null; index: number } | null>(null);
   useLayoutEffect(() => {
+    const all = tabs();
+    moveStop(all);
+    // Sorting by last use can move the current tab without resizing the strip.
+    const phone = isPhone();
+    const index = phone ? all.findIndex((tab) => tab.dataset.tabValue === value) : -1;
+    if (previous.current?.value === value && previous.current.index === index) return;
+    previous.current = { value, index };
     place.current = null;
     // A phone may still have focus on a previous tap when another client switches.
-    reveal(isPhone());
-  }, [value]);
+    reveal(phone);
+  });
   // A bar that measures it takes `maxWidth` away for that, and with it the place.
   useLayoutEffect(() => {
     if (place.current?.sizes !== sizes()) return reveal();
