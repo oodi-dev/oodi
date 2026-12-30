@@ -10,6 +10,7 @@ import path from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Locator, type Page, type WebSocketRoute } from 'playwright';
 import {
   checkContrast,
+  command,
   engines,
   launchBrowser,
   poll,
@@ -64,7 +65,40 @@ const at = async (page: Page, pathname: string) => {
   });
   await settled(page);
 };
+const sortWindows = (phone: Page, window_sort: string) =>
+  phone.evaluate(async (window_sort) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    useStore.setState({ config: { ...useStore.getState().config, window_sort } });
+  }, window_sort);
 const typing = (page: Page) => page.evaluate(() => !!document.activeElement?.closest('[data-pane-terminal]'));
+
+function paneConnections(phone: Page) {
+  const sockets: string[] = [];
+  phone.on('websocket', (socket) => {
+    const id = new URL(socket.url()).pathname.match(/^\/ws\/pane\/(.+)/)?.[1];
+    if (id) sockets.push(id);
+  });
+  return sockets;
+}
+
+async function delayReplies(phone: Page) {
+  let held: Promise<void> | undefined;
+  await phone.routeWebSocket(/\/ws\/control/, (socket) => {
+    const server = socket.connectToServer();
+    server.onMessage(async (message) => {
+      if (held) await held;
+      socket.send(message);
+    });
+  });
+  return () => {
+    const gate = Promise.withResolvers<void>();
+    held = gate.promise;
+    return () => {
+      held = undefined;
+      gate.resolve();
+    };
+  };
+}
 
 /** As a notification's press does. */
 const goToPane = (page: Page, pane: string) =>
@@ -90,6 +124,8 @@ async function checkFrame(page: Page, where: string) {
         const node = walker.currentNode;
         // A label for screen readers.
         if (!node.textContent?.trim() || node.parentElement!.closest('.sr-only')) continue;
+        // The window strip scrolls to its current button. Other windows can be offscreen.
+        if (node.parentElement!.closest('[data-tab-value]:not([aria-current])')) continue;
         const range = document.createRange();
         range.selectNodeContents(node);
         const text = range.getBoundingClientRect();
@@ -222,6 +258,8 @@ try {
           for (const size of SIZES) {
             await page.setViewportSize(size);
             await checkFrame(page, `${what} at ${size.width}px, ${scheme}`);
+            if (what === 'chat' || what === 'terminal')
+              assert.equal(await place(page).getByRole('group', { name: /^Windows of / }).count(), 0);
             await checkContrast(place(page), `${what}, ${scheme}`);
             await checkContrast(bar(page), `${what}, ${scheme}`);
             if (shots && ['terminal', 'session'].includes(what))
@@ -234,6 +272,234 @@ try {
     });
     await page.close();
     assert.deepEqual(errors, []);
+
+    await step(`${name}: the strip keeps desktop numbers and accepts a correction before the reply`, async () => {
+      // The session's first shell, its task window, then another plain window.
+      const extra = await post<{ pane: { window_id: string } }>(`/sessions/${names.session.id}/windows`, {
+        name: 'archive',
+      });
+      const phone = await context.newPage();
+      phone.on('pageerror', (error) => errors.push(error.message));
+      const pause = await delayReplies(phone);
+      const base = `/s/${encodeURIComponent(names.session.name)}/w/`;
+      await phone.goto(url + base + 'archive');
+      const strip = place(phone).getByRole('group', { name: `Windows of ${names.session.name}` });
+      const tabs = strip.getByRole('button');
+      const archive = strip.getByRole('button', { name: '2 archive' });
+      await archive.waitFor();
+      await settled(phone);
+      assert.equal(await tabs.count(), 2);
+      assert.match(await tabs.first().innerText(), /^0 /);
+      const shell = (await tabs.first().innerText()).slice(2);
+      const release = pause();
+      await tabs.first().tap();
+      await phone.waitForURL(url + base + encodeURIComponent(shell));
+      assert.equal(await tabs.first().getAttribute('aria-current'), 'true');
+      await archive.tap();
+      await phone.waitForURL(url + base + 'archive');
+      release();
+      await settled(phone);
+      assert.equal(await archive.getAttribute('aria-current'), 'true');
+      await title(phone).getByText(/window archive$/).waitFor();
+
+      await sortWindows(phone, 'alphabetical');
+      await strip.getByRole('button', { name: '0 archive' }).waitFor();
+      assert.equal(await tabs.first().innerText(), '0 archive');
+      await sortWindows(phone, 'mru');
+      await tabs.last().tap();
+      await at(phone, base + encodeURIComponent(shell));
+      await poll(async () => (await tabs.first().innerText()) === `0 ${shell}`);
+      await phone.close();
+      const removed = await fetch(`${url}/api/windows/${extra.pane.window_id}`, { method: 'DELETE', headers });
+      assert(removed.ok);
+    });
+
+    await step(`${name}: only the last pane chosen in Terminals opens on a slow connection`, async () => {
+      const other = await post<{ id: string; pane_id: string }>('/sessions', { name: 'other', window_name: 'tests' });
+      await post(`/panes/${other.pane_id}/split`, { direction: 'right', select: false });
+      const phone = await context.newPage();
+      const sockets = paneConnections(phone);
+      const pause = await delayReplies(phone);
+      await phone.goto(url + '/terminals');
+      const first = phone.getByRole('list', { name: 'homelab' }).getByRole('button', { name: /^2 panes in / });
+      await first.waitFor();
+      await settled(phone);
+      const release = pause();
+      for (const trigger of [first, phone.getByRole('button', { name: '2 panes in tests' })]) {
+        await trigger.tap();
+        await phone.getByRole('menuitem', { name: /^Pane 0/ }).tap();
+      }
+      release();
+      await at(phone, '/s/other/w/tests');
+      await poll(() => sockets.length > 0);
+      assert.deepEqual(sockets, [other.pane_id]);
+      await phone.close();
+      const removed = await fetch(`${url}/api/sessions/${other.id}`, { method: 'DELETE', headers });
+      assert(removed.ok);
+    });
+
+    await step(`${name}: choose a split from Terminals, then follow changes on another client`, async () => {
+      const lab = await post<{ id: string; pane_id: string }>('/sessions', { name: 'studio', window_name: 'build' });
+      const split = async (pane: string, direction: string) =>
+        (await post<{ pane_id: string }>(`/panes/${pane}/split`, { direction, select: false })).pane_id;
+      const left = await split(lab.pane_id, 'left');
+      const top = await split(lab.pane_id, 'up');
+      const desktop = await browser.newPage({ viewport: { width: 1920, height: 900 } });
+      await signIn(desktop, url + '/s/studio/w/build');
+      const select = (pane_id: string) => command(desktop, { type: 'select_pane', session_id: lab.id, pane_id });
+      const switchTo = (index: number) => command(desktop, { type: 'switch_window', session_id: lab.id, index });
+      const visible = (id: string) => `[data-pane-id="${id}"]:visible`;
+      await desktop.locator(visible(left)).waitFor();
+      await command(desktop, { type: 'zoom_pane', session_id: lab.id, pane_id: lab.pane_id });
+      await desktop.locator(visible(top)).waitFor({ state: 'hidden' });
+      const phone = await open(context, '/terminals');
+      const sockets = paneConnections(phone);
+      const map = phone.getByRole('menu', { name: 'Panes in build' });
+      const items = map.getByRole('menuitem');
+      const item = (number: number) => map.getByRole('menuitem', { name: new RegExp(`^Pane ${number}\\b`) });
+      const current = async (number: number) => poll(async () => (await item(number).getAttribute('aria-current')) === 'true');
+      const header = (number: number, total = 3) =>
+        place(phone).getByRole('button', { name: `Pane ${number} of ${total}. Show the panes` });
+      const strip = place(phone).getByRole('group', { name: 'Windows of studio' });
+      await phone.getByRole('button', { name: '3 panes in build' }).tap();
+      // The last in layout order is the first created and zoomed on the computer.
+      await current(2);
+      for (const size of SIZES) {
+        await phone.setViewportSize(size);
+        await settled(phone);
+        assert.deepEqual(await touchMisses(items, { wide: true }), []);
+        const [a, b, c] = await items.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON()));
+        assert(a.x < b.x && b.x === c.x && b.y < c.y);
+        assert(Math.abs(a.height - b.height - c.height) < 1);
+        assert(Math.abs(a.width - b.width) < 1);
+        const sheet = (await map.boundingBox())!;
+        assert(a.width + b.width >= sheet.width - 26, `split uses the sheet at ${size.width}px`);
+        if (shots) await phone.screenshot({ path: `${shots}map-${name}-${size.width}.png` });
+      }
+      assert.deepEqual(sockets, []);
+      await item(1).tap();
+      await at(phone, '/s/studio/w/build');
+      await header(2).waitFor();
+      await phone.locator(visible(top)).waitFor();
+      await desktop.locator(visible(top)).waitFor();
+      await poll(() => sockets.length > 0);
+      assert.deepEqual(sockets, [top]);
+      assert.equal(await strip.count(), 0);
+      const grid = () => desktop.evaluate(async (id) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const term = useStore.getState().terminals.get(id);
+        return [term?.cols, term?.rows];
+      }, top);
+      await poll(async () => (await grid())[0] > 60);
+      const size = await grid();
+      await header(2).tap();
+      await current(1);
+      await select(left);
+      await current(0);
+      await phone.setViewportSize(SMALL);
+      await settled(phone);
+      await item(1).tap();
+      await header(2).waitFor();
+      await settled(desktop);
+      assert.deepEqual(await grid(), size);
+      assert(!sockets.includes(lab.pane_id), 'the covered pane never connected');
+      await header(2).tap();
+      await current(1);
+      const closed = await fetch(`${url}/api/panes/${left}`, { method: 'DELETE', headers });
+      assert(closed.ok, await closed.text());
+      await poll(async () => (await items.count()) === 2);
+      await current(0);
+      await item(1).tap();
+      await phone.locator(visible(lab.pane_id)).waitFor();
+      await header(2, 2).waitFor();
+
+      // Even a deep split has a full touch target per pane.
+      for (let i = 0; i < 5; i++) await split(top, 'right');
+      await header(7, 7).tap();
+      await map.getByText('Panes in this window').waitFor();
+      await settled(phone);
+      assert.equal(await items.count(), 7);
+      assert.deepEqual(await touchMisses(items, { wide: true }), []);
+      await item(0).tap();
+      await phone.locator(visible(top)).waitFor();
+      for (let i = 1; i <= 9; i++) await post(`/sessions/${lab.id}/windows`, { name: `logs-${i}`, select: false });
+      await strip.waitFor();
+      await header(1, 7).tap();
+      await current(0);
+      await switchTo(9);
+      await at(phone, '/s/studio/w/logs-9');
+      await map.waitFor({ state: 'hidden' });
+      const tab = (i: number) => strip.getByRole('button', { name: `${i} logs-${i}`, exact: true });
+      const revealed = async (button: Locator) => {
+        await poll(() => button.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          const viewport = el.closest('[role="group"]')!.getBoundingClientRect();
+          return el.ariaCurrent === 'true' && box.left >= viewport.left && box.right <= viewport.right + 1 &&
+            box.width >= 44 && box.height >= 44 && document.documentElement.scrollWidth <= innerWidth;
+        }));
+      };
+      await revealed(tab(9));
+      for (const i of [8, 7, 6]) {
+        await tab(i).tap();
+        await at(phone, `/s/studio/w/logs-${i}`);
+        await revealed(tab(i));
+      }
+      await phone.setViewportSize(SIDEWAYS);
+      await revealed(tab(6));
+      await strip.getByRole('button', { name: '0 build' }).tap();
+      await at(phone, '/s/studio/w/build');
+      await header(1, 7).tap();
+      await item(6).tap();
+      await header(7, 7).waitFor();
+      await back(phone).tap();
+      await at(phone, '/terminals');
+      await select(top);
+      await switchTo(2);
+      await settled(phone);
+      await phone.goForward();
+      await at(phone, '/s/studio/w/build');
+      await header(7, 7).waitFor();
+      await phone.locator(visible(lab.pane_id)).waitFor();
+      await back(phone).tap();
+      await at(phone, '/terminals');
+      await switchTo(3);
+      await settled(phone);
+      await phone.getByRole('button', { name: '7 panes in build' }).tap();
+      await item(0).tap();
+      await at(phone, '/s/studio/w/build');
+      await phone.locator(visible(top)).waitFor();
+
+      // Eight equal columns fit on the phone's side, but not upright.
+      const columns = await post<{ pane_id: string }>(`/sessions/${lab.id}/windows`, { name: 'columns', select: false });
+      const ids = [columns.pane_id];
+      for (let depth = 0; depth < 3; depth++)
+        for (const id of [...ids]) ids.push(await split(id, 'right'));
+      await back(phone).tap();
+      await at(phone, '/terminals');
+      await phone.getByRole('button', { name: '8 panes in columns' }).tap();
+      const sheet = phone.getByRole('menu', { name: 'Panes in columns' });
+      await settled(phone);
+      const boxes = await sheet.getByRole('menuitem').evaluateAll((all) =>
+        all.map((el) => el.getBoundingClientRect().toJSON()),
+      );
+      assert.equal(boxes.length, 8);
+      assert(boxes.every((box) => box.y === boxes[0].y && box.width >= 44));
+      await phone.setViewportSize(SMALL);
+      await sheet.getByText('Panes in this window').waitFor();
+      await sheet.getByRole('menuitem').first().tap();
+      await at(phone, '/s/studio/w/columns');
+
+      // After the switch is acknowledged the selected tab moves to the front.
+      await sortWindows(phone, 'mru');
+      await strip.getByRole('button', { name: '0 columns' }).waitFor();
+      await strip.getByRole('button', { name: / logs-5$/ }).tap();
+      await at(phone, '/s/studio/w/logs-5');
+      await revealed(strip.getByRole('button', { name: '0 logs-5', exact: true }));
+      await phone.close();
+      await desktop.close();
+      const removed = await fetch(`${url}/api/sessions/${lab.id}`, { method: 'DELETE', headers });
+      assert(removed.ok);
+    });
 
     await step(`${name}: turning the phone stays where it is`, async () => {
       for (const path of ['/', '/more']) {
@@ -1267,6 +1533,7 @@ try {
           await keys(page).waitFor();
           const where = `${os} at ${size.width}px`;
           assert.equal(await back(page).count(), 0, where);
+          assert.equal(await place(page).getByRole('group', { name: 'Windows of homelab' }).count(), 0, where);
           assert.equal(await title(page).innerText(), `Session homelab, window keys-${name}`, where);
           await place(page).locator('[data-place-state]').waitFor();
           const row = (await keys(page).boundingBox())!;

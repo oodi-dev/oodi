@@ -10,6 +10,9 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- Switch windows on a phone from the strip below the window name. Tap the
+  split in the header or in Terminals to pick a pane
+  ([#743](https://github.com/oodi-dev/oodi/pull/743)).
 - Browse epics, tasks and workspaces in **Work** on phones. Filter by repository,
   see finished work and start drafts from the list
   ([#744](https://github.com/oodi-dev/oodi/pull/744)).

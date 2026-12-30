@@ -35,8 +35,8 @@ try {
     await page.goto(`${url}/s/0`);
     await page.getByLabel('Access token').fill(token);
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
-    // After a resize the pointer left by Connect can pin the first card.
-    if (!phone) await page.mouse.move(0, 0);
+    // Even on an emulated phone, the mouse left by Connect can pause a toast under it.
+    await page.mouse.move(0, 0);
     await waitForAsync(page, async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       return useStore.getState().terminals.size > 0;

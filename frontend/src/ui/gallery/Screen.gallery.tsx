@@ -1,6 +1,7 @@
 import { Ellipsis, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Button, IconButton } from '../Button';
+import { PaneMap } from '../PaneMap';
 import { Heading, Text } from '../Text';
 import {
   BackButton,
@@ -13,6 +14,36 @@ import {
   PaneLayout,
   type ScreenTab,
 } from '../Screen';
+
+function Split({ small = false, header = false }: { small?: boolean; header?: boolean }) {
+  const [active, setActive] = useState('1');
+  return (
+    <PaneMap
+      name={small ? 'Narrow panes' : 'Development'}
+      header={header}
+      layout={{
+        type: 'v_split',
+        id: 'b',
+        ratio: small ? 0.05 : 0.5,
+        left: { type: 'leaf', pane_id: '1' },
+        right: {
+          type: 'h_split',
+          id: 'c',
+          ratio: 0.5,
+          top: { type: 'leaf', pane_id: '2' },
+          bottom: { type: 'leaf', pane_id: '3' },
+        },
+      }}
+      panes={[
+        { id: '1', title: 'server', shape: 'done', label: 'Shell' },
+        { id: '2', title: 'tests', shape: 'working', label: 'Codex working' },
+        { id: '3', title: 'A long pane title that does not fit', shape: 'attention', label: 'Needs you' },
+      ]}
+      active={active}
+      onSelect={setActive}
+    />
+  );
+}
 
 function Tabs({ start, needs }: { start: ScreenTab; needs: number }) {
   const [current, setCurrent] = useState(start);
@@ -68,22 +99,9 @@ export default function Screens() {
           }}
           active="2"
         />
-        <PaneLayout
-          layout={{
-            type: 'v_split',
-            id: 'b',
-            ratio: 0.5,
-            left: { type: 'leaf', pane_id: '1' },
-            right: {
-              type: 'h_split',
-              id: 'c',
-              ratio: 0.5,
-              top: { type: 'leaf', pane_id: '2' },
-              bottom: { type: 'leaf', pane_id: '3' },
-            },
-          }}
-          active="1"
-        />
+        <Split />
+        <Split header />
+        <Split small header />
       </div>
       <Heading level={3}>Inside a place</Heading>
       <div className="h-120 max-w-sm overflow-hidden rounded-lg border border-border">
