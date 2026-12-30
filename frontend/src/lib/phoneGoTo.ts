@@ -24,9 +24,10 @@ function taskNeighbors(steps: Step[], current: number, state: LadderState) {
 }
 
 /** A phone has a page for a workspace as well as its window. A task owns both. */
-export function phoneGoTo(pathname: string, search: string, state: LadderState, items: Place[]) {
+export function phoneGoTo(pathname: string, search: string, state: LadderState, items: Place[], windowId?: string) {
   const ladder = ladderOf(state);
-  const here = placeOfPath(pathname, state.allSessions);
+  // A rename can reach the snapshot and the address in either order during a press.
+  const here: Place | null = windowId ? { kind: 'window', id: windowId } : placeOfPath(pathname, state.allSessions);
   const path = here ? ladder.path(here) : [];
   const last = path[path.length - 1];
   const task = path.find(({ place }) => place.kind === 'task');

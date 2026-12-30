@@ -141,7 +141,9 @@ export function PhoneDialogs({ children, send }: { children: ReactNode; send: (m
   return (
     <DialogOver value={placeName(path, path, state)}>
       <GoTo value={show}>{children}</GoTo>
-      {phone && open && <PhoneGoTo send={send} onClose={() => setOpen(null)} tabs={<PhoneTabs />} />}
+      {phone && open && (
+        <PhoneGoTo windowId={open.windowId} send={send} onClose={() => setOpen(null)} tabs={<PhoneTabs />} />
+      )}
     </DialogOver>
   );
 }

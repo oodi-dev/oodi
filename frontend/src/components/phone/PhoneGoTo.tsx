@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useLadderState } from '../../hooks/useLadderState';
-import { entryId, placeOfPath } from '../../lib/goTo';
+import { entryId } from '../../lib/goTo';
 import { ladderOf, type Place } from '../../lib/ladder';
 import { openPlace } from '../../lib/openPlace';
 import { phoneGoTo } from '../../lib/phoneGoTo';
@@ -18,17 +18,18 @@ import { useStill } from './useOverview';
 import { useShown } from './usePageActions';
 
 interface Props {
+  windowId?: string;
   send: (message: ClientMessage) => void;
   onClose: () => void;
   tabs: ReactNode;
 }
 
-export function PhoneGoTo({ send, onClose, tabs }: Props) {
+export function PhoneGoTo({ windowId, send, onClose, tabs }: Props) {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const shown = useShown();
   const { state, items } = useStill({ state: useLadderState(), items: useRecentItems() });
-  const { above, docs, title, beside, recent } = phoneGoTo(pathname, search, state, items);
+  const { above, docs, title, beside, recent } = phoneGoTo(pathname, search, state, items, windowId);
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     // A focused row may have disappeared.
@@ -43,12 +44,11 @@ export function PhoneGoTo({ send, onClose, tabs }: Props) {
     if (!step || step.place.kind !== place.kind) return;
     onClose();
     if (place.kind === 'workspace') return navigate(workspacePath(place.id));
-    const here = placeOfPath(pathname, live.allSessions);
     const replace =
-      here?.kind === 'window' &&
+      windowId !== undefined &&
       place.kind === 'window' &&
       live.allSessions.some(
-        ({ windows }) => windows.some((win) => win.id === here.id) && windows.some((win) => win.id === place.id),
+        ({ windows }) => windows.some((win) => win.id === windowId) && windows.some((win) => win.id === place.id),
       );
     openPlace(ladder, step, send, (path) => navigate(path, { replace }));
   };

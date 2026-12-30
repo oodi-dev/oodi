@@ -402,7 +402,9 @@ The header's **+** opens `NewSheet`. **More** is in Now's header.
 **Go to.** The bar, the chat composer and the window name open one sheet
 in `PhoneDialogs`. It closes with its place and takes no history entry.
 Renaming a window or session replaces its address. Keep the sheet open
-when the window ID stays the same. Hide it outside the phone layout so
+when the window ID stays the same. Use that ID to build the sheet too,
+so a row keeps focus while the address catches up with a rename.
+Hide it outside the phone layout so
 it can return after a turn that briefly matches a tablet.
 The title gets focus on open. Dismissal returns focus to the trigger.
 When opening a window, focus its heading unless a field or terminal still
