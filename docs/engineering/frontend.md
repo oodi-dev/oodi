@@ -397,8 +397,10 @@ Each root keeps its first key in the entry's `tabKeys` by pathname for
 The header's **+** opens `NewSheet`. **More** is in Now's header.
 
 **Terminals.** `PhoneTerminals` at `/terminals` lists sessions in last-used order.
-Wait for `workspacesLoaded` before grouping windows. A single plain window
-takes its session's name. Several sit under a heading.
+Wait for `workspacesLoaded` before grouping windows. On reconnect, the first
+session snapshot clears that flag until its workspace list arrives. Keep the
+previous list visible in the meantime. A single plain window takes its
+session's name. Several sit under a heading.
 The remaining windows, those of tasks and workspaces, share a closed section
 with a window count (`Ladder.plainWindows`). Rows show agent states, the
 pane title or “Shell” and a split's pane count and layout. The configured shell

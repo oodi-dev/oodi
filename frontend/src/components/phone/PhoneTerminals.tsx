@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { SessionSnapshot, WindowSnapshot } from '../../generated/protocol';
 import { useKept } from '../../hooks/useKept';
@@ -31,19 +32,25 @@ export function PhoneTerminals({ send }: { send: (message: ClientMessage) => voi
   const navigate = useNavigate();
   const [expanded, setExpanded] = useKept('owned', false);
   const live = useLadderState();
-  const { state, sessions, loaded } = useStill({
+  const snapshot = useStill({
     state: live,
     sessions: sessionsByLastUse(live.allSessions),
     loaded: useStore((s) => s.workspacesLoaded),
   });
+  // Keep the list and its scroll position while a reconnect supplies new window owners.
+  const previous = useRef<typeof snapshot | null>(null);
+  useLayoutEffect(() => {
+    if (snapshot.loaded) previous.current = snapshot;
+  }, [snapshot]);
+  const ready = snapshot.loaded ? snapshot : previous.current;
   const bar = <PhoneTabs current="Terminals" />;
-  // The first session snapshot precedes the window owners.
-  if (!loaded)
+  if (!ready)
     return (
       <PhonePage place={{ title: 'Loading terminals…' }} bar={bar}>
         {null}
       </PhonePage>
     );
+  const { state, sessions } = ready;
   const ladder = ladderOf(state);
   const plain: Group[] = [];
   const owned: Group[] = [];

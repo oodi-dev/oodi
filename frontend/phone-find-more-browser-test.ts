@@ -733,20 +733,27 @@ try {
     const top = () => scroll.evaluate((el) => el.scrollTop);
     const terminalBack = bar(page).getByRole('button', { name: 'Back to Terminals' });
 
-    await step(`${name}: Terminals waits for ownership even when every window belongs to a task`, async () => {
+    await step(`${name}: Terminals waits for window ownership on load and reconnect`, async () => {
       const linked = await context.newPage();
       linked.on('pageerror', (error) => errors.push(error.message));
-      let release = () => {};
-      const owners = new Promise<void>((resolve) => (release = resolve));
+      const first = Promise.withResolvers<void>();
+      const next = Promise.withResolvers<void>();
+      let disconnect: (() => Promise<void>) | undefined;
       await linked.routeWebSocket(/\/ws\/control/, (socket) => {
+        // A plain session at first. Only a task's session when the phone reconnects.
+        const reconnect = !!disconnect;
+        disconnect = () => socket.close();
         const server = socket.connectToServer();
         server.onMessage(async (message) => {
-          if (message.toString().startsWith('{"type":"workspaces"')) await owners;
+          if (message.toString().startsWith('{"type":"workspaces"')) {
+            await (reconnect ? next : first).promise;
+            if (!reconnect) return socket.send(JSON.stringify({ ...JSON.parse(message.toString()), workspaces: [] }));
+          }
           if (message.toString().startsWith('{"type":"state"')) {
             const state = JSON.parse(message.toString());
-            const onlyTask = (session: { name: string }) => session.name === 'alpha';
-            state.sessions = state.sessions.filter(onlyTask);
-            state.all_sessions = state.all_sessions.filter(onlyTask);
+            const include = (session: { name: string }) => session.name === (reconnect ? 'alpha' : 'homelab');
+            state.sessions = state.sessions.filter(include);
+            state.all_sessions = state.all_sessions.filter(include);
             return socket.send(JSON.stringify(state));
           }
           socket.send(message);
@@ -756,7 +763,18 @@ try {
       await settled(linked);
       await titled(linked, 'Loading terminals…');
       assert.equal(await linked.getByRole('list').count(), 0);
-      release();
+      first.resolve();
+      const plain = linked.getByRole('heading', { name: 'homelab' });
+      await plain.waitFor();
+      await disconnect!();
+      await waitForAsync(linked, async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        return useStore.getState().allSessions[0]?.name === 'alpha';
+      });
+      await settled(linked);
+      assert(await plain.isVisible(), 'keep the last complete list while waiting for the new window owners');
+      assert.equal(await row(linked, /^alpha/).count(), 0);
+      next.resolve();
       await linked.getByRole('heading', { name: 'No sessions outside tasks and workspaces' }).waitFor();
       assert.doesNotMatch(await place(linked).innerText(), /last used first/);
       const section = row(linked, /^Of tasks and workspaces 1$/);
