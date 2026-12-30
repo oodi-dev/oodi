@@ -317,7 +317,7 @@ try {
     assert.equal(await standalone.getAttribute('aria-expanded'), 'false');
     assert.equal(await page.locator('[data-workspace-row]').count(), 0);
     await page.locator('[data-workspace-detail="1"]').waitFor();
-    await press(page, 'v');
+    await press(page, ' ');
     await page.locator('[data-workspace-row="1"]').waitFor();
     await page.locator('[data-pages-view]').focus();
     // p shows the whole prompt, and the first line again.
@@ -529,7 +529,7 @@ try {
     for (const id of ids) await staleGroup.locator(`[data-workspace-row="${id}"]`).waitFor({ timeout: 30_000 });
     await page.locator('[data-pages-view]').focus();
     await settled(page);
-    await expectHints(page, ['v: fold group', 'S: clean up stale']);
+    await expectHints(page, ['space: fold group', 'S: clean up stale']);
     assert((await expectActionKeys(page)).includes('workspaces-clean-up-stale'));
     // The filter, then its results with the query kept.
     await press(page, '/');
@@ -544,9 +544,9 @@ try {
     await expectActionKeys(page);
     await press(page, 'Escape');
     await page.locator(`[data-workspace-row="${beta}"]`).waitFor();
-    // v hides and shows the stale group.
-    await press(page, 'v');
-    await expectHints(page, ['v: unfold group']);
+    // Space hides and shows the stale group.
+    await press(page, ' ');
+    await expectHints(page, ['space: unfold group']);
     assert.equal(await staleGroup.locator('[data-workspace-row]').count(), 0);
     assert(await focused(page, '[data-workspace-group-toggle="stale"]'), 'focus follows the folded row');
     await page.locator(`[data-workspace-detail="${alpha}"]`).waitFor();
@@ -558,13 +558,13 @@ try {
     await page.keyboard.type('Alpha');
     await staleGroup.locator(`[data-workspace-row="${alpha}"]`).waitFor();
     await press(page, 'ArrowDown');
-    await expectHints(page, ['esc: clear filter'], ['v:']);
+    await expectHints(page, ['esc: clear filter'], ['space:', 'F:', 'U:']);
     await press(page, 'Escape');
     await staleHeader.waitFor();
     assert.equal(await staleHeader.getAttribute('aria-expanded'), 'false');
     assert(await focused(page, '[data-workspace-group-toggle="stale"]'));
     assert((await expectActionKeys(page)).includes('workspaces-fold'));
-    await press(page, 'v');
+    await press(page, ' ');
     await staleGroup.locator(`[data-workspace-row="${alpha}"]`).waitFor();
     // n opens the New dialog on the workspace form.
     await press(page, 'n');
@@ -579,6 +579,7 @@ try {
     assert(await focused(page, `[data-workspace-row="${beta}"] button`), 'focus follows the selection');
     await press(page, 'Tab');
     assert(await focused(page, '[data-page-section="detail"]'), 'tab goes to the detail');
+    await expectHints(page, [], ['space:']);
     await press(page, 'Shift+Tab');
     // A plain cleanup, then delete: the neighbor takes selection and focus.
     await press(page, 'x');
@@ -594,13 +595,58 @@ try {
     await press(page, 'Shift+ArrowUp');
     await press(page, 'Shift+ArrowUp');
     assert(await focused(page, '[data-workspace-group-toggle="stale"]'));
-    await press(page, 'v');
+    await press(page, ' ');
     assert.equal(await cleaned.getAttribute('aria-expanded'), 'true');
     assert.equal(await staleGroup.locator('[data-workspace-row]').count(), 0);
     await press(page, 'k');
     assert(page.url().endsWith(`/workspaces/${beta}`), 'up skips the folded group');
-    await press(page, 'v');
-    await page.locator(`[data-workspace-row="${beta}"] button`).first().focus();
+    // With no ID, only a visible workspace can be selected by default.
+    await page.goto(`${url}/workspaces`);
+    await page.locator(`[data-workspace-detail="${beta}"]`).waitFor();
+    await page.locator('[data-pages-view]').focus();
+    await expectHints(page, ['F: fold all', 'U: unfold all'], ['x:']);
+    await press(page, 'F');
+    await page.waitForURL(new RegExp(`/workspaces/${beta}$`));
+    assert.equal(await page.locator('[data-workspace-row]').count(), 0);
+    await page.locator(`[data-workspace-detail="${beta}"]`).waitFor();
+    await page.goto(`${url}/workspaces`);
+    await page.getByRole('heading', { name: 'All groups are folded' }).waitFor();
+    assert.equal(await page.locator('[data-workspace-detail]').count(), 0);
+    await page.locator('[data-page-section="detail"]').focus();
+    await press(page, 'Shift+Tab');
+    assert(await focused(page, '[data-workspace-group-toggle="stale"]'));
+    await press(page, 'U');
+    await page.locator(`[data-workspace-detail="${alpha}"]`).waitFor();
+    assert.equal(await page.locator('[data-workspace-row]').count(), 2);
+    await cleaned.focus();
+    await press(page, 'ArrowDown');
+    await page.waitForURL(new RegExp(`/workspaces/${beta}$`));
+    await cleaned.focus();
+    await press(page, 'ArrowDown');
+    assert(await focused(page, `[data-workspace-row="${beta}"] button`), 'down enters the group even when its row is already selected');
+    await cleaned.focus();
+    await press(page, 'ArrowUp');
+    await page.waitForURL(new RegExp(`/workspaces/${alpha}$`));
+
+    // On a narrow list the focused row is the only target.
+    const wide = page.viewportSize()!;
+    await page.setViewportSize({ width: 420, height: wide.height });
+    await page.goto(`${url}/workspaces`);
+    const betaButton = page.locator(`[data-workspace-row="${beta}"] button`).first();
+    await betaButton.focus();
+    await press(page, 'Shift+ArrowUp');
+    assert(await hasFocus(cleaned));
+    await betaButton.focus();
+    await settled(page);
+    await expectHints(page, ['space: fold group']);
+    await press(page, ' ');
+    assert.equal(await cleaned.getAttribute('aria-expanded'), 'false');
+    assert(await hasFocus(cleaned));
+    await press(page, ' ');
+    await betaButton.waitFor();
+    await page.setViewportSize(wide);
+    await page.goto(`${url}/workspaces/${beta}`);
+    await betaButton.focus();
     await press(page, 'd');
     const confirm = page.getByRole('alertdialog');
     await confirm.waitFor();

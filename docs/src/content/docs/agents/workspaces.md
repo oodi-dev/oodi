@@ -105,7 +105,8 @@ first: `y` confirms, and `n`, `Esc`, or `Enter` goes back.
 | `Down`, `Enter`, `Tab` in the filter | Go to the matching workspaces, keeping the filter |
 | `Esc` | Clear the filter (in the empty filter, go to the list); on narrow screens, go back to the list |
 | `Shift+Up`/`Shift+Down` | Focus the current group heading, then move between headings |
-| `v` | Fold or unfold the focused group or the selected workspace's group |
+| `Space` | Fold or unfold the group with focus, or the selected workspace's group |
+| `F`/`U` | Fold or unfold all groups |
 | `g` | Go to its window, opening it again if it was closed |
 | `t` | Make it a task |
 | `o` | Open its agent's pane in its window |

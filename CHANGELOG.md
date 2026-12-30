@@ -10,9 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
-- Fold any group in Workspaces by clicking its heading or pressing `v`.
+- Fold any group in Workspaces by clicking its heading or pressing `Space`.
+  Press `F` to fold all groups or `U` to unfold them.
   Cleaned up starts folded. Each tab remembers your choices
-  ([T556](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A556-fold-workspace-sections)).
+  ([#740](https://github.com/oodi-dev/oodi/pull/740)).
 
 ## [0.0.270] - 2026-12-29
 

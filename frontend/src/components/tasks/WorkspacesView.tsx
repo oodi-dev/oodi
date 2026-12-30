@@ -141,6 +141,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
   const groups = useMemo(() => groupWorkspaces(shown, staleDays, now), [shown, staleDays, now]);
   const [folded, setFolded] = useFoldedGroups<WorkspaceGroup>('oodi.workspaces.folded', ['cleaned_up']);
   const [headerAt, setHeaderAt] = useState<WorkspaceGroup | null>(null);
+  const [rowAt, setRowAt] = useState<number | null>(null);
   const staleMembers = groups.find(([group]) => group === 'stale')?.[1] ?? [];
   const ordered = useMemo(() => groups.flatMap(([, members]) => members), [groups]);
   const visible = useMemo(
@@ -148,15 +149,30 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     [filtering, ordered, groups, folded],
   );
   const narrow = useOnePane();
-  const selected = workspaces.find((ws) => ws.id === selectedId) ?? (narrow ? undefined : ordered[0]);
+  const explicit = workspaces.find((ws) => ws.id === selectedId);
+  const selected = explicit ?? (narrow ? undefined : visible[0]);
   const selectedGroup = selected && workspaceGroup(selected, staleDays, now);
-  const foldTarget = headerAt ?? selectedGroup;
-  const toggleFold = (group: WorkspaceGroup) => {
+  const focused = rowAt === null ? undefined : visible.find((ws) => ws.id === rowAt);
+  const rowGroup = focused && workspaceGroup(focused, staleDays, now);
+  const foldTarget = headerAt ?? rowGroup ?? selectedGroup;
+  const focusGroup = selectedGroup ?? (!visible.length ? groups[0]?.[0] : undefined);
+  const changeFolds = (targets: WorkspaceGroup[], fold: boolean) => {
     const next = new Set(folded);
-    if (next.has(group)) next.delete(group);
-    else next.add(group);
+    for (const group of targets) {
+      if (fold) next.add(group);
+      else next.delete(group);
+    }
+    // Keep the preview open when folding its group.
+    if (!explicit && selected && selectedGroup && next.has(selectedGroup)) onSelect(selected.id, true);
+    if (rowGroup && next.has(rowGroup)) focusHeading(rowGroup);
     setFolded(next);
   };
+  const foldAll = (fold: boolean) =>
+    changeFolds(
+      groups.map(([group]) => group),
+      fold,
+    );
+  const toggleFold = (group: WorkspaceGroup) => changeFolds([group], !folded.has(group));
   const workspacesLoaded = useStore((s) => s.workspacesLoaded);
   const id = useId();
   const nothing = workspacesLoaded && workspaces.length === 0;
@@ -379,6 +395,9 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
   const sectionNamed = (name: string) =>
     rootRef.current?.querySelector<HTMLElement>(`[data-page-section="${name}"]`) ?? null;
 
+  const focusHeading = (group: WorkspaceGroup) =>
+    sectionNamed('list')?.querySelector<HTMLElement>(`[data-workspace-group-toggle="${group}"]`)?.focus();
+
   /** Moves the selection, keeping focus on its row; narrow screens hide the list: keys stay on the view. */
   const moveTo = (next: Workspace | undefined) => {
     if (!next) return;
@@ -391,7 +410,14 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     });
   };
   const step = (by: 1 | -1) => () => {
-    const from = ordered.find((ws) => ws.id === focusedRow('data-workspace-row')) ?? selected;
+    if (headerAt) {
+      const at = groups.findIndex(([group]) => group === headerAt);
+      const before = groups
+        .slice(0, at)
+        .reduce((count, [group, members]) => count + (folded.has(group) ? 0 : members.length), 0);
+      return moveTo(visible[by > 0 ? before : before - 1]);
+    }
+    const from = focused ?? selected;
     const index = from ? ordered.indexOf(from) : -1;
     if (index < 0) return moveTo(visible[by > 0 ? 0 : visible.length - 1]);
     for (let i = index + by; i >= 0 && i < ordered.length; i += by) {
@@ -552,16 +578,35 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       run: () => {
         const at = groups.findIndex(([group]) => group === foldTarget);
         const next = groups[at < 0 ? 0 : at + (headerAt ? by : 0)];
-        if (next)
-          sectionNamed('list')?.querySelector<HTMLElement>(`[data-workspace-group-toggle="${next[0]}"]`)?.focus();
+        if (next) focusHeading(next[0]);
       },
     })),
     {
       action: 'workspaces-fold',
-      keys: ['v'],
+      keys: ['space'],
       label: () => (foldTarget && folded.has(foldTarget) ? 'unfold group' : 'fold group'),
-      when: (ctx) => ctx.showList && !ctx.filtering && !!foldTarget,
-      run: () => toggleFold(foldTarget!),
+      when: (ctx) => ctx.showList && !ctx.filtering && ctx.section !== 'detail' && !!foldTarget,
+      run: (_, e) => {
+        // Native Space activates the heading or Clean up stale itself.
+        const target = e?.target as Element | undefined;
+        if (e?.nativeEvent.isTrusted && target?.closest('button') && !target.closest('[data-workspace-row]'))
+          return false;
+        toggleFold(foldTarget!);
+      },
+    },
+    {
+      action: 'workspaces-fold-all',
+      keys: ['F'],
+      label: 'fold all',
+      when: (ctx) => ctx.showList && !ctx.filtering && groups.some(([group]) => !folded.has(group)),
+      run: () => foldAll(true),
+    },
+    {
+      action: 'workspaces-unfold-all',
+      keys: ['U'],
+      label: 'unfold all',
+      when: (ctx) => ctx.showList && !ctx.filtering && groups.some(([group]) => folded.has(group)),
+      run: () => foldAll(false),
     },
     {
       action: 'workspace-go',
@@ -811,14 +856,14 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
           <div key={group} className="flex flex-col gap-1" data-workspace-group={group}>
             <div className="flex min-h-7 items-center gap-2">
               {filtering ? (
-                heading
+                <div className="ps-2">{heading}</div>
               ) : (
                 <GroupToggle
                   folded={isFolded}
                   onToggle={() => toggleFold(group)}
                   data-workspace-group-toggle={group}
                   data-page-action="workspaces-fold"
-                  data-page-section-focus={(isFolded && selectedGroup === group) || undefined}
+                  data-page-section-focus={(isFolded && focusGroup === group) || undefined}
                 >
                   {heading}
                 </GroupToggle>
@@ -865,10 +910,12 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       data-workspace-view
       onFocus={(e) => {
         updateFocus(e.target);
+        setRowAt(focusedRow('data-workspace-row'));
         setHeaderAt((e.target.dataset.workspaceGroupToggle as WorkspaceGroup) ?? null);
       }}
       onBlur={(e) => {
         onBlur(e);
+        setRowAt(null);
         setHeaderAt(null);
       }}
     >
@@ -932,7 +979,20 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
               }
             />
           ) : (
-            <div className="relative flex min-h-0 flex-1 flex-col overflow-auto p-4">{nothing ? empty : noMatch}</div>
+            <div className="relative flex min-h-0 flex-1 flex-col overflow-auto p-4">
+              {nothing ? (
+                empty
+              ) : groups.length ? (
+                <EmptyState
+                  compact
+                  className="flex-1"
+                  title="All groups are folded"
+                  description="Unfold a group to see its workspaces."
+                />
+              ) : (
+                noMatch
+              )}
+            </div>
           )}
         </div>
       )}
