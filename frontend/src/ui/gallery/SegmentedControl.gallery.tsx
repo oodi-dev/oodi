@@ -35,11 +35,12 @@ export default function SegmentedControls() {
         )}
       </States>
       <Text as="p" role="status">{`${picks} picked`}</Text>
-      <Heading level={3}>Small, in a toolbar</Heading>
+      <Heading level={3}>Icon only, in a small toolbar</Heading>
       <SegmentedControl
         label="Tasks layout"
         hideLabel
         size="sm"
+        iconOnly
         options={LAYOUTS}
         value={layout}
         onChange={setLayout}
