@@ -2,7 +2,7 @@ import type { StepRange } from '../protocol/file-messages';
 import { create } from 'zustand';
 import { type Notification, showNotification } from '../lib/notifications';
 import type { PaneTerminal as Terminal } from '../lib/paneTerminal';
-import { SessionState, SessionSummary, ClientConfig, LayoutRect, Overlay } from './types';
+import { SessionState, SessionSummary, ClientConfig, LayoutRect, Overlay, SandboxAction } from './types';
 import type { ClientMessage, NotificationLevel } from '../protocol/messages';
 import type { ConnectionState, ControlOutage } from '../lib/connectionState';
 import type {
@@ -37,6 +37,7 @@ import { sameBounds } from './layout';
 import { isPhone } from '../lib/touch';
 import { taskPath } from '../lib/views';
 import type { NewRequest } from '../lib/newItem';
+import type { DotSlotHandle } from '../ui/DotDisplay';
 
 export const forgeKey = (repoId: string, branch: string) => `${repoId}\n${branch}`;
 
@@ -124,6 +125,8 @@ interface AppStore {
   updateStatus: UpdateStatus | null;
   // The Multipass sandbox's heartbeat, while a session uses it.
   sandboxHealth: SandboxHealth | null;
+  /** What this tab does with it now. Its panel can close meanwhile. */
+  sandboxAction: SandboxAction | null;
   // The server's oodi connect status; null without a registration.
   connect: ConnectStatus | null;
   // display-panes (prefix + q): briefly overlays each pane's index on the active
@@ -138,9 +141,7 @@ interface AppStore {
   // The sidebar drawer of narrow windows, opened from the status bar.
   mobileNavOpen: boolean;
   // Where pages portal their actions: the location bar's end, while it shows.
-  locationActionsSlot: HTMLElement | null;
-  /** What the location bar gives up to fit (`FIT`), which the page's actions follow; 0 without one. */
-  locationFit: number;
+  locationActionsSlot: DotSlotHandle | null;
   // Neovim surface (prefix + e with editor = neovim), pinned over nvimPaneId.
   nvimOpen: boolean;
   nvimPaneId: string | null;
@@ -227,13 +228,13 @@ interface AppStore {
   setTailscale: (status: TailscaleStatus | null) => void;
   setUpdateStatus: (status: UpdateStatus | null) => void;
   setSandboxHealth: (health: SandboxHealth | null) => void;
+  setSandboxAction: (action: SandboxAction | null) => void;
   setConnect: (status: ConnectStatus | null) => void;
   setPaneNumbersVisible: (visible: boolean) => void;
   setGoToOpen: (open: boolean) => void;
   setNewRequested: (requested: NewRequest | null) => void;
   setMobileNavOpen: (open: boolean) => void;
-  setLocationActionsSlot: (slot: HTMLElement | null) => void;
-  setLocationFit: (fit: number) => void;
+  setLocationActionsSlot: (slot: DotSlotHandle | null) => void;
   showToast: (
     message: string,
     level?: NotificationLevel,
@@ -516,13 +517,13 @@ export const useStore = create<AppStore>((set, get) => ({
   tailscale: null,
   updateStatus: null,
   sandboxHealth: null,
+  sandboxAction: null,
   connect: null,
   paneNumbersVisible: false,
   goToOpen: false,
   newRequested: null,
   mobileNavOpen: false,
   locationActionsSlot: null,
-  locationFit: 0,
   nvimOpen: false,
   nvimPaneId: null,
   nvimRect: null,
@@ -658,13 +659,13 @@ export const useStore = create<AppStore>((set, get) => ({
   setTailscale: (tailscale) => set({ tailscale }),
   setUpdateStatus: (updateStatus) => set({ updateStatus }),
   setSandboxHealth: (sandboxHealth) => set({ sandboxHealth }),
+  setSandboxAction: (sandboxAction) => set({ sandboxAction }),
   setConnect: (connect) => set({ connect }),
   setPaneNumbersVisible: (visible) => set({ paneNumbersVisible: visible }),
   setGoToOpen: (open) => set({ goToOpen: open }),
   setNewRequested: (newRequested) => set({ newRequested }),
   setMobileNavOpen: (open) => set({ mobileNavOpen: open }),
   setLocationActionsSlot: (locationActionsSlot) => set({ locationActionsSlot }),
-  setLocationFit: (locationFit) => set((state) => (state.locationFit === locationFit ? state : { locationFit })),
   // One surface per pane: opening one over another's pane closes the other.
   setNvimOpen: (open, paneId) => {
     if (open && surfaceOff(get().config, 'neovim', 'Neovim')) return;

@@ -696,15 +696,6 @@ dialog::backdrop {
   --spinner-play-state: paused;
 }
 
-/* Page bars have 4px for the focus ring. Window controls fill the bar. */
-[data-location-bar='page'] {
-  --focus-outline-offset: var(--focus-outline-width);
-}
-
-[data-location-bar='window'] {
-  --focus-outline-offset: calc(0px - var(--focus-outline-width));
-}
-
 /* The theme's focus outline for plain buttons. */
 .btm-focus-ring:focus-visible {
   outline: var(--focus-outline-width) var(--focus-outline-style) var(--focus-outline-color);

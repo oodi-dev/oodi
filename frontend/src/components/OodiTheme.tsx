@@ -4,6 +4,7 @@ import type { Theme as TerminalTheme } from '../state/types';
 import { useStore } from '../state/store';
 import { STARTUP_THEME, STARTUP_DISPLAY } from '../state/startupTheme';
 import { getAnimations, getTerminalFontFamily } from '../state/configDefaults';
+import { themeChanged } from '../ui/themeChange';
 import { createTokens, terminalColorMode, tokenStyleSheet } from '../ui/tokens';
 
 // Config including the open settings preview.
@@ -37,6 +38,7 @@ export function OodiTheme({ children }: { children: ReactNode }) {
     root.dataset.theme = mode;
     root.toggleAttribute('data-no-animations', !animations);
   }, [mode, animations]);
+  useLayoutEffect(themeChanged, [styleSheet]);
   return (
     <>
       <style data-oodi-tokens>{styleSheet}</style>

@@ -19,6 +19,7 @@ import { CommandPalette } from './CommandPalette';
 import { ConfigErrorDialog } from './ConfigErrorBanner';
 import { InfoDialog } from './InfoDialog';
 import { KeysDialog } from './KeysDialog';
+import { SandboxDialog } from './Sandbox';
 
 interface Props {
   sessionId: string;
@@ -63,6 +64,7 @@ export function Overlay({ sessionId, send, config }: Props) {
   useLevel('dialog', close, !!overlay);
   if (!overlay || (targetId && !targetSession)) return null;
   if (overlay.mode === 'info') return <InfoDialog initialTab={overlay.tab} onClose={close} />;
+  if (overlay.mode === 'sandbox') return <SandboxDialog onClose={close} />;
   if (overlay.mode === 'config-error') return <ConfigErrorDialog onClose={close} />;
   if (overlay.mode === 'confirm' || overlay.mode === 'kill-session') {
     const confirmation = overlay.mode === 'confirm' ? overlay : killConfirmation(targetSession!, send);

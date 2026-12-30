@@ -17,7 +17,6 @@ import { moveFocus } from './roving';
 interface State {
   value: string | null;
   onChange: (value: string) => void;
-  soft: boolean;
   /** The one that Tab reaches. */
   stop: string | null;
 }
@@ -32,10 +31,6 @@ export interface TabStripProps extends Omit<ComponentProps<'div'>, 'onChange' | 
   value: string | null;
   /** Called for the current one too. */
   onChange: (value: string) => void;
-  /** Marks the current tab with a neutral fill instead of a line. */
-  soft?: boolean;
-  /** In px. The strip scrolls if it needs more, or more than there is. */
-  maxWidth?: number;
   /** `StripTab`s. */
   children: ReactNode;
 }
@@ -44,20 +39,8 @@ export interface TabStripProps extends Omit<ComponentProps<'div'>, 'onChange' | 
  * Places to go to, such as a session's windows, in one row of a bar. Unlike `Tabs`, they have
  * no panels. Arrows move the focus, and Enter or Space opens. `--btm-tab-line` colors the line.
  */
-export function TabStrip({
-  label,
-  value,
-  onChange,
-  soft = false,
-  maxWidth,
-  className,
-  children,
-  ...props
-}: TabStripProps) {
+export function TabStrip({ label, value, onChange, className, children, ...props }: TabStripProps) {
   const strip = useRef<HTMLDivElement>(null);
-  /** Where it was last scrolled to since `value` changed, and its sizes then. */
-  const place = useRef<{ left: number; sizes: string } | null>(null);
-  const sizes = () => `${strip.current!.clientWidth} ${strip.current!.scrollWidth}`;
   const [stop, setStop] = useState<string | null>(null);
   const [more, setMore] = useState({ start: false, end: false });
 
@@ -98,16 +81,9 @@ export function TabStrip({
     const index = phone ? all.findIndex((tab) => tab.dataset.tabValue === value) : -1;
     if (previous.current?.value === value && previous.current.index === index) return;
     previous.current = { value, index };
-    place.current = null;
     // A phone may still have focus on a previous tap when another client switches.
     reveal(phone);
   });
-  // A bar that measures it takes `maxWidth` away for that, and with it the place.
-  useLayoutEffect(() => {
-    if (place.current?.sizes !== sizes()) return reveal();
-    strip.current!.scrollLeft = place.current.left;
-    measure();
-  }, [maxWidth]);
   const resized = useEffectEvent(() => reveal(isPhone()));
   useLayoutEffect(() => {
     const observer = new ResizeObserver(resized);
@@ -137,12 +113,11 @@ export function TabStrip({
     </button>
   );
   return (
-    <Context value={{ value, onChange, soft, stop }}>
+    <Context value={{ value, onChange, stop }}>
       <div
         {...props}
         role="group"
         aria-label={label}
-        style={{ maxWidth }}
         className={cn('relative flex min-w-0', className)}
         onKeyDown={(event) => moveFocus(event, 'strip')}
         onFocus={() => {
@@ -157,10 +132,7 @@ export function TabStrip({
       >
         <div
           ref={strip}
-          onScroll={() => {
-            place.current = { left: strip.current!.scrollLeft, sizes: sizes() };
-            measure();
-          }}
+          onScroll={measure}
           style={
             {
               '--fade-start': more.start ? `${FADE}px` : '0px',
@@ -193,7 +165,6 @@ export function StripTab({ value, label, end }: StripTabProps) {
   const strip = useContext(Context);
   if (!strip) throw new Error('Not in a TabStrip');
   const selected = strip.value === value;
-  const filled = selected && strip.soft;
   return (
     <button
       type="button"
@@ -202,29 +173,20 @@ export function StripTab({ value, label, end }: StripTabProps) {
       tabIndex={strip.stop === value ? 0 : -1}
       className={cn(
         'focus-ring-inset touch-target relative flex h-control-sm phone:min-h-11 phone:min-w-11 phone:font-mono shrink-0 cursor-pointer items-center gap-1 rounded-md px-3 type-body whitespace-nowrap select-none',
-        filled ? 'group/tab' : 'hover:veil-hover active:veil-pressed',
+        'hover:veil-hover active:veil-pressed',
         selected ? 'font-semibold text-primary' : 'text-secondary hover:text-primary',
       )}
       onClick={() => strip.onChange(value)}
     >
+      {/* As wide as when it is current, so the others don't move. */}
       <span
-        data-tab-fill={filled || undefined}
-        className={
-          filled
-            ? '-mx-2.25 flex h-5.5 items-center gap-1 rounded-md bg-neutral px-2.25 text-bright group-hover/tab:veil-hover group-active/tab:veil-pressed forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-[Highlight]'
-            : 'contents'
-        }
+        data-label={label}
+        className="flex flex-col before:invisible before:h-0 before:overflow-hidden before:font-semibold before:content-[attr(data-label)]"
       >
-        {/* As wide as when it is current, so the others don't move. */}
-        <span
-          data-label={label}
-          className="flex flex-col before:invisible before:h-0 before:overflow-hidden before:font-semibold before:content-[attr(data-label)]"
-        >
-          {label}
-        </span>
-        {end}
+        {label}
       </span>
-      {selected && !filled && (
+      {end}
+      {selected && (
         <span
           data-tab-line
           aria-hidden

@@ -1,5 +1,5 @@
-import { ProgressPlot } from './dotPaths';
-import { PROGRESS_ROWS, progressColors, ProgressSegments, type ProgressKind } from './progressPatterns';
+import { PROGRESS_ROWS, progressColors, progressOff, ProgressSegments, type ProgressKind } from './progressPatterns';
+import { ProgressPlot } from './ProgressPlot';
 import { cn } from './cn';
 
 export interface ProgressStep {
@@ -17,7 +17,7 @@ export function TaskProgress({ steps }: { steps: ProgressStep[] }) {
   const summary = steps.map(({ label, kind }) => `${label} ${kind === 'needs' ? 'needs you' : kind}`).join(', ');
   return (
     <div role="img" aria-label={`Task progress · ${summary}`} className="min-w-0">
-      <ProgressPlot rows={PROGRESS_ROWS} segments={steps.length}>
+      <ProgressPlot rows={PROGRESS_ROWS} off={progressOff} segments={steps.length}>
         {(cols) => {
           const stride = (cols + 1) / steps.length;
           return steps.map(({ kind }, i) => (

@@ -1,7 +1,6 @@
 import { animateChevrons, chevronOpacity } from './chevrons';
 import { cn } from './cn';
-import { UNLIT } from './dotPaths';
-import { dotPath, type Dot } from './dots';
+import { dotPath, UNLIT, type Dot } from './dots';
 
 export const PROGRESS_ROWS = 3;
 
@@ -13,6 +12,10 @@ export const progressColors = {
 };
 export type ProgressKind = keyof typeof progressColors;
 export const progressKinds = Object.keys(progressColors) as ProgressKind[];
+
+const colorOf = (kind: ProgressKind) => cn(progressColors[kind], 'forced-colors:text-inherit');
+/** Dots without progress, before the plot lights up too. */
+export const progressOff = colorOf('remaining');
 
 /** A segment's first column and the one after its last. */
 export type Segment = readonly [start: number, end: number];
@@ -66,10 +69,10 @@ export function ProgressSegments({
   segments: Segment[];
   live?: boolean;
 }) {
-  const className = cn(progressColors[kind], 'forced-colors:text-inherit');
+  const className = colorOf(kind);
   if (live && kind === 'running') {
     return (
-      <g ref={moveChevrons} data-group={kind} className={className}>
+      <g ref={moveChevrons} data-group={kind} data-moving className={className}>
         {segments.map((segment, i) => (
           <g key={i}>
             {chevronDots(segment).map((dots, chevron) => (

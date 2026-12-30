@@ -4,7 +4,7 @@ import { followRenames, taskPath } from '../lib/views';
 import { applyWorkspaces } from '../lib/workspaces';
 import { applyTasks, taskGroup, waitsOnUser } from '../lib/tasks';
 import { ClientMessage, ControlRequest, NotificationLevel, ServerMessage } from '../protocol/messages';
-import type { PaneAlert, PaneSnapshot, SessionSnapshot, TaskView as Task } from '../generated/protocol';
+import type { PaneAlert, PaneSnapshot, SandboxHealth, SessionSnapshot, TaskView as Task } from '../generated/protocol';
 import { windowAttended } from '../lib/windowAttention';
 import { needsPasskey } from '../components/AuthGate';
 import { openInEditor } from '../lib/openInEditor';
@@ -13,6 +13,7 @@ import { revealInEditor } from '../lib/nativeEditor/reveal';
 import { vscodeRequestEditor } from '../lib/vscodeFallback';
 import { plainNotification } from '../lib/notificationText';
 import { atLeast, dismissNotification } from '../lib/notifications';
+import { capitalize } from '../lib/actionLabel';
 import { DISPLAY_PREFIX } from '../state/displayPreferences';
 import { SYSTEM_LIGHT_QUERY, systemColorMode } from '../state/startupTheme';
 import { openOutputSocket, receiveOutput } from '../lib/socketOutput';
@@ -110,6 +111,31 @@ function clearTaskToasts(tasks: Task[]) {
       paneToasts.delete(paneId);
       dismissNotification(paneToastId(paneId));
     }
+}
+
+const SANDBOX_TOAST = 'sandbox-health';
+
+/** Says once that the sandbox stopped answering, until it recovers or stops. */
+function reportSandbox(last: SandboxHealth | null, health: SandboxHealth | null) {
+  const failing = health?.level === 'failing';
+  if (failing === (last?.level === 'failing' && last.instance === health?.instance)) return;
+  if (!failing) {
+    dismissNotification(SANDBOX_TOAST);
+    return;
+  }
+  useStore.getState().showToast('The sandbox stopped answering', 'error', {
+    id: SANDBOX_TOAST,
+    body: capitalize(health.summary.replace(/^not answering: /, '')),
+    literalBody: true,
+    persistent: true,
+    action: {
+      label: 'Show sandbox',
+      run: (dismiss) => {
+        useStore.getState().setOverlay({ mode: 'sandbox' });
+        dismiss();
+      },
+    },
+  });
 }
 
 // Browsers ignore permission requests outside a user gesture, so ask from a toast button.
@@ -404,6 +430,7 @@ export function useControlSocket() {
         } else if (msg.type === 'tailscale') {
           useStore.getState().setTailscale(msg.status);
         } else if (msg.type === 'sandbox') {
+          reportSandbox(useStore.getState().sandboxHealth, msg.health);
           useStore.getState().setSandboxHealth(msg.health);
         } else if (msg.type === 'connect') {
           useStore.getState().setConnect(msg.status);

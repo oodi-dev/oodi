@@ -1,6 +1,6 @@
 import { memo, useLayoutEffect, useState, type ReactNode, type Ref } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { dotPath, dotStroke, PITCH, type Dot } from './dots';
+import { dotPath, dotStroke, PITCH, UNLIT, type Dot } from './dots';
 import { timelineLayout } from './timelineLayout';
 import { Text } from './Text';
 import { Tooltip } from './Tooltip';
@@ -89,9 +89,13 @@ export function TimelineHeader({ children }: { children?: ReactNode }) {
 const Plot = memo(function Plot({ role, cols, faded }: { role: TimelineRole; cols: number; faded?: boolean }) {
   const pattern = role === 'research' ? 'implement' : role === 'revise' ? 'fix' : role;
   const [color, rows] = patterns[pattern];
-  const dots: Dot[] = [];
-  for (let x = 0; x < cols; x++) for (const y of rows) dots.push([x, y]);
-  const height = (pattern === 'waiting' ? 2 : 5) * PITCH;
+  // A wait has only its own two rows, in a band above the steps.
+  const count = pattern === 'waiting' ? 2 : 5;
+  const lit: Dot[] = [];
+  const unlit: Dot[] = [];
+  for (let x = 0; x < cols; x++)
+    for (let y = 0; y < count; y++) ((rows as readonly number[]).includes(y) ? lit : unlit).push([x, y]);
+  const height = count * PITCH;
   return (
     <svg
       aria-hidden
@@ -102,7 +106,15 @@ const Plot = memo(function Plot({ role, cols, faded }: { role: TimelineRole; col
       preserveAspectRatio="none"
       {...dotStroke}
     >
-      <path d={dotPath(dots)} strokeOpacity={faded ? 0.55 : 1} />
+      {unlit.length > 0 && (
+        <path
+          data-level="unlit"
+          className="text-primary forced-colors:text-inherit"
+          d={dotPath(unlit)}
+          strokeOpacity={UNLIT}
+        />
+      )}
+      <path data-level="lit" d={dotPath(lit)} strokeOpacity={faded ? 0.55 : 1} />
     </svg>
   );
 });

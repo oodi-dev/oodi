@@ -797,6 +797,10 @@ export function runAction(
     case 'toggle-key-overlay':
       store.setKeyOverlay(!store.keyOverlay);
       break;
+    case 'sandbox':
+      if (store.config?.multipass) openOverlay({ mode: 'sandbox' });
+      else store.showToast('Multipass isn’t set up on this server.', 'error');
+      break;
     case 'dismiss-notifications':
       dismissAllNotifications();
       break;
