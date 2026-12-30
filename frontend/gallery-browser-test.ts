@@ -369,8 +369,8 @@ async function checkChevrons(browser: Browser, scheme: 'dark' | 'light', phone: 
       segments.forEach(({ width, dots }, j) => {
         assert.equal(dots.length, 3 * width);
         for (const { x, y, opacity } of dots) {
-          const d = (step % (width + 9)) - x - Math.abs(y - 1);
-          const expected = d === 0 || d === 4 ? 0.3 : d === 1 || d === 5 ? 0.62 : 1;
+          const d = (((step - x - Math.abs(y - 1)) % 8) + 8) % 8;
+          const expected = d === 0 ? 0.3 : d === 1 ? 0.62 : 1;
           assert.equal(opacity, expected, `${name} segment ${j} dot ${x},${y} at step ${step}`);
         }
       });
