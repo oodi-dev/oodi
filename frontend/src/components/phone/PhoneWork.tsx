@@ -136,6 +136,7 @@ function Results({ kind, request }: Props) {
                 })),
               ]}
               onChange={(value) => {
+                if (value === repo) return;
                 setSelected(value);
                 setLimit(FINISHED_BATCH);
               }}

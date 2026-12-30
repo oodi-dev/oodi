@@ -292,6 +292,8 @@ export async function checkWork(page: Page, name: string, draft: number) {
     assert.match(await repository.innerText(), /site/);
     await kind('Tasks');
     assert.equal(await rows.count(), 40);
+    await choose('site');
+    assert.equal(await rows.count(), 40, 'choosing the current repository keeps the loaded batches');
     await choose('All repositories');
     await button('Open 3').waitFor();
     assert.equal(await rows.count(), 20);
