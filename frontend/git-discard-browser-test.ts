@@ -57,6 +57,8 @@ const page = await (await browser.newContext({ viewport: { width: 1440, height: 
 try {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  let holdStatus = false;
+  let sendStatus: (() => void) | undefined;
   let holdScan = false;
   let failScan: (() => void) | undefined;
   const heldScan = async () => {
@@ -68,9 +70,14 @@ try {
     const server = socket.connectToServer();
     let heldId: string | undefined;
     socket.onMessage((message) => {
-      if (!holdScan) return server.send(message);
+      if (!holdScan && !holdStatus) return server.send(message);
       const { id, type, payload } = JSON.parse(message.toString());
-      if (type === 'git_status' && payload.root === repo && payload.path === 'src') {
+      if (holdStatus && type === 'git_status' && payload.path === repo) {
+        holdStatus = false;
+        sendStatus = () => server.send(message);
+        return;
+      }
+      if (holdScan && type === 'git_status' && payload.root === repo && payload.path === 'src') {
         heldId = id;
         holdScan = false;
       }
@@ -122,9 +129,29 @@ try {
   await openGit(repo, 2);
   await page.getByText('new.txt', { exact: true }).first().waitFor();
 
-  const hint = (name: string) => page.getByRole('status').getByRole('button', { name, exact: true });
+  const keys = page.getByRole('group', { name: 'All keys', exact: true });
+  const hint = (name: string) => keys.getByRole('button', { name, exact: true });
   const confirm = page.getByRole('button', { name: 'y: confirm', exact: true });
   await page.keyboard.press('?');
+  await page.keyboard.press('B');
+  await hint('s: status').waitFor();
+  holdStatus = true;
+  await page.keyboard.press('s');
+  const resume = await poll(() => sendStatus);
+  await settled(page);
+  assert(await page.getByRole('button', { name: '?: all keys', expanded: true }).isVisible());
+  assert(await page.getByRole('button', { name: 'esc: exit git' }).isVisible());
+  assert(await keys.isVisible());
+  assert(await hint('B: Branch changes').isDisabled());
+  assert(await hint('b: branch').isDisabled());
+  assert(await hint('j: navigate').isDisabled());
+  await hint('/: filter').click();
+  await page.keyboard.press('?');
+  await page.getByText('Filter: ?', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  resume();
+  await page.getByText('new.txt', { exact: true }).first().waitFor();
+  assert(await hint('B: Branch changes').isEnabled());
   assert(await hint('d: discard').isDisabled(), 'header');
   await page.keyboard.press('j');
   await settled(page);

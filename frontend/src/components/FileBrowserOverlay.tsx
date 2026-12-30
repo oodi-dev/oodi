@@ -1779,7 +1779,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     if (gitStatus && !gitStatus.is_repo) return [];
     if (isFilterActive) return [{ keys: ['up', 'down'], label: 'navigate' }];
     const scroll = { keys: ['ctrl+d', 'ctrl+u'], label: 'scroll diff' };
-    const branch = { keys: ['B'], label: 'Branch changes' };
+    const branch = { keys: ['B'], label: 'Branch changes', disabled: !gitStatus?.is_repo };
     const status = { keys: ['s'], label: 'status' };
     const log = { keys: ['o'], label: 'log' };
     if (branchChanges) {
@@ -1815,7 +1815,6 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         },
       };
     }
-    if (!gitStatus) return [];
     const header = gitItem?.kind === 'section-header';
     const file = gitItem?.kind === 'file';
     const unfolded = gitItem && gitExpandedSections.has(gitItem.section);

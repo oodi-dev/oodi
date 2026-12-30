@@ -573,7 +573,7 @@ try {
   await dialog.getByText(/default branch for origin is unknown/).waitFor();
   await dialog.getByText('git remote set-head origin --auto', { exact: true }).waitFor();
   await page.keyboard.press('?');
-  const keys = dialog.getByRole('status').filter({ has: page.getByRole('heading', { name: 'Move' }) });
+  const keys = dialog.getByRole('group', { name: 'All keys', exact: true });
   assert.deepEqual(await keys.getByRole('heading').allTextContents(), ['Move', 'Changes', 'Repository', 'View']);
   assert(await keys.getByRole('button', { name: 'ctrl+d: scroll diff' }).isDisabled());
   await dialog.getByRole('button', { name: '?: all keys', expanded: true }).click();

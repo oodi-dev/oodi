@@ -49,8 +49,10 @@ export function ViewerHints({ hints, close, expanded, onPress, ...props }: Viewe
     <>
       <div
         id={id}
-        role="status"
-        className={open ? 'min-h-0 max-h-[45%] shrink-0 overflow-y-auto overscroll-contain' : 'sr-only'}
+        role="group"
+        aria-label="All keys"
+        hidden={!open}
+        className="min-h-0 max-h-[45%] shrink-0 overflow-y-auto overscroll-contain"
       >
         {open && (
           <ViewerPanel edge="top" plain className="flex flex-wrap gap-x-6 gap-y-3 px-3 py-2">

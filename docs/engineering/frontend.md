@@ -358,7 +358,8 @@ room for **All keys** and close. A resize observer hides whole hints from
 the end of the left group. Each view lists the first key of each priority
 hint in order. Only enabled hints from the groups appear there. Pressing
 `?` toggles the grouped list above the row, including unavailable actions.
-The groups scroll within 45% of the viewer. Handle `?` after prompts and
+The groups scroll within 45% of the viewer. Keep them out of live regions
+since hints change as the selection moves. Handle `?` after prompts and
 outside filters and searches so fields can still type it. Files and Git
 keep `TouchActions` on touchscreens.
 
@@ -1369,9 +1370,10 @@ to the detail section.
 Live agents filters the urgency-ordered list by shown pane IDs before packing
 tiles. Keep mirrors keyed by pane through reorders. DOM moves can reset
 native scrollback, so restore the live bottom in a layout effect when the
-shown order changes and after the resized tile fits its mirror. After regrouping, restore the same control (eye or
-open pane) even on an unselected row. Fall back to the selection, then the
-view. Reveal the title if a selected tile exceeds its viewport.
+shown order changes and after the resized tile fits its mirror. After
+regrouping, restore the same control (eye or open pane) even on an
+unselected row. Fall back to the selection, then the view. Reveal the
+title if a selected tile exceeds its viewport.
 
 Live agents uses `useSelectedRowInView` on the desktop sidebar or the
 narrow list above the mirrors. The session selector scrolls with the rows.
