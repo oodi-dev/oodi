@@ -397,12 +397,14 @@ Each root keeps its first key in the entry's `tabKeys` by pathname for
 The header's **+** opens `NewSheet`. **More** is in Now's header.
 
 **Agents.** `PhoneAgents` at `/live` lists the same `agentPanes` as Live agents.
-Use `groupAgents` for urgency and time order, `paneOwner` for the title,
-and `navigateToPane` to open the right split. Wait for tasks, epics and
+Use `groupAgents` for urgency and time order and `paneOwner` for the title.
+Send `switch_window` then wait for the `select_pane` reply before navigating
+so the previously selected terminal never connects. Check the shown pane
+and that the user is still on Agents. Wait for tasks, epics and
 workspaces on first load and retain the last complete list during reconnect.
 Include the team member's name in the row when available.
-Both **+** and the empty
-page offer chat first. Keep the output toggle in `oodi-phone-agent-output`.
+Both **+** and the empty page offer chat first. Keep the output toggle in
+`oodi-phone-agent-output`.
 Reserve three lines so a capture arriving above a press cannot shift it.
 Only working rows in view read captures, every five seconds through
 `useLastLines`. Stop when hidden, covered by a level or disconnected.

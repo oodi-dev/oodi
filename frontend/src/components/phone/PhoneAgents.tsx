@@ -1,6 +1,6 @@
 import { Bot, Rows3 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type ComponentProps } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import type { PaneSnapshot } from '../../generated/protocol';
 import { useChat } from '../../hooks/useChat';
 import { useLadderState } from '../../hooks/useLadderState';
@@ -8,6 +8,8 @@ import { AGENT_GROUP_LABELS, formatSince, groupAgents } from '../../lib/agentGro
 import { cliLabel } from '../../lib/agents';
 import { chatConnection } from '../../lib/chat/connection';
 import { paneOwner } from '../../lib/needsYou';
+import { sessionPath } from '../../lib/views';
+import type { ClientMessage, ControlRequest } from '../../protocol/messages';
 import { paneIdsInOrder } from '../../state/layout';
 import { findPaneState, useStore } from '../../state/store';
 import { AgentRow } from '../../ui/AgentRow';
@@ -22,6 +24,7 @@ import { NewSheet } from './PhoneNew';
 import { PhonePage, PhoneSection } from './PhonePage';
 import { useLastLines } from './useLastLine';
 import { useOverviewTime, useStill } from './useOverview';
+import { useShown } from './usePageActions';
 
 const OUTPUT = 'oodi-phone-agent-output';
 
@@ -33,7 +36,30 @@ function showOutput() {
   }
 }
 
-export function PhoneAgents() {
+interface Props {
+  send: (message: ClientMessage) => void;
+  request: ControlRequest;
+}
+
+export function PhoneAgents({ send, request }: Props) {
+  const navigate = useNavigate();
+  const shown = useShown();
+  const selection = useRef(0);
+  // Wait for the selection broadcast before mounting a terminal, even within one split.
+  const open = async (sessionId: string, paneId: string) => {
+    const choice = ++selection.current;
+    const current = useStore.getState();
+    const session = current.getSession(sessionId);
+    if (!session || !current.agentPanes.has(paneId) || current.controlConnectionState !== 'connected') return;
+    const index = session.windows.findIndex((win) => win.panes.some((pane) => pane.id === paneId));
+    if (index < 0) return;
+    send({ type: 'switch_window', session_id: sessionId, index });
+    const error = await request({ type: 'select_pane', session_id: sessionId, pane_id: paneId });
+    if (error || choice !== selection.current || !shown()) return;
+    const live = useStore.getState();
+    const selected = live.getSession(sessionId);
+    if (selected && live.getShownPaneId(sessionId) === paneId) navigate(sessionPath(selected));
+  };
   const [output, setOutput] = useState(showOutput);
   const toggle = () => {
     setOutput(!output);
@@ -141,10 +167,7 @@ export function PhoneAgents() {
               context,
               age: pane.agent_since == null ? undefined : formatSince(pane.agent_since, now),
               message: message || background,
-              onOpen: () => {
-                const current = useStore.getState();
-                if (current.agentPanes.has(pane.id)) current.navigateToPane(pane.id);
-              },
+              onOpen: () => open(session.id, pane.id),
             };
             if (group === 'blocked' && pane.chat)
               return (

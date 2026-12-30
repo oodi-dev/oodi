@@ -34,5 +34,5 @@ export function PhonePlace({ route, visit, send, request }: Props) {
   if (route.taskId !== null) return <PhoneTask id={route.taskId} request={request} />;
   if (route.epicId != null) return <PhoneEpic id={route.epicId} request={request} />;
   if (route.workspaceId != null) return <PhoneWorkspace id={route.workspaceId} />;
-  return route.page === 'usage' ? <PhoneUsage /> : <PhoneAgents />;
+  return route.page === 'usage' ? <PhoneUsage /> : <PhoneAgents send={send} request={request} />;
 }

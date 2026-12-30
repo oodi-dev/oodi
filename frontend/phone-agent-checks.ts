@@ -47,12 +47,22 @@ export async function checkAgents(source: Page, name: string, pane: string, shel
   let mode: 'empty' | 'asking' | 'pair' | 'remaining' | 'many' = 'asking';
   const firstLoad = Promise.withResolvers<void>();
   const reconnect = Promise.withResolvers<void>();
+  let selected = false;
+  let select: (() => void) | undefined;
   let refresh: () => void;
   let control: WebSocketRoute;
   await page.routeWebSocket(/\/ws\/control/, (socket) => {
     const owners = control ? reconnect : firstLoad;
     control = socket;
     const server = socket.connectToServer();
+    socket.onMessage((data) => {
+      const command = JSON.parse(String(data));
+      if (command.type !== 'select_pane' || command.pane_id !== shell) return server.send(data);
+      select = () => {
+        selected = true;
+        server.send(data);
+      };
+    });
     server.onMessage(async (data) => {
       if (String(data).startsWith('{"type":"members"'))
         return socket.send(JSON.stringify({ type: 'members', members: [{ id: 'sam', name: 'Sam Lee' }] }));
@@ -97,6 +107,8 @@ export async function checkAgents(source: Page, name: string, pane: string, shel
           }
         }
         if (mode === 'many') {
+          // Always start on the other side, including in the second browser.
+          if (!selected) win.active_pane = win.panes.findIndex((p) => p.id !== shell);
           for (let i = 19; i > 0; i--) {
             const id = 'worker-' + i;
             state.agent_panes.push(id);
@@ -404,13 +416,25 @@ export async function checkAgents(source: Page, name: string, pane: string, shel
     const position = await top();
     assert(position > 500);
     await last.tap();
+    const finish = await poll(() => select);
+    await settled(page);
+    assert.deepEqual(terminals, []);
+    assert.equal(page.url(), live);
+    finish();
     await back.waitFor();
     await page.locator(`[data-pane-id="${shell}"] [data-pane-terminal]:visible`).waitFor();
+    assert.deepEqual(terminals, [`/ws/pane/${shell}`]);
     await back.tap();
     await working.waitFor();
     await poll(async () => Math.abs((await top()) - position) < 2);
+    select = undefined;
+    await last.tap();
+    const late = await poll(() => select);
     await bar.getByRole('button', { name: 'Find' }).tap();
     await working.waitFor({ state: 'hidden' });
+    late();
+    await settled(page);
+    assert.equal(new URL(page.url()).pathname, '/find');
     const away = captures.length;
     await page.clock.fastForward(5100);
     await settled(page);
