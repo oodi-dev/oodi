@@ -363,7 +363,7 @@ tablets, also narrow windows, have none of this.
 
 Each screen has to pass two tests: you can tell at a glance where you are and in what
 state, and every button earns its place. What needs a keyboard, a mouse, or width isn't on
-phones: editors, the browser, files and Git, processes, splitting panes, Live agents, the timeline,
+phones: editors, the browser, files and Git, processes, splitting panes, the timeline,
 Recent windows, the palettes, key bindings, and settings about them (`COMPUTER_SETTINGS`).
 
 `Screen` in `src/ui/` is the frame: the place, its content, and a bar. The app
@@ -374,7 +374,7 @@ draws it around a window (`App.tsx`) and the phone's own pages
   it: a window belongs to its task or its epic's planner, and one of neither is
   "Session homelab, window main". `phone-frame-browser-test.ts` measures every
   word at 390 and 320px and on its side.
-- **The bar** has tabs on Now, Work, Terminals and Find. Inside a place it has
+- **The bar** has tabs on Now, Agents, Work, Terminals and Find. Inside a place it has
   **Back**, named after where it goes, and at most one action.
   Every control in the frame is 44px in both directions.
 - **On its side** (the `sideways` variant) the place and the bar are a column
@@ -395,6 +395,34 @@ to seed on reload. A row pushes a place, so Back names the tab that opened it.
 Each root keeps its first key in the entry's `tabKeys` by pathname for
 `useKept` and `useKeptScroll`. Levels still use the current router key.
 The header's **+** opens `NewSheet`. **More** is in Now's header.
+
+**Agents.** `PhoneAgents` at `/live` lists the same `agentPanes` as Live agents.
+Use `groupAgents` for urgency and time order and `paneOwner` for the title.
+Send `switch_window` then wait for the `select_pane` reply before navigating
+so the previously selected terminal never connects. Check the shown pane
+and that the user is still on Agents. Wait for tasks, epics and
+workspaces on first load and retain the last complete list during reconnect.
+Include the team member's name in the row when available.
+Both **+** and the empty page offer chat first. Keep the output toggle in
+`oodi-phone-agent-output`.
+Reserve three lines so a capture arriving above a press cannot shift it.
+Only working rows in view read captures, every five seconds through
+`useLastLines`. Stop when hidden, covered by a level or disconnected.
+No terminal or mirror is needed.
+
+Subscribe to a blocked chat with `useChat`. Show its oldest request and
+the number behind it. `AgentRow` offers only a short permission or one
+single-select question with options. Include the entire prompt, detail,
+labels and descriptions. Count a repeated first line only once with
+`permissionTitle`. Allow four choices so Codex can offer all its command
+and file approval options. Open the pane for everything else, including
+write-ins and terminal requests. Hold both the list and the displayed
+request through a press with `useStill`. A chat view mutates in place,
+so save the request itself. Wait half a second from display and recheck
+the pane, both connections and the oldest pending occurrence on release.
+A request ID can be reused. Restart the half-second wait when the order
+of Needs you changes or a row resizes. An answer from another client can
+move a different agent's button under the next tap.
 
 **Work.** `PhoneWork` shows one list at a time. `useSwitchRoot` replaces the
 entry for a kind just as for a tab. The first visit opens Epics. The Work
@@ -513,8 +541,7 @@ with `?filter=E3` opens E3. Other nonempty filters open Find with those words.
 Until the first edit, include matches from the list filters too, such as a
 cleaned up workspace by number or a task by repository and title together.
 An item in a list opens its page. A workspace that a task owns leads to the task, and another
-has a page of its own (`PhoneWorkspace`). `/live` says that it is on a computer and offers
-the overview. A trailing slash leads to the address without it. Commands that open files,
+has a page of its own (`PhoneWorkspace`). `/live` opens Agents. A trailing slash leads to the address without it. Commands that open files,
 Git, processes, or an editor show a toast with **View pane** (`useControlSocket`). The native
 editor is every client's, so a phone shows and acknowledges the terminal under it.
 
@@ -533,7 +560,8 @@ for the overview, which lists the task.
 Tests include `phone-work-checks.ts` in `phone-overview-browser-test.ts` for Work,
 `phone-find-more-browser-test.ts` for tabs, Terminals, Find, More, what they open, and the old addresses,
 `phone-pages.test.ts`, `phone-pages-browser-test.ts` for a round through the pages,
-and `phone-answers-browser-test.ts` for what changes under the finger. Tablets and narrow
+and `phone-answers-browser-test.ts` for what changes under the finger and
+Agents (`phone-agent-checks.ts`). Tablets and narrow
 windows keep the wide pages.
 
 **Switching inside a window.** The phone strip and desktop tabs share

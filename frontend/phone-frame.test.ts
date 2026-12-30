@@ -315,6 +315,7 @@ describe("a phone's places", () => {
     expect(placesAbove('/s/oodi/w/ws-9', state)).toEqual(['/', '/workspaces/9']);
     expect(placesAbove('/usage', state)).toEqual(['/', '/more']);
     expect(placesAbove('/find?words=test', state)).toEqual([]);
+    expect(placesAbove('/live', state)).toEqual([]);
     expect(placesAbove('/terminals', state)).toEqual([]);
     expect(placeAbove('/', state)).toBeNull();
   });
@@ -322,6 +323,7 @@ describe("a phone's places", () => {
   test('have names for Back', () => {
     const window = '/s/oodi/w/task-464';
     expect(placeName('/', '/more', state)).toBe('Now');
+    expect(placeName('/live', window, state)).toBe('Agents');
     expect(placeName('/terminals', window, state)).toBe('Terminals');
     expect(placeName('/more', '/usage', state)).toBe('More');
     expect(placeName('/epics/44', '/tasks/464', state)).toBe('E44');

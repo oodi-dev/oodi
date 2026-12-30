@@ -3,7 +3,15 @@ import type { Answer } from '../generated/protocol';
 import { Button } from './Button';
 import { TextArea } from './Field';
 import { Choices, Head, Words, pageCard } from './ProblemCard';
-import { SKIP, decide, useQuestionAnswers, type Permission, type Questions } from './requestAnswers';
+import {
+  SKIP,
+  answerChoice,
+  decide,
+  permissionTitle,
+  useQuestionAnswers,
+  type Permission,
+  type Questions,
+} from './requestAnswers';
 import { Text } from './Text';
 
 interface Props<Request> {
@@ -24,12 +32,9 @@ export function RequestPage({ request, ...props }: Props<Permission | Questions>
 }
 
 function PermissionPage({ request, disabled = false, canExplainDenial, onAnswer, from }: Props<Permission>) {
-  // Agents repeat the first line of a longer command in the title.
-  const [tool, ...start] = request.title.split(': ');
-  const repeats = start.length > 0 && !!request.detail?.startsWith(start.join(': '));
   return (
     <section aria-label="Permission" data-request-card className={pageCard({ kind: 'warning' })}>
-      <Head kind="warning" from={from} title={repeats ? tool : request.title}>
+      <Head kind="warning" from={from} title={permissionTitle(request)}>
         {request.detail && (
           <Text as="div" variant="code" className="whitespace-pre-wrap" data-request-detail>
             {request.detail}
@@ -78,7 +83,7 @@ function QuestionPage({ request: { questions }, disabled = false, onAnswer, from
                 label,
                 description,
                 pressed: single ? undefined : isPicked(id, label),
-                onClick: () => (single ? onAnswer(fields({ id, text: label })) : pick(question, label)),
+                onClick: () => (single ? onAnswer(answerChoice(id, label)) : pick(question, label)),
               }))}
             />
             {single ? (

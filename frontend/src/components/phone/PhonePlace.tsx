@@ -4,7 +4,7 @@ import type { PageRoute } from '../../lib/views';
 import type { ClientMessage, ControlRequest } from '../../protocol/messages';
 import { PhoneEpic } from './PhoneEpic';
 import { PhoneFind } from './PhoneFind';
-import { PhoneLive } from './PhoneLive';
+import { PhoneAgents } from './PhoneAgents';
 import { PhoneMore } from './PhoneMore';
 import { PhoneOverview } from './PhoneOverview';
 import { PhoneTask } from './PhoneTask';
@@ -34,5 +34,5 @@ export function PhonePlace({ route, visit, send, request }: Props) {
   if (route.taskId !== null) return <PhoneTask id={route.taskId} request={request} />;
   if (route.epicId != null) return <PhoneEpic id={route.epicId} request={request} />;
   if (route.workspaceId != null) return <PhoneWorkspace id={route.workspaceId} />;
-  return route.page === 'usage' ? <PhoneUsage /> : <PhoneLive />;
+  return route.page === 'usage' ? <PhoneUsage /> : <PhoneAgents send={send} request={request} />;
 }

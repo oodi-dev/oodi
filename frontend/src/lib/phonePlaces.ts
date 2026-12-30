@@ -18,7 +18,13 @@ import { workspaceStatus } from './workspaces';
 export const MORE_PATH = '/more';
 export const FIND_PATH = '/find';
 export const TERMINALS_PATH = '/terminals';
-export const PHONE_TABS = { Now: '/', Work: '/epics', Terminals: TERMINALS_PATH, Find: FIND_PATH } as const;
+export const PHONE_TABS = {
+  Now: '/',
+  Agents: '/live',
+  Work: '/epics',
+  Terminals: TERMINALS_PATH,
+  Find: FIND_PATH,
+} as const;
 export const workKind = (pathname: string) =>
   (Object.keys(LIST_PAGE_TITLES) as ListPage[]).find((kind) => pathname === `/${kind}`);
 const rootName = (pathname: string) =>
@@ -114,7 +120,7 @@ export function placeAbove(path: string, state: LadderState): string | null {
       if (epic != null) return epicPath(epic);
       return '/';
     }
-    return route.page === 'live' || route.page === 'usage' ? MORE_PATH : '/';
+    return route.page === 'usage' ? MORE_PATH : '/';
   }
   const at = windowAt(pathname, state.allSessions);
   const owner = at && windowOwner(at.window, state);

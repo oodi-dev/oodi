@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { PaneSnapshot } from '../../generated/protocol';
 import { cliLabel } from '../../lib/agents';
 import { chatConnection, type ChatConnectionState } from '../../lib/chat/connection';
+import type { RequestRow } from '../../lib/chat/model';
 import { useStore } from '../../state/store';
 import { ProblemCard } from '../../ui/ProblemCard';
 import { RequestCard } from '../../ui/RequestCard';
@@ -9,8 +10,8 @@ import { RequestCard } from '../../ui/RequestCard';
 /** A request takes no presses at first, which were meant for what was in its place. */
 const SETTLE_MS = 500;
 
-function useSettled(key: string) {
-  const [shown, setShown] = useState<string | null>(null);
+export function useSettled(key: string | number | RequestRow | undefined) {
+  const [shown, setShown] = useState<typeof key>();
   useEffect(() => {
     if (key === shown) return;
     const timer = window.setTimeout(() => setShown(key), SETTLE_MS);

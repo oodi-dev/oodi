@@ -81,6 +81,7 @@ const groups = new Map<string, string[]>([
       'RunningTotalChart',
       'Table',
       'ListRow',
+      'AgentRow',
     ],
   ],
   ['Content', ['MarkdownBody', 'Document', 'CodeBlock', 'NumberedCode', 'Diff', 'Viewer', 'Thumbnail', 'QrCode']],

@@ -669,20 +669,9 @@ try {
       await go(page, '/tasks?filter=alpha+hinges', '/find?words=alpha+hinges');
       await results.locator('[data-phone-task]').getByText('Check the hinges').waitFor();
       await go(page, '/live');
-      await page.getByRole('heading', { name: 'This page is on a computer' }).waitFor();
-      await look(page, 'live', name);
-      const eyes = page.locator('[data-phone-page] [data-terminal-eyes]');
-      for (const [size, shown] of [
-        [SMALL, false],
-        [SIDEWAYS, true],
-        [{ width: 730, height: 360 }, false],
-        [PORTRAIT, true],
-      ] as const) {
-        await page.setViewportSize(size);
-        await settled(page);
-        assert.equal(await eyes.isVisible(), shown, `terminal eyes at ${size.width}×${size.height}`);
-      }
-      await row(page, 'Open the overview').tap();
+      await page.getByRole('heading', { name: 'Agents', exact: true }).waitFor();
+      await look(page, 'agents', name);
+      await bar(page).getByRole('button', { name: /^Now/ }).tap();
       await at(page, '/');
     });
 
@@ -844,6 +833,7 @@ try {
       await sessions.waitFor();
       const length = await page.evaluate(() => history.length);
       for (const [label, route] of [
+        [/^Agents$/, '/live'],
         [/^Find$/, '/find'],
         [/^Work$/, '/epics'],
         [/^Now/, '/'],
@@ -855,7 +845,7 @@ try {
         await tab(label).waitFor();
         await settled(page);
         assert.equal(await tab(label).getAttribute('aria-current'), 'page');
-        assert.equal(await tabs.getByRole('button').count(), 4);
+        assert.equal(await tabs.getByRole('button').count(), 5);
         assert.equal(await back(page).count(), 0);
         assert.equal(await page.evaluate(() => history.state.idx), 0);
         assert.equal(await page.evaluate(() => history.length), length);

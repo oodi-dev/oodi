@@ -1120,14 +1120,14 @@ try {
         await page.evaluate(async () => {
           const { useStore } = await import('/src/state/store.tsx' as string);
           useStore.setState({ overlay: null });
-          useStore.getState().navigateFn('/live');
+          useStore.getState().navigateFn('/more');
         });
-        await at(page, '/live');
+        await at(page, '/more');
         assert.equal(await index(), 4);
         await leave(() => back(page).tap());
         await back(page).tap();
         await release();
-        await more('Back from Live and Usage');
+        await more('Back from More and Usage');
       });
 
       await step(`${name}: a dialog opened after other steps`, async () => {

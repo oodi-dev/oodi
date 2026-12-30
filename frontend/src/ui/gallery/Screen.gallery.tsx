@@ -56,7 +56,7 @@ export default function Screens() {
   return (
     <>
       <Heading level={3}>Root pages at 320px</Heading>
-      {(['Now', 'Work', 'Terminals', 'Find'] as const).map((start) => (
+      {(['Now', 'Agents', 'Work', 'Terminals', 'Find'] as const).map((start) => (
         <div key={start} className="w-80 max-w-full divide-y divide-border rounded-lg border border-border bg-surface">
           <Tabs start={start} needs={0} />
           <Tabs start={start} needs={12} />

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Browser, Page } from 'playwright';
 import { engines, launchBrowser, poll, settled, signIn, step, waitForAsync } from './browser-test-utils';
+import { checkAgents } from './phone-agent-checks';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const { OODI_AUTH_TOKEN, OODI_TEST_AGENTS: agents } = process.env;
@@ -93,6 +94,7 @@ const finger = (page: Page, type: 'pointerdown' | 'pointerup') =>
 const browsers: Browser[] = [];
 try {
   const homelab = await post<{ pane_id: string }>('/sessions', { name: 'homelab' });
+  await post(`/panes/${homelab.pane_id}/split`, { direction: 'right' });
   for (const engine of engines) {
     const name = engine.name();
     const { id: epic } = await post<{ id: number }>('/epics', { title: 'Rebuild the settings', repo });
@@ -158,6 +160,18 @@ try {
       readFileSync(path.join(agents, 'chat-claude.log'), 'utf8')
         .split('\n')
         .filter((line) => line.includes(text)).length;
+
+    await step(`${name}: a long permission opens the chat from Agents`, async () => {
+      await go(page, '/live');
+      const row = page.getByRole('listitem').filter({ hasText: 'What people type' });
+      await row.getByText(/^Bash/).waitFor();
+      assert.equal(await row.getByRole('button').count(), 1);
+      await row.getByRole('button').tap();
+      await page.locator('[data-chat-requests]').getByRole('button', { name: 'Allow once' }).waitFor();
+      await action(page, 'Back to Agents').tap();
+      await at(page, '/live');
+    });
+    await checkAgents(page, name, (await taskOf(reviewed)).steps[0].pane_id!, homelab.pane_id);
 
     await step(`${name}: words to a stopped agent can be sent again until they arrive`, async () => {
       await go(page, `/epics/${epic}`);
@@ -234,7 +248,8 @@ try {
         const taps: Record<string, boolean> = {};
         Object.assign(window, { taps });
         const tap = () => {
-          for (const card of document.querySelectorAll('[aria-label="Permission"]')) {
+          // The chat we opened can still be mounted behind the task.
+          for (const card of document.querySelectorAll('[data-phone-page] [aria-label="Permission"]')) {
             const command = card.querySelector('[data-request-text]')?.textContent ?? '';
             const allow = [...card.querySelectorAll('button')].find((button) => button.textContent === 'Allow once');
             if (!allow || !command || command in taps) continue;
