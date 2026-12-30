@@ -659,6 +659,15 @@ try {
       await row(page, EPIC).waitFor();
       await go(page, '/workspaces?filter=agent', '/find?words=agent');
       await row(page, 'Try the agent').first().waitFor();
+      await go(page, `/workspaces?filter=W${spike}`, `/find?words=W${spike}`);
+      await row(page, 'Try the parser').tap();
+      await at(page, `/workspaces/${spike}`);
+      await place(page).getByText('Cleaned up').waitFor();
+      await back(page).tap();
+      await at(page, `/find?words=W${spike}`);
+      await row(page, 'Try the parser').waitFor();
+      await go(page, '/tasks?filter=alpha+hinges', '/find?words=alpha+hinges');
+      await results.locator('[data-phone-task]').getByText('Check the hinges').waitFor();
       await go(page, '/live');
       await page.getByRole('heading', { name: 'This page is on a computer' }).waitFor();
       await look(page, 'live', name);

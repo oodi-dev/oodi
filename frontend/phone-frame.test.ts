@@ -420,4 +420,24 @@ describe('Find', () => {
   test("leaves out a task's window and workspace, whose page has them", () => {
     expect(find('phone frame')).toEqual(['task 464']);
   });
+
+  test('linked filters keep matches by workspace number, branch, and words across task fields', () => {
+    const data = {
+      ...state,
+      tasks: [{ ...state.tasks[0], repo: '/src/oodi' }],
+      workspaces: [
+        { ...state.workspaces[0], branch: 'better-labels' },
+        { ...state.workspaces[1], phase: 'cleaned_up' as const },
+      ],
+    };
+    const linked = (words: string) =>
+      findPlaces(createLadder(data), { ...data, sessions: data.allSessions, memberNames: new Map() }, words, true).map(
+        ({ label }) => label,
+      );
+    expect(linked('W1')[0]).toBe('W1');
+    expect(linked('webgpu')).toEqual(['W9']);
+    expect(linked('oodi labels')).toEqual(['T464']);
+    expect(linked('phone frame')).toEqual(['T464']);
+    expect(linked('DESIGN')).toEqual(['E44']);
+  });
 });

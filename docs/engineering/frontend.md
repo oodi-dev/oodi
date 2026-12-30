@@ -510,6 +510,8 @@ is an address of its own (`subpagePath`): `?docs` and `?doc=<path>`, `?changes`,
 the phone's, as links and notifications have those. `/tasks`, `/epics` and
 `/workspaces` open their lists in Work. `/needs-you` leads to Now. A list link
 with `?filter=E3` opens E3. Other nonempty filters open Find with those words.
+Until the first edit, include matches from the list filters too, such as a
+cleaned up workspace by number or a task by repository and title together.
 An item in a list opens its page. A workspace that a task owns leads to the task, and another
 has a page of its own (`PhoneWorkspace`). `/live` says that it is on a computer and offers
 the overview. A trailing slash leads to the address without it. Commands that open files,
