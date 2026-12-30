@@ -21,13 +21,16 @@ import {
   workspaceAbilities,
   workspaceAction,
   workspaceAgentLabel,
+  workspaceGroup,
   workspaceRef,
   workspaceStatus,
   type WorkspaceAbilities,
+  type WorkspaceGroup,
 } from '../../lib/workspaces';
 import type { NewRequest } from '../../lib/newItem';
 import { NewTaskDialog } from './NewTaskDialog';
 import { useNavigate } from 'react-router-dom';
+import { GroupToggle, useFoldedGroups } from './TaskGroups';
 import { TaskAgent } from './TaskAgent';
 import { AgentSplit } from './AgentSplit';
 import { CollapsibleText } from './TasksView';
@@ -51,6 +54,7 @@ import {
   focusSection,
   referenceKeys,
   sectionStep,
+  type PageKey,
   type PageKeyTable,
 } from '../../lib/pageKeys';
 
@@ -69,26 +73,6 @@ interface Props {
 /** A cleanup refused, for the user to force or keep: what it would lose. */
 interface Refusal {
   reasons: CleanupReason[];
-}
-
-// Whether the Stale group is collapsed, per browser tab.
-const STALE_COLLAPSED_KEY = 'oodi-workspaces-stale-collapsed';
-
-function loadStaleCollapsed(): boolean {
-  try {
-    return sessionStorage.getItem(STALE_COLLAPSED_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function saveStaleCollapsed(collapsed: boolean) {
-  try {
-    if (collapsed) sessionStorage.setItem(STALE_COLLAPSED_KEY, '1');
-    else sessionStorage.removeItem(STALE_COLLAPSED_KEY);
-  } catch {
-    // Storage may be unavailable; collapsing still works for this page.
-  }
 }
 
 /** The time in Unix seconds, updated each minute and at `wake`, when a workspace turns stale. */
@@ -155,28 +139,24 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
   const filtering = filter.trim() !== '';
   const shown = useMemo(() => workspaces.filter((ws) => matchesWorkspaceFilter(ws, filter)), [workspaces, filter]);
   const groups = useMemo(() => groupWorkspaces(shown, staleDays, now), [shown, staleDays, now]);
-  const [staleCollapsed, setStaleCollapsed] = useState(loadStaleCollapsed);
+  const [folded, setFolded] = useFoldedGroups<WorkspaceGroup>('oodi.workspaces.folded', ['cleaned_up']);
+  const [headerAt, setHeaderAt] = useState<WorkspaceGroup | null>(null);
   const staleMembers = groups.find(([group]) => group === 'stale')?.[1] ?? [];
-  // A filter holds the Stale group open; a selected stale workspace stays selected while it's hidden.
-  const staleForced = filtering;
-  const staleShown = !staleCollapsed || staleForced;
-  const toggleStale = () => {
-    setStaleCollapsed(staleShown);
-    saveStaleCollapsed(staleShown);
-    // A hidden row's focus goes to the list.
-    const row = document.activeElement?.closest('[data-workspace-group="stale"] [data-workspace-row]');
-    if (row && staleShown)
-      requestAnimationFrame(() => {
-        const list = sectionNamed('list');
-        if (list) focusSection(list);
-      });
-  };
-  const ordered = useMemo(
-    () => groups.flatMap(([group, members]) => (group === 'stale' && !staleShown ? [] : members)),
-    [groups, staleShown],
+  const ordered = useMemo(() => groups.flatMap(([, members]) => members), [groups]);
+  const visible = useMemo(
+    () => (filtering ? ordered : groups.flatMap(([group, members]) => (folded.has(group) ? [] : members))),
+    [filtering, ordered, groups, folded],
   );
   const narrow = useOnePane();
   const selected = workspaces.find((ws) => ws.id === selectedId) ?? (narrow ? undefined : ordered[0]);
+  const selectedGroup = selected && workspaceGroup(selected, staleDays, now);
+  const foldTarget = headerAt ?? selectedGroup;
+  const toggleFold = (group: WorkspaceGroup) => {
+    const next = new Set(folded);
+    if (next.has(group)) next.delete(group);
+    else next.add(group);
+    setFolded(next);
+  };
   const workspacesLoaded = useStore((s) => s.workspacesLoaded);
   const id = useId();
   const nothing = workspacesLoaded && workspaces.length === 0;
@@ -413,15 +393,18 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
   const step = (by: 1 | -1) => () => {
     const from = ordered.find((ws) => ws.id === focusedRow('data-workspace-row')) ?? selected;
     const index = from ? ordered.indexOf(from) : -1;
-    moveTo(index < 0 ? ordered[by > 0 ? 0 : ordered.length - 1] : ordered[index + by]);
+    if (index < 0) return moveTo(visible[by > 0 ? 0 : visible.length - 1]);
+    for (let i = index + by; i >= 0 && i < ordered.length; i += by) {
+      if (filtering || !folded.has(workspaceGroup(ordered[i], staleDays, now))) return moveTo(ordered[i]);
+    }
   };
   /** From the filter into what it matches, keeping the query: the selected workspace if listed, else the first. */
-  const enterResults = () => moveTo(selected && ordered.includes(selected) ? selected : ordered[0]);
+  const enterResults = () => moveTo(selected && visible.includes(selected) ? selected : visible[0]);
   const tab = (back: boolean) => (ctx: WorkspacesCtx, e: KeyboardEvent<HTMLElement> | null) => {
     const root = rootRef.current;
     const from = (e?.target as Element | undefined) ?? document.activeElement;
     if (!root || !from) return false;
-    if (!back && ctx.inFilter && ordered.length) return enterResults();
+    if (!back && ctx.inFilter && visible.length) return enterResults();
     const to = sectionStep(root, from, back);
     if (to === null) {
       if (e?.nativeEvent.isTrusted !== false) return false;
@@ -468,7 +451,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       action: 'next-section',
       keys: ['tab'],
       label: (ctx) =>
-        ctx.inFilter && ordered.length
+        ctx.inFilter && visible.length
           ? 'results'
           : ctx.section === 'detail'
             ? 'next control'
@@ -494,7 +477,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       hintKeys: ['down'],
       label: 'results',
       inFilter: true,
-      when: (ctx) => ctx.inFilter && ordered.length > 0,
+      when: (ctx) => ctx.inFilter && visible.length > 0,
       run: enterResults,
     },
     {
@@ -502,7 +485,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       keys: ['up', 'k'],
       label: 'select workspace',
       hidden: true,
-      when: () => ordered.length > 0,
+      when: () => visible.length > 0,
       run: step(-1),
     },
     {
@@ -510,11 +493,12 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       keys: ['down', 'j'],
       hintKeys: ['up', 'down'],
       label: 'select workspace',
-      when: () => ordered.length > 0,
+      when: () => visible.length > 0,
       run: step(1),
     },
     ...referenceKeys<WorkspacesCtx>((ctx) => {
-      const id = ctx.section === 'list' ? (focusedRow('data-workspace-row') ?? ctx.selected?.id) : undefined;
+      const id =
+        ctx.section === 'list' && !headerAt ? (focusedRow('data-workspace-row') ?? ctx.selected?.id) : undefined;
       return id === undefined ? null : (sectionNamed('list')?.querySelector(`[data-workspace-row="${id}"]`) ?? null);
     }),
     {
@@ -522,7 +506,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       keys: ['enter'],
       label: 'open',
       // In the detail, a focused control activates itself.
-      when: (ctx) => !!ctx.selected && ctx.section !== 'detail' && !ctx.inReference,
+      when: (ctx) => !!ctx.selected && ctx.section !== 'detail' && !ctx.inReference && !headerAt,
       run: (ctx, e) => {
         const target = e?.target as Element | undefined;
         if (target?.closest('button, a[href]') && !target.closest('[data-workspace-row]')) return false;
@@ -558,12 +542,26 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
         host?.focusView();
       },
     },
+    ...([-1, 1] as const).map((by): PageKey<WorkspacesCtx> => ({
+      action: by < 0 ? 'workspace-group-previous' : 'workspace-group-next',
+      keys: [by < 0 ? 'shift+up' : 'shift+down'],
+      hintKeys: ['shift+up', 'shift+down'],
+      label: 'group headings',
+      hidden: by < 0,
+      when: (ctx) => ctx.showList && !ctx.filtering && groups.length > (headerAt ? 1 : 0),
+      run: () => {
+        const at = groups.findIndex(([group]) => group === foldTarget);
+        const next = groups[at < 0 ? 0 : at + (headerAt ? by : 0)];
+        if (next)
+          sectionNamed('list')?.querySelector<HTMLElement>(`[data-workspace-group-toggle="${next[0]}"]`)?.focus();
+      },
+    })),
     {
-      action: 'workspaces-toggle-stale',
+      action: 'workspaces-fold',
       keys: ['v'],
-      label: () => (staleShown ? 'hide stale' : 'show stale'),
-      when: (ctx) => ctx.showList && ctx.stale.length > 0 && !staleForced,
-      run: toggleStale,
+      label: () => (foldTarget && folded.has(foldTarget) ? 'unfold group' : 'fold group'),
+      when: (ctx) => ctx.showList && !ctx.filtering && !!foldTarget,
+      run: () => toggleFold(foldTarget!),
     },
     {
       action: 'workspace-go',
@@ -709,7 +707,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       return;
     }
     const at = last.ids.indexOf(last.id);
-    const listed = (id: number) => ordered.find((ws) => ws.id === id);
+    const listed = (id: number) => visible.find((ws) => ws.id === id);
     const neighbor =
       last.ids
         .slice(at + 1)
@@ -727,7 +725,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
         if (to) focusSection(to);
       }),
     );
-  }, [selected, ordered, inReference, workspaces, onSelect]);
+  }, [selected, ordered, visible, inReference, workspaces, onSelect]);
 
   const blockedPanes = windows
     .find((w) => w.id === selected?.window_id)
@@ -745,7 +743,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     });
     return () => cancelAnimationFrame(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ordered, section, refusals, selected?.agent?.pane_id, blockedPanes]);
+  }, [visible, section, refusals, selected?.agent?.pane_id, blockedPanes]);
 
   const empty = (
     <EmptyState
@@ -797,58 +795,66 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
         />
       </div>
       {(narrow || selected) && noMatch}
-      {groups.map(([group, members]) => (
-        <div key={group} className="flex flex-col gap-1" data-workspace-group={group}>
-          <div className="flex min-h-7 items-center gap-2 ps-2">
+      {groups.map(([group, members]) => {
+        const isFolded = !filtering && folded.has(group);
+        const heading = (
+          <span className="flex items-center gap-2">
             <Text variant="label" id={`${id}-${group}`}>
               {WORKSPACE_GROUP_LABELS[group]}
             </Text>
             <Text variant="supporting" tabular>
               {members.length}
             </Text>
-            {group === 'stale' && (
-              <div className="ms-auto flex items-center gap-1">
-                {!staleForced && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    aria-label={staleShown ? 'Hide stale workspaces' : 'Show stale workspaces'}
-                    data-page-action="workspaces-toggle-stale"
-                    onClick={toggleStale}
-                  >
-                    {staleShown ? 'Hide' : 'Show'}
-                  </Button>
-                )}
+          </span>
+        );
+        return (
+          <div key={group} className="flex flex-col gap-1" data-workspace-group={group}>
+            <div className="flex min-h-7 items-center gap-2">
+              {filtering ? (
+                heading
+              ) : (
+                <GroupToggle
+                  folded={isFolded}
+                  onToggle={() => toggleFold(group)}
+                  data-workspace-group-toggle={group}
+                  data-page-action="workspaces-fold"
+                  data-page-section-focus={(isFolded && selectedGroup === group) || undefined}
+                >
+                  {heading}
+                </GroupToggle>
+              )}
+              {group === 'stale' && (
                 <Button
                   size="sm"
                   variant="ghost"
                   tooltip={`Cleans up workspaces merged and unchanged for ${staleDays} ${staleDays === 1 ? 'day' : 'days'}. Any with changes, unpushed commits, or running programs are left for you to decide.`}
+                  className="ms-auto"
                   loading={cleaningUpStale}
                   data-page-action="workspaces-clean-up-stale"
                   onClick={() => keys.run('workspaces-clean-up-stale')}
                 >
                   Clean up stale
                 </Button>
-              </div>
+              )}
+            </div>
+            {!isFolded && (
+              <List aria-labelledby={`${id}-${group}`}>
+                {members.map((ws) => (
+                  <WorkspaceRow
+                    key={ws.id}
+                    ws={ws}
+                    now={now}
+                    stale={group === 'stale'}
+                    activity={activity(ws)}
+                    isSelected={ws === selected}
+                    onSelect={() => onSelect(ws.id)}
+                  />
+                ))}
+              </List>
             )}
           </div>
-          {(group !== 'stale' || staleShown) && (
-            <List aria-labelledby={`${id}-${group}`}>
-              {members.map((ws) => (
-                <WorkspaceRow
-                  key={ws.id}
-                  ws={ws}
-                  now={now}
-                  stale={group === 'stale'}
-                  activity={activity(ws)}
-                  isSelected={ws === selected}
-                  onSelect={() => onSelect(ws.id)}
-                />
-              ))}
-            </List>
-          )}
-        </div>
-      ))}
+        );
+      })}
     </>
   );
 
@@ -857,8 +863,14 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       ref={rootRef}
       className="flex h-full min-h-0"
       data-workspace-view
-      onFocus={(e) => updateFocus(e.target)}
-      onBlur={onBlur}
+      onFocus={(e) => {
+        updateFocus(e.target);
+        setHeaderAt((e.target.dataset.workspaceGroupToggle as WorkspaceGroup) ?? null);
+      }}
+      onBlur={(e) => {
+        onBlur(e);
+        setHeaderAt(null);
+      }}
     >
       {keys.confirm}
       <NewTaskDialog

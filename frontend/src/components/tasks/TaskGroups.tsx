@@ -8,20 +8,21 @@ import { List } from '../../ui/ListRow';
 import { StateDot } from '../../ui/StateDot';
 import { Text } from '../../ui/Text';
 
-function readFolded(key: string): ReadonlySet<TaskGroup> {
+function readFolded<G extends string>(key: string, initial: readonly G[]): ReadonlySet<G> {
   try {
-    return new Set(JSON.parse(sessionStorage.getItem(key) ?? '[]') as TaskGroup[]);
+    const saved = sessionStorage.getItem(key);
+    return new Set(saved === null ? initial : (JSON.parse(saved) as G[]));
   } catch {
-    return new Set();
+    return new Set(initial);
   }
 }
 
 /** Switch lists without rendering the previous list's folds. */
-export function useFoldedGroups(key: string) {
-  const [state, setState] = useState(() => ({ key, folded: readFolded(key) }));
-  const current = state.key === key ? state : { key, folded: readFolded(key) };
+export function useFoldedGroups<G extends string = TaskGroup>(key: string, initial: readonly G[] = []) {
+  const [state, setState] = useState(() => ({ key, folded: readFolded(key, initial) }));
+  const current = state.key === key ? state : { key, folded: readFolded(key, initial) };
   if (current !== state) setState(current);
-  const set = (folded: ReadonlySet<TaskGroup>) => {
+  const set = (folded: ReadonlySet<G>) => {
     setState({ key, folded });
     try {
       sessionStorage.setItem(key, JSON.stringify([...folded]));
@@ -30,6 +31,34 @@ export function useFoldedGroups(key: string) {
     }
   };
   return [current.folded, set] as const;
+}
+
+export function GroupToggle({
+  folded,
+  onToggle,
+  children,
+  ...attributes
+}: {
+  folded: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      icon={folded ? <ChevronRight aria-hidden /> : <ChevronDown aria-hidden />}
+      className="self-start"
+      aria-expanded={!folded}
+      {...attributes}
+      onClick={(event) => {
+        event.currentTarget.focus({ preventScroll: true });
+        onToggle();
+      }}
+    >
+      {children}
+    </Button>
+  );
 }
 
 interface Props {
@@ -75,22 +104,15 @@ export function TaskGroups({ groups, row, hiddenFinished = 0, folded, onFold, fo
         data-task-group-folded={isFolded || undefined}
       >
         {onFold ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={isFolded ? <ChevronRight aria-hidden /> : <ChevronDown aria-hidden />}
-            className="self-start"
-            aria-expanded={!isFolded}
+          <GroupToggle
+            folded={isFolded}
+            onToggle={() => onFold(group)}
             data-task-group-toggle={group}
             data-page-action="tasks-fold"
             data-page-section-focus={focusGroup === group || undefined}
-            onClick={(event) => {
-              event.currentTarget.focus({ preventScroll: true });
-              onFold(group);
-            }}
           >
             {heading}
-          </Button>
+          </GroupToggle>
         ) : (
           heading
         )}

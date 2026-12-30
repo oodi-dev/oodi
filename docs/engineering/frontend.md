@@ -1202,8 +1202,12 @@ headings without changing Tab between sections. With all groups folded,
 mark the first heading for section focus. Record the focused task ID even
 when it was selected by position. A hidden task can join its group ahead
 of it without unmounting the focused button. `useFoldedGroups` uses separate
-session storage keys for each epic and the main list. Keep bulk actions and
-Close consent on the full membership in `useEpicActions`.
+session storage keys for each epic, the main list, and Workspaces. Keep bulk
+actions and Close consent on the full membership in `useEpicActions`.
+
+Workspaces starts with Cleaned up folded only when there are no saved
+preferences. Keep the selection independent of folding and show all matches
+while filtering.
 
 The epic page shows what runs under each task as chips (`EpicTaskRow` in
 `TaskChips.tsx`, from `taskChips` in `lib/taskChips.ts`, which reads the

@@ -79,6 +79,10 @@ Git state.
 | Stale                 | Standalone workspaces that are [probably done](#stale-workspaces) |
 | Cleaned up            | Removed, kept in the list until you delete them                |
 
+Click a group heading to fold or unfold it. The count stays visible.
+**Cleaned up** starts folded. Each browser tab remembers which groups you
+fold or unfold. Filtering shows all matches until you clear the filter.
+
 The detail shows the first prompt, the agent's chat or terminal, where the
 worktree is, and the branch it started from. **Open** goes to its window,
 opening a new one on the worktree if you closed it: closing the window
@@ -100,7 +104,8 @@ first: `y` confirms, and `n`, `Esc`, or `Enter` goes back.
 | `/` | Filter the list |
 | `Down`, `Enter`, `Tab` in the filter | Go to the matching workspaces, keeping the filter |
 | `Esc` | Clear the filter (in the empty filter, go to the list); on narrow screens, go back to the list |
-| `v` | Show or hide the Stale group |
+| `Shift+Up`/`Shift+Down` | Focus the current group heading, then move between headings |
+| `v` | Fold or unfold the focused group or the selected workspace's group |
 | `g` | Go to its window, opening it again if it was closed |
 | `t` | Make it a task |
 | `o` | Open its agent's pane in its window |
@@ -199,7 +204,7 @@ branch. Stale ones sort after the
 others, and **Clean up stale** cleans them all up; any that would lose
 something keep their refusal for you to decide, and the first is selected.
 The button shows a spinner until all of them are done.
-**Hide** folds the group away until you show it again; a filter shows it.
+**Clean up stale** also works while the group is folded.
 
 ```toml
 [workspaces]
