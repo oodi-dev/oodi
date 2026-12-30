@@ -206,7 +206,14 @@ try {
     const row = page.locator('[data-workspace-row="1"]');
     await page.goto(`${url}/workspaces/1`);
     await row.getByText('T1', { exact: true }).waitFor();
-    await page.getByText('Task workspaces', { exact: true }).waitFor();
+    const taskGroup = page.getByRole('button', { name: /^Task workspaces \d+$/ });
+    await row.locator('[data-workspace-task="1"]').focus();
+    await pressKey(page, ' ');
+    assert(await hasFocus(taskGroup));
+    assert.equal(await row.count(), 0);
+    await page.locator('[data-workspace-detail="1"]').waitFor();
+    await pressKey(page, ' ');
+    await row.waitFor();
     const role = page.locator(`[data-task-agent-panel="${ws.agent!.pane_id}"] [data-task-agent-role]`);
     await role.filter({ hasText: /^Implementer$/ }).waitFor();
     const standalone = await rest('POST', '/api/workspaces', { repo, interface: 'none', title: 'Other work' });

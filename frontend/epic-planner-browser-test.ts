@@ -160,7 +160,12 @@ try {
     await page.goto(`${url}/workspaces`);
     const ws = (await planner(2))!;
     await page.locator(`[data-workspace-row="${ws.id}"] [data-workspace-planner]`).getByText('E2 planner').waitFor();
-    await page.getByText('Epic planners').waitFor();
+    const planners = page.getByRole('button', { name: /^Epic planners \d+$/ });
+    await planners.click();
+    await page.locator(`[data-workspace-row="${ws.id}"]`).waitFor({ state: 'detached' });
+    assert.equal(await planners.getAttribute('aria-expanded'), 'false');
+    await planners.press('Enter');
+    await page.locator(`[data-workspace-row="${ws.id}"]`).waitFor();
   });
 
   await step('the planner hears of a finished task', async () => {
