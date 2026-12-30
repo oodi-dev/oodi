@@ -399,18 +399,23 @@ The header's **+** opens `NewSheet`. **More** is in Now's header.
 **Work.** `PhoneWork` shows one list at a time. `useSwitchRoot` replaces the
 entry for a kind just as for a tab. The first visit opens Epics. The Work
 tab returns to the last list (`workPath`), with a separate repository, status,
-batch size and scroll position for each path. These paths also belong to
-the wide pages, so keep them out of `isPhonePlace`.
+batch limit and scroll position for each path. Only a replacement from the
+kind control sets `focusKind` to focus the checked radio. Tabs, links and
+Back focus the heading. These paths also belong to the wide pages, so keep
+them out of `isPhonePlace`.
 
-Offer the repositories in that list across both states. Count open and
-finished items within the chosen repository. Show the only nonempty state
+Offer the repositories in that list across both states. For choices and
+counts, use a workspace's `repo_root` for every item with the same submitted
+`repo`. Keep the submitted path or URL when no workspace has resolved it.
+Count open and finished items within the chosen repository. Show the only nonempty state
 as a count. Closed epics and cleaned up workspaces are finished.
 An epic's progress counts its tasks across repositories. Work and the
 epic page share `phoneTaskLists`. On Work, drafts that can start lead
 **Not started**, followed by other drafts, blocked and queued tasks.
 Check dependencies against all tasks. Hold the snapshot through the press
 with `useStill` and check `startable` again on release. Show finished tasks
-in batches of `FINISHED_BATCH`, newest finish first.
+and cleaned up workspaces in batches of `FINISHED_BATCH`. Sort tasks by
+latest finish and workspaces by newest ID.
 
 **Terminals.** `PhoneTerminals` at `/terminals` lists sessions in last-used order.
 Wait for `workspacesLoaded` before grouping windows. On reconnect, the first

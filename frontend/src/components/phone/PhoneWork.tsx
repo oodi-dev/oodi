@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { Workspace } from '../../generated/protocol';
 import { useKept } from '../../hooks/useKept';
 import { useLadderState } from '../../hooks/useLadderState';
 import { sortEpics } from '../../lib/epics';
@@ -33,9 +34,13 @@ interface Props {
 }
 
 export function PhoneWork({ kind, request }: Props) {
-  const { switchRoot } = useSwitchRoot();
+  const { switchRoot, focusKind } = useSwitchRoot();
   return (
-    <PhonePage place={{ title: 'Work', actions: <NewSheet first={first[kind]} /> }} bar={<PhoneTabs current="Work" />}>
+    <PhonePage
+      initialFocus={focusKind ? '[role="radio"][aria-checked="true"]' : undefined}
+      place={{ title: 'Work', actions: <NewSheet first={first[kind]} /> }}
+      bar={<PhoneTabs current="Work" />}
+    >
       <div className="flex flex-col gap-3 sideways:pe-1">
         <SegmentedControl
           label="Kind"
@@ -43,7 +48,7 @@ export function PhoneWork({ kind, request }: Props) {
           fill
           value={kind}
           options={kinds}
-          onChange={(next) => switchRoot(pagePath(next))}
+          onChange={(next) => switchRoot(pagePath(next), { focusKind: true })}
         />
         <Results kind={kind} request={request} />
       </div>
@@ -73,9 +78,21 @@ function Results({ kind, request }: Props) {
         description={`Use + to create ${kind === 'epics' ? 'an' : 'a'} ${first[kind]}.`}
       />
     );
-  const choices = repositories(items);
-  const repo = choices.length > 1 && choices.some(({ value }) => value === selected) ? selected : '';
-  const matches = (item: { repo: string | null }) => !repo || item.repo === repo;
+  const { choices, repo, matches } = repositories(items, state.workspaces, selected);
+
+  function batched<T>(label: string, items: T[], row: (item: T) => ReactNode) {
+    const more = Math.min(FINISHED_BATCH, items.length - limit);
+    return (
+      <>
+        <Rows label={label}>{items.slice(0, limit).map(row)}</Rows>
+        {more > 0 && (
+          <Button variant="ghost" className="min-h-11 w-full" onClick={() => setLimit(limit + FINISHED_BATCH)}>
+            {`Show ${more} more`}
+          </Button>
+        )}
+      </>
+    );
+  }
 
   function show(total: number, finished: number, rows: (done: boolean) => ReactNode) {
     const open = total - finished;
@@ -148,34 +165,21 @@ function Results({ kind, request }: Props) {
   if (kind === 'workspaces') {
     const workspaces = state.workspaces.filter(matches).sort((a, b) => b.id - a.id);
     const cleaned = workspaces.filter((item) => item.phase === 'cleaned_up');
-    return show(workspaces.length, cleaned.length, (done) => (
-      <Rows label={done ? 'Finished workspaces' : 'Open workspaces'}>
-        {(done ? cleaned : workspaces.filter((item) => item.phase !== 'cleaned_up')).map((workspace) => (
-          <WorkspaceRow key={workspace.id} workspace={workspace} state={state} />
-        ))}
-      </Rows>
-    ));
+    const row = (workspace: Workspace) => <WorkspaceRow key={workspace.id} workspace={workspace} state={state} />;
+    return show(workspaces.length, cleaned.length, (done) =>
+      done ? (
+        batched('Finished workspaces', cleaned, row)
+      ) : (
+        <Rows label="Open workspaces">{workspaces.filter((item) => item.phase !== 'cleaned_up').map(row)}</Rows>
+      ),
+    );
   }
 
   const tasks = state.tasks.filter(matches);
   const { needs, requesting, running, ready, waiting, finished } = phoneTaskLists(tasks, state, profiles);
-  const more = Math.min(FINISHED_BATCH, finished.length - limit);
   return show(tasks.length, finished.length, (done) =>
     done ? (
-      <>
-        <Rows label="Finished tasks">
-          {finished.slice(0, limit).map((task) => (
-            <TaskRow key={task.id} task={task} now={now} inEpic />
-          ))}
-        </Rows>
-        {more > 0 && (
-          <Button
-            variant="ghost"
-            className="min-h-11 w-full"
-            onClick={() => setLimit(limit + FINISHED_BATCH)}
-          >{`Show ${more} more`}</Button>
-        )}
-      </>
+      batched('Finished tasks', finished, (task) => <TaskRow key={task.id} task={task} now={now} inEpic />)
     ) : (
       <>
         {needs.length > 0 && (

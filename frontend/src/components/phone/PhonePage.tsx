@@ -12,19 +12,24 @@ export function PhonePage({
   place,
   bar,
   flush = false,
+  initialFocus,
   children,
 }: {
   place: PlaceProps;
   bar: ReactNode;
   /** One thing that fills the page and scrolls by itself. */
   flush?: boolean;
+  /** Selector for a control that keeps focus across a page replacement. */
+  initialFocus?: string;
   children: ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useKeptScroll(root, true);
-  // Screen readers start at the place's name.
-  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
+  useEffect(() => {
+    const target = initialFocus && root.current?.querySelector<HTMLElement>(initialFocus);
+    (target || heading.current)?.focus({ preventScroll: true });
+  }, [initialFocus]);
   return (
     <div ref={root} className="btm-toolbar-glass absolute inset-0" data-phone-page>
       <Screen place={<Place {...place} headingRef={heading} />} bar={bar} status={<ReconnectingIndicator />}>

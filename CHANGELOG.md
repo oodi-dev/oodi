@@ -12,7 +12,7 @@ actions, saved state, and API types can change in any release.
 
 - Browse epics, tasks and workspaces in **Work** on phones. Filter by repository,
   see finished work and start drafts from the list
-  ([T553](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A553-phone-work)).
+  ([#744](https://github.com/oodi-dev/oodi/pull/744)).
 - Switch between Now, Terminals and Find on phones. Terminals lists sessions
   and their windows, shows splits and agent states, and lets you start a
   session or window

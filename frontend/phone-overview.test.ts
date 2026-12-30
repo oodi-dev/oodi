@@ -176,18 +176,27 @@ test('a merge counts once even when cleanup needs the user', () => {
   expect(next.news).toEqual([]);
 });
 
-test('repository choices keep lookalikes separate and omit unassigned epics', () => {
-  expect(repositories([
+test('repository choices combine worktrees, distinguish same-named roots and omit unassigned epics', () => {
+  const main = { repo: '/repo', repo_root: '/repo', repo_name: 'repo' };
+  const linked = { ...main, repo: '/repo-task-1' };
+  const workspaces = [main, linked];
+  expect(repositories(workspaces, workspaces, '').choices).toEqual([{ value: '/repo', label: 'repo' }]);
+  const items = [
     { repo: '/one/app' },
     { repo: '/two/app' },
     { repo: '/one/app' },
     { repo: null },
-    { repo: '/repo-task-1', repo_name: 'repo' },
+    { repo: '/repo-task-1' },
+    { repo: '/repo' },
     { repo: 'https://example.org/team/site.git' },
-  ])).toEqual([
+  ];
+  const { choices, matches, repo } = repositories(items, workspaces, linked.repo);
+  expect(choices).toEqual([
     { value: '/one/app', label: '/one/app' },
     { value: '/two/app', label: '/two/app' },
-    { value: '/repo-task-1', label: 'repo' },
+    { value: '/repo', label: 'repo' },
     { value: 'https://example.org/team/site.git', label: 'site' },
   ]);
+  expect(repo).toBe('/repo');
+  expect(items.filter(matches)).toEqual([{ repo: '/repo-task-1' }, { repo: '/repo' }]);
 });

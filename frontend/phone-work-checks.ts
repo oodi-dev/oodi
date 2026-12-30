@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { Page } from 'playwright';
+import type { Locator, Page } from 'playwright';
 import type { TaskView } from './src/generated/protocol';
 import { poll, settled, step, touchMisses } from './browser-test-utils';
 
@@ -14,11 +14,14 @@ export async function checkWork(page: Page, name: string, draft: number) {
     await page.getByRole('option', { name, exact: true }).tap();
     await settled(page);
   };
+  const radio = (name: string) => root.getByRole('radio', { name, checked: true });
+  const focused = (target: Locator) => poll(() => target.evaluate((el) => el === document.activeElement));
+  const heading = root.getByRole('heading', { name: 'Work', level: 1 });
   const kind = async (label: string) => {
     await root.getByRole('radio', { name: label }).tap();
     await page.waitForURL('**/' + label.toLowerCase());
     await settled(page);
-    await root.getByRole('radio', { name: label, checked: true }).waitFor();
+    await radio(label).waitFor();
     assert.equal(await button('Work').getAttribute('aria-current'), 'page');
     assert.equal(await page.evaluate(() => history.state.idx), 0);
   };
@@ -29,6 +32,7 @@ export async function checkWork(page: Page, name: string, draft: number) {
     await button('Work').tap();
     await page.waitForURL('**/epics');
     await list('Open epics').waitFor();
+    await focused(heading);
     assert.equal(await repository.count(), 0);
     assert.equal(await button(/^Closed/).count(), 0);
     for (const what of ['epic', 'task', 'workspace']) {
@@ -42,6 +46,15 @@ export async function checkWork(page: Page, name: string, draft: number) {
       await page.goBack();
       await button('New').waitFor();
       await settled(page);
+    }
+  });
+
+  await step(`${name}: tapping or arrowing through Work keeps focus on the checked kind`, async () => {
+    await kind('Epics');
+    await focused(radio('Epics'));
+    for (const label of ['Tasks', 'Workspaces']) {
+      await page.keyboard.press('ArrowRight');
+      await focused(radio(label));
     }
   });
 
@@ -65,11 +78,21 @@ export async function checkWork(page: Page, name: string, draft: number) {
       const { workDraft: base, workEpic } = window as unknown as { workDraft: TaskView; workEpic: object };
       const repo = '/projects/site';
       const other = '/projects/tools';
+      const linked = '/projects/site-task-211';
       const epic = { ...workEpic, id: 10, title: 'Release', repo };
       const now = Math.floor(Date.now() / 1000);
       const task = { ...base, epic: 10, repo, repo_name: null, outcome: { type: 'pull_request', merge: 'manual' } };
       const active = { ...task, request: null, phase: 'running' };
-      const workspace = { title: 'New layout', id: 7, repo, phase: 'active', owner: null };
+      const workspace = {
+        title: 'New layout',
+        id: 7,
+        repo,
+        repo_root: repo,
+        repo_name: 'site',
+        phase: 'active',
+        owner: null,
+        created_at: now,
+      };
       useStore.setState({
         epics: [
           epic,
@@ -78,6 +101,7 @@ export async function checkWork(page: Page, name: string, draft: number) {
             ...epic,
             id: 100 + i,
             title: 'Milestone ' + i,
+            repo: i % 2 ? linked : repo,
             state: 'closed',
             closed_at: now - i,
           })),
@@ -96,6 +120,7 @@ export async function checkWork(page: Page, name: string, draft: number) {
             ...active,
             id: 1000 + i,
             title: 'Change ' + i,
+            repo: i % 2 ? linked : repo,
             phase: 'done',
             accepted: true,
             finished_at: now - i,
@@ -104,8 +129,22 @@ export async function checkWork(page: Page, name: string, draft: number) {
         ],
         workspaces: [
           workspace,
-          { ...workspace, id: 8, title: 'Old layout', phase: 'cleaned_up' },
-          { ...workspace, id: 9, repo: other, title: 'Old tools', phase: 'cleaned_up' },
+          ...Array.from({ length: 555 }, (_, i) => ({
+            ...workspace,
+            id: 100 + i,
+            repo: i % 2 ? linked : repo,
+            title: 'Old layout ' + i,
+            phase: 'cleaned_up',
+          })),
+          {
+            ...workspace,
+            id: 9,
+            repo: other,
+            repo_root: other,
+            repo_name: 'tools',
+            title: 'Old tools',
+            phase: 'cleaned_up',
+          },
         ],
       });
     }),
@@ -120,29 +159,43 @@ export async function checkWork(page: Page, name: string, draft: number) {
     await choose('tools');
     await list('Open epics').getByText('Build tools').waitFor();
     assert.equal(await button(/^Closed/).count(), 0);
-    await choose('All repositories');
+    await choose('site');
     await button('Closed 50').tap();
     await button(/^Milestone 49 /).tap();
     await button('Back to Work').tap();
     await rows.last().waitFor();
+    await focused(heading);
     assert((await top()) > 0);
   });
 
-  await step(
-    `${name}: Work lists open and cleaned up workspaces, including repositories with no open work`,
-    async () => {
-      await kind('Workspaces');
-      await list('Open workspaces').getByText('New layout').waitFor();
-      await button('Finished 2').tap();
-      assert.equal(await list('Finished workspaces').getByRole('listitem').count(), 2);
-      await choose('tools');
-      await list('Finished workspaces').getByText('Old tools').waitFor();
-      assert.equal(await button(/^Open /).count(), 0);
-      await choose('site');
-      await button('Open 1').tap();
-      await list('Open workspaces').getByText('New layout').waitFor();
-    },
-  );
+  await step(`${name}: 556 cleaned up workspaces in batches with linked worktrees under one repository`, async () => {
+    await kind('Workspaces');
+    await list('Open workspaces').getByText('New layout').waitFor();
+    await button('Finished 556').tap();
+    const rows = list('Finished workspaces').getByRole('listitem');
+    assert.equal(await rows.count(), 20);
+    await choose('tools');
+    await list('Finished workspaces').getByText('Old tools').waitFor();
+    assert.equal(await button(/^Open /).count(), 0);
+    await choose('site');
+    await button('Finished 555').waitFor();
+    await button('Show 20 more').tap();
+    assert.equal(await rows.count(), 40);
+    const linked = button(/^Old layout 523 /);
+    await linked.scrollIntoViewIfNeeded();
+    const position = await top();
+    assert(position > 0);
+    await linked.tap();
+    await page.waitForURL('**/workspaces/623');
+    await page.goBack();
+    await rows.last().waitFor();
+    await focused(heading);
+    await poll(async () => Math.abs((await top()) - position) < 2);
+    assert.equal(await rows.count(), 40);
+    assert.match(await repository.innerText(), /site/);
+    await button('Open 1').tap();
+    await list('Open workspaces').getByText('New layout').waitFor();
+  });
 
   await step(
     `${name}: task groups, Start rechecked on release, and no finished choice for an open-only repository`,
@@ -229,6 +282,7 @@ export async function checkWork(page: Page, name: string, draft: number) {
     await button('Find').tap();
     await button('Work').tap();
     await page.waitForURL('**/tasks');
+    await focused(heading);
     await poll(async () => Math.abs((await top()) - position) < 2);
     await kind('Epics');
     await list('Closed epics').waitFor();

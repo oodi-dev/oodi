@@ -25,26 +25,41 @@ export function phoneTaskLists(tasks: Task[], state: LadderState, profiles: Task
   return { ...lists, needs, requesting };
 }
 
-/** Keep paths distinct when two repositories have the same name. */
-export function repositories(items: readonly { repo: string | null; repo_name?: string | null }[]) {
+interface WorkItem {
+  repo: string | null;
+  repo_name?: string | null;
+  repo_root?: string | null;
+}
+
+/** Tasks and epics can use the root a workspace resolved for the same submitted path. */
+export function repositories(items: WorkItem[], workspaces: Pick<WorkItem, 'repo' | 'repo_root'>[], selected: string) {
+  const roots = new Map<string, string>();
+  for (const { repo, repo_root } of workspaces) if (repo && repo_root) roots.set(repo, repo_root);
+  const rootOf = ({ repo, repo_root }: WorkItem) => repo_root ?? (repo && (roots.get(repo) ?? repo));
+
   const repos = new Map<string, string>();
-  for (const { repo, repo_name } of items) {
-    if (!repo) continue;
+  for (const item of items) {
+    const root = rootOf(item);
+    if (!root) continue;
     const name =
-      repo_name ||
-      repo
+      item.repo_name ||
+      root
         .split(/[\\/]/)
         .filter(Boolean)
         .pop()
         ?.replace(/\.git$/, '') ||
-      repo;
-    repos.set(repo, name);
+      root;
+    repos.set(root, name);
   }
+  // Different roots may share a name.
   const names = new Map<string, number>();
   const choices = [...repos].map(([value, label]) => {
     names.set(label, (names.get(label) ?? 0) + 1);
     return { value, label };
   });
   for (const option of choices) if (names.get(option.label)! > 1) option.label = option.value;
-  return choices.sort((a, b) => a.label.localeCompare(b.label));
+  choices.sort((a, b) => a.label.localeCompare(b.label));
+  const root = roots.get(selected) ?? selected;
+  const repo = repos.size > 1 && repos.has(root) ? root : '';
+  return { choices, repo, matches: (item: WorkItem) => !repo || rootOf(item) === repo };
 }

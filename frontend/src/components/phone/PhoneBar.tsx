@@ -37,11 +37,11 @@ export function usePhoneTrail(phone: boolean) {
 /** One browser entry for all the roots. Its path names Back from a place opened there. */
 export function useSwitchRoot() {
   const navigate = useNavigate();
-  const { key } = usePlaceEntry();
+  const { key, type } = usePlaceEntry();
   const { pathname, search, state } = useLocation();
   const previous = state as Entry['usr'];
   const workPath = workKind(pathname) ? pathname : previous?.workPath;
-  const switchRoot = (to: string) => {
+  const switchRoot = (to: string, { focusKind = false } = {}) => {
     if (pathname === to && !search) return;
     const tabKeys = { ...previous?.tabKeys };
     tabKeys[pathname] ??= key;
@@ -49,11 +49,11 @@ export function useSwitchRoot() {
       // A dialog may just have closed, with its entry still on top.
       if (levelNow()?.place === key) navigate(-1);
       steps.after(() => {
-        if (placeNow() === key) navigate(to, { replace: true, state: { tabKeys, workPath } });
+        if (placeNow() === key) navigate(to, { replace: true, state: { tabKeys, workPath, focusKind } });
       });
     });
   };
-  return { switchRoot, workPath };
+  return { switchRoot, workPath, focusKind: type === 'REPLACE' && previous?.focusKind };
 }
 
 export function PhoneTabs({ current, needs }: { current: ScreenTab; needs?: number }) {
