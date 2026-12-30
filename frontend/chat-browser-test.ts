@@ -4,7 +4,7 @@ import { atChatSize, checkChatLayout, checkChatSizes, scrollDetails } from './ch
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, devices, webkit, type Locator, type Page, type WebSocketRoute } from 'playwright';
-import type { ChatServerMessage, SeqEvent } from './src/generated/protocol';
+import type { ChatServerMessage, ChatSnapshot, SeqEvent } from './src/generated/protocol';
 import {
   command,
   dismissNotifications,
@@ -313,6 +313,121 @@ async function checkRequestFits(chat: Locator) {
   );
   await toggle.click();
   await panel.getByRole('button', { name: 'Expand request' }).click();
+}
+
+// A separate tab receives controlled snapshots without changing the host.
+async function checkChatTile(source: Page, pane: string) {
+  const page = await source.context().newPage();
+  await page.clock.install();
+  const sockets: WebSocketRoute[] = [];
+  await page.routeWebSocket(`**/ws/chat/${pane}*`, (ws) => {
+    sockets.push(ws);
+  });
+  const original: ChatSnapshot = await (await source.request.get(`${url}/api/panes/${pane}/chat`)).json();
+  const empty = { ...original, events: [], last_seq: 0, partial: false };
+  const send = (chat: ChatSnapshot) => sockets.at(-1)!.send(JSON.stringify({ type: 'snapshot', chat }));
+  const message = (seq: number, text: string): SeqEvent => ({
+    type: 'assistant_message',
+    id: String(seq),
+    at: Date.now(),
+    seq,
+    text,
+  });
+  const tile = page.locator(`[data-agent-tile="${pane}"] [data-agent-chat]`);
+  const visit = async (path: string) => {
+    await page.evaluate(async (path) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().navigateFn(path);
+    }, path);
+    await settled(page);
+  };
+  const reopen = async (expire = false) => {
+    const count = sockets.length;
+    await visit('/tasks');
+    await tile.waitFor({ state: 'detached' });
+    if (expire) await page.clock.fastForward(5001);
+    await visit('/live');
+    await until('a new tile subscription', () => sockets.length > count);
+    return new URL(sockets.at(-1)!.url()).searchParams;
+  };
+
+  await page.goto(`${url}/live`);
+  await tile.getByText('Loading chat…').waitFor();
+  await until('a tile socket', () => sockets.length > 0);
+  send(empty);
+  await tile.getByText('No messages yet').waitFor();
+  send({ ...empty, events: [message(1, 'First reply')], last_seq: 1 });
+  await tile.getByText('First reply').waitFor();
+  const query = await reopen();
+  assert.equal(query.get('chat'), original.id);
+  assert.equal(query.get('since'), '1');
+  send({ ...empty, partial: true, events: [message(2, 'Second reply')], last_seq: 2 });
+  await tile.getByText('Second reply').waitFor();
+  await tile.getByText('First reply').waitFor();
+
+  await reopen();
+  const replacement = { ...empty, id: 'replacement' };
+  send({ ...replacement, events: [message(1, 'Different chat')], last_seq: 1 });
+  await tile.getByText('Different chat').waitFor();
+  assert.equal(await tile.getByText('First reply').count(), 0);
+  const expired = await reopen(true);
+  assert(!expired.has('chat') && !expired.has('since'));
+  send(replacement);
+  await tile.getByText('No messages yet').waitFor();
+  const count = sockets.length;
+  await sockets.at(-1)!.close();
+  await tile.getByText('Reconnecting…').waitFor();
+  await until('the tile reconnects', () => sockets.length > count);
+  send({ ...replacement, live: false });
+  await tile.getByText('Chat ended').waitFor();
+  const expectClamped = async (text: Locator) => {
+    await text.waitFor();
+    assert(
+      await text.evaluate((el) => {
+        const height = 3 * parseFloat(getComputedStyle(el).lineHeight);
+        return Math.abs(el.clientHeight - height) <= 1 && el.scrollHeight > el.clientHeight;
+      }),
+    );
+  };
+  const failure = {
+    message: 'Missing executable. ' + 'Check the path. '.repeat(60),
+    unsent: null,
+    model: null,
+    effort: null,
+    seq: 1,
+    at: Date.now(),
+  };
+  send({ ...replacement, live: false, state: { ...empty.state, start_failure: failure } });
+  await tile.getByText('The agent couldn’t start').waitFor();
+  await expectClamped(tile.getByText(/Missing executable/));
+  assert.equal(await tile.getByText('Chat ended').count(), 0);
+
+  const permission: SeqEvent = {
+    type: 'permission',
+    request_id: 'grant',
+    title: 'Grant more access',
+    at: Date.now(),
+    seq: 1,
+    detail: 'Network access needed\n' + 'Reason for access. '.repeat(80),
+    tool_call_id: null,
+    options: [],
+  };
+  const pending = [permission, { ...permission, request_id: 'edit', seq: 2 }];
+  send({ ...replacement, last_seq: 2, events: pending, state: { ...empty.state, pending } });
+  const request = tile.locator('[data-agent-request]');
+  await request.getByText('Permission 1 of 2 · Grant more access').waitFor();
+  await expectClamped(request.getByText(/Network access needed/));
+
+  const question: SeqEvent = {
+    type: 'question',
+    request_id: 'choose',
+    seq: 3,
+    at: Date.now(),
+    questions: [{ id: 'q', header: null, question: 'Continue? '.repeat(100), multi_select: false, options: [] }],
+  };
+  send({ ...replacement, last_seq: 3, events: [question], state: { ...empty.state, pending: [question] } });
+  await expectClamped(request.getByText(/^Question · Continue/));
+  await page.close();
 }
 
 // Give a second tab a full transcript without changing the host's history.
@@ -989,6 +1104,9 @@ try {
   await page.locator('[data-pages-view]').waitFor({ state: 'detached' });
   await composer(page, claude).waitFor();
 
+  section('chat tile states and transcript retention');
+  await checkChatTile(page, claude);
+
   // Its effort is in the header, with the efforts its model takes.
   await surface(page, claude).getByRole('button', { name: 'max effort', exact: true }).click();
   await page.getByRole('menuitemradio', { name: 'low', checked: false, exact: true }).click();
@@ -1232,8 +1350,9 @@ try {
   await waitState(page, claude, 'blocked');
   const questionPreview = preview.getByText(/^Question · .+/);
   await questionPreview.waitFor();
+  await preview.getByText('Red · Blue').waitFor();
   assert(
-    await questionPreview.evaluate((el) => {
+    await preview.locator('[data-agent-request]').evaluate((el) => {
       const tile = el.closest('[data-agent-chat]')!.getBoundingClientRect();
       const request = el.getBoundingClientRect();
       return request.top >= tile.top && Math.abs(request.bottom - tile.bottom) < 1;

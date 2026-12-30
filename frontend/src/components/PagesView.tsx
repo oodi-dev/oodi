@@ -363,6 +363,11 @@ function fill({ lines, sizes }: Pick<Packed, 'lines' | 'sizes'>, width: number, 
 function ChatTile({ paneId, scale }: { paneId: string; scale: number }) {
   const { view, loaded, connected } = useChat(paneId);
   const request = view?.live && view.pending[0];
+  const detail =
+    request &&
+    (request.kind === 'permission'
+      ? request.detail
+      : request.questions.map((q) => q.options.map((option) => option.label).join(' · ')).join('\n'));
   // Anchor the tail even as Markdown reflows. Inert includes links and tool disclosures.
   return (
     <div className="absolute inset-0 flex items-center justify-center">
@@ -377,14 +382,29 @@ function ChatTile({ paneId, scale }: { paneId: string; scale: number }) {
             <ChatRows view={{ ...view, rows: view.rows.slice(-24), hidden: 0 }} loaded math={false} />
           )}
           {request && (
-            <Text className="px-3 py-2 wrap-anywhere" color="warning" lines={3}>
-              {request.kind === 'question' ? 'Question' : 'Permission'} · {requestTitle(request)}
-            </Text>
+            <div data-agent-request className="px-3 py-2 wrap-anywhere">
+              <Text color="warning" lines={3}>
+                {request.kind === 'question' ? 'Question' : 'Permission'}
+                {view.pending.length > 1 && ` 1 of ${view.pending.length}`} · {requestTitle(request)}
+              </Text>
+              {detail && (
+                <Text className="whitespace-pre-wrap" lines={3}>
+                  {detail}
+                </Text>
+              )}
+            </div>
           )}
           {!connected ? (
             <LoadingText className="p-3" announce={false}>
               {loaded ? 'Reconnecting…' : 'Loading chat…'}
             </LoadingText>
+          ) : view && !view.live && view.startFailure ? (
+            <div className="p-3 wrap-anywhere">
+              <Text color="error">The agent couldn’t start</Text>
+              <Text color="error" className="whitespace-pre-wrap" lines={3}>
+                {view.startFailure.message}
+              </Text>
+            </div>
           ) : !view?.live ? (
             <Text className="p-3" color="secondary">
               Chat ended

@@ -240,6 +240,8 @@ for the same chat can reuse it.
 Render the last 24 rows with `ChatRows` inside an inert box anchored at the
 bottom. Omit `reveal` to skip interactive request markers. Show the oldest
 pending request below the rows, even when its marker is outside that slice.
+Clamp the title and permission detail or option labels separately, with
+padding outside the clamps. Show the start failure message for a failed launch.
 Keep the composer, scrolling and keyboard handlers in the full chat.
 
 ## Following live replies
