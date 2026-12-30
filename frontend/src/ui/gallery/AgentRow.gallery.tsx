@@ -21,10 +21,40 @@ export default function AgentRows() {
           {...row}
           request={{
             kind: 'permission',
-            title: 'Run checks?',
-            detail: 'cargo test',
+            title: 'Run cargo test',
+            detail: null,
             options: [
-              { id: 'allow', label: 'Allow', kind: 'allow_once' },
+              { id: 'accept', label: 'Allow once', kind: 'allow_once' },
+              { id: 'acceptForSession', label: 'Allow for this session', kind: 'allow_always' },
+              { id: 'decline', label: 'Deny', kind: 'reject_once' },
+              { id: 'cancel', label: 'Deny and stop', kind: 'reject_always' },
+            ],
+          }}
+        />
+        <AgentRow
+          {...row}
+          request={{
+            kind: 'permission',
+            title: 'Edit files',
+            detail: 'Update the tests.',
+            options: [
+              { id: 'accept', label: 'Allow once', kind: 'allow_once' },
+              { id: 'acceptForSession', label: 'Allow these files for this session', kind: 'allow_always' },
+              { id: 'decline', label: 'Deny', kind: 'reject_once' },
+              { id: 'cancel', label: 'Deny and stop', kind: 'reject_always' },
+            ],
+          }}
+        />
+        <AgentRow
+          {...row}
+          context="T13 · Sam · Claude Code"
+          request={{
+            kind: 'permission',
+            title: 'Bash: cd web',
+            detail: 'cd web\ncargo test',
+            options: [
+              { id: 'allow', label: 'Allow once', kind: 'allow_once' },
+              { id: 'allow_always', label: 'Always allow', kind: 'allow_always' },
               { id: 'deny', label: 'Deny', kind: 'reject_once' },
             ],
           }}

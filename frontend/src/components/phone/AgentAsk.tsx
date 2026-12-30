@@ -10,7 +10,7 @@ import { RequestCard } from '../../ui/RequestCard';
 /** A request takes no presses at first, which were meant for what was in its place. */
 const SETTLE_MS = 500;
 
-export function useSettled(key: string | RequestRow | undefined) {
+export function useSettled(key: string | number | RequestRow | undefined) {
   const [shown, setShown] = useState<typeof key>();
   useEffect(() => {
     if (key === shown) return;

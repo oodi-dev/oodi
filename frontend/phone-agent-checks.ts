@@ -23,16 +23,17 @@ export async function checkAgents(source: Page, name: string, pane: string, shel
     });
   });
   const chat = () => sockets.at(-1)!;
-  const show = (...pending: SeqEvent[]) => {
+  function sendRequests(socket: WebSocketRoute, base: ChatSnapshot, pending: SeqEvent[]) {
     const snapshot: ChatSnapshot = {
-      ...original,
+      ...base,
       partial: false,
       events: pending,
       last_seq: pending.at(-1)?.seq ?? 0,
-      state: { ...original.state, pending },
+      state: { ...base.state, pending },
     };
-    chat().send(JSON.stringify({ type: 'snapshot', chat: snapshot }));
-  };
+    socket.send(JSON.stringify({ type: 'snapshot', chat: snapshot }));
+  }
+  const show = (...pending: SeqEvent[]) => sendRequests(chat(), original, pending);
   const terminals: string[] = [];
   page.on('websocket', (socket) => {
     if (socket.url().includes('/ws/pane/')) terminals.push(new URL(socket.url()).pathname);
@@ -43,13 +44,19 @@ export async function checkAgents(source: Page, name: string, pane: string, shel
     captures.push(id);
     return route.fulfill({ body: `older\nstart ${id}\n\nchecking\nfinished\n` });
   });
-  let mode: 'empty' | 'asking' | 'many' = 'empty';
+  let mode: 'empty' | 'asking' | 'pair' | 'remaining' | 'many' = 'asking';
+  const firstLoad = Promise.withResolvers<void>();
+  const reconnect = Promise.withResolvers<void>();
   let refresh: () => void;
   let control: WebSocketRoute;
   await page.routeWebSocket(/\/ws\/control/, (socket) => {
+    const owners = control ? reconnect : firstLoad;
     control = socket;
     const server = socket.connectToServer();
-    server.onMessage((data) => {
+    server.onMessage(async (data) => {
+      if (String(data).startsWith('{"type":"members"'))
+        return socket.send(JSON.stringify({ type: 'members', members: [{ id: 'sam', name: 'Sam Lee' }] }));
+      if (String(data).startsWith('{"type":"workspaces"')) await owners.promise;
       if (!String(data).startsWith('{"type":"state"')) return socket.send(data);
       refresh = () => {
         const state = JSON.parse(String(data));
@@ -65,7 +72,30 @@ export async function checkAgents(source: Page, name: string, pane: string, shel
           message: 'Read the terminal',
         };
         real.agent_since = Math.floor(Date.now() / 1000);
-        if (mode === 'asking') state.agent_panes.push(pane);
+        if (mode === 'asking') {
+          state.agent_panes.push(pane);
+          real.owner = 'sam';
+        }
+        if (mode === 'pair' || mode === 'remaining') {
+          state.agent_panes = mode === 'pair' ? ['approval-a', 'approval-b'] : ['approval-b'];
+          for (const id of state.agent_panes) {
+            lab.windows.push({
+              ...win,
+              id,
+              name: id,
+              active_pane: 0,
+              layout: { type: 'leaf', pane_id: id },
+              panes: [
+                {
+                  ...real,
+                  id,
+                  chat: { id, agent: 'codex', session_id: null },
+                  agent_status: { ...real.agent_status, state: 'blocked', message: 'Waiting' },
+                },
+              ],
+            });
+          }
+        }
         if (mode === 'many') {
           for (let i = 19; i > 0; i--) {
             const id = 'worker-' + i;
@@ -96,6 +126,16 @@ export async function checkAgents(source: Page, name: string, pane: string, shel
   const scroll = page.locator('[data-phone-page] [data-keep-scroll="page"]');
   const top = () => scroll.evaluate((el) => el.scrollTop);
   const menu = page.getByRole('menu', { name: 'New' });
+  await step(name + ': wait for owners before showing agent names', async () => {
+    await settled(page);
+    await page.getByText('Loading agents…', { exact: true }).waitFor();
+    assert.equal(await asking.count(), 0);
+    firstLoad.resolve();
+    await asking.getByText('What people type', { exact: true }).waitFor();
+    await asking.getByText(/Sam Lee/).waitFor();
+    mode = 'empty';
+    refresh();
+  });
   await step(name + ': empty Agents and Chat first', async () => {
     await page.getByRole('heading', { name: 'No live agents' }).waitFor();
     for (const open of ['Start an agent', 'New']) {
@@ -134,20 +174,37 @@ export async function checkAgents(source: Page, name: string, pane: string, shel
     at: Date.now(),
     seq: 1,
     request_id: 'run',
-    title: 'Run checks?',
-    detail: 'cargo test',
+    title: 'Bash: cd web',
+    detail: 'cd web\ncargo test',
     tool_call_id: null,
     options: [
-      { label: 'Allow', id: 'allow', kind: 'allow_once' },
+      { label: 'Allow once', id: 'allow', kind: 'allow_once' },
+      { label: 'Always allow', id: 'allow_always', kind: 'allow_always' },
       { label: 'Deny', id: 'deny', kind: 'reject_once' },
     ],
   };
-  const allow = button('Allow');
+  const codex = (edit: boolean): Extract<SeqEvent, { type: 'permission' }> => ({
+    ...permit,
+    title: edit ? 'Edit files' : 'Run cargo fmt',
+    detail: edit ? 'Update the tests.' : null,
+    options: [
+      { id: 'accept', label: 'Allow once', kind: 'allow_once' },
+      {
+        id: 'acceptForSession',
+        label: edit ? 'Allow these files for this session' : 'Allow for this session',
+        kind: 'allow_always',
+      },
+      { id: 'decline', label: 'Deny', kind: 'reject_once' },
+      { id: 'cancel', label: 'Deny and stop', kind: 'reject_always' },
+    ],
+  });
+  const allow = button('Allow once');
   const pick = button('Amber Warm');
   await step(name + ': only a simple chat choice can be answered here', async () => {
+    const count = sockets.length;
     mode = 'asking';
     refresh();
-    await poll(() => sockets.length > 0);
+    await poll(() => sockets.length > count);
     await asking.getByText('What people type', { exact: true }).waitFor();
     const terminal = asking.getByRole('listitem').filter({ hasText: 'Read the terminal' });
     assert.equal(await terminal.getByRole('button').count(), 1);
@@ -169,19 +226,25 @@ export async function checkAgents(source: Page, name: string, pane: string, shel
       await settled(page);
       assert.equal(await asking.getByRole('button').count(), 2);
     }
+    for (const request of [codex(false), codex(true)]) {
+      show(request);
+      await button(request.options[1].label).waitFor();
+      for (const option of request.options) await button(option.label).waitFor();
+      for (const size of [
+        { width: 320, height: 568 },
+        { width: 568, height: 320 },
+      ]) {
+        await page.setViewportSize(size);
+        await settled(page);
+        assert.deepEqual(await touchMisses(page.locator('[data-phone-page]').getByRole('button'), { wide: true }), []);
+        assert(await scroll.evaluate((el) => el.scrollWidth === el.clientWidth));
+      }
+    }
     show(permit, question(q));
     await asking.getByText(/1 more after this/).waitFor();
+    await asking.getByText('Bash cd web cargo test', { exact: true }).waitFor();
     assert(await allow.isDisabled());
     assert.equal(await pick.count(), 0);
-    for (const size of [
-      { width: 320, height: 568 },
-      { width: 568, height: 320 },
-    ]) {
-      await page.setViewportSize(size);
-      await settled(page);
-      assert.deepEqual(await touchMisses(page.locator('[data-phone-page]').getByRole('button'), { wide: true }), []);
-      assert(await scroll.evaluate((el) => el.scrollWidth === el.clientWidth));
-    }
     await allow.tap();
     await poll(() => answers.length === 1);
     assert.equal(answers[0].request_id, 'run');
@@ -225,11 +288,66 @@ export async function checkAgents(source: Page, name: string, pane: string, shel
     const old = control;
     await old.close();
     await poll(() => allow.isDisabled());
+    mode = 'empty';
     await poll(() => control !== old);
-    await poll(() => allow.isEnabled());
+    await settled(page);
+    await asking.getByText('What people type', { exact: true }).waitFor();
+    assert(await allow.isDisabled());
+    reconnect.resolve();
+    await page.getByRole('heading', { name: 'No live agents' }).waitFor();
     assert.equal(answers.length, 2);
     assert.deepEqual(captures, []);
     assert.deepEqual(terminals, []);
+  });
+  await step(name + ': a second tap in the same place never answers another agent', async () => {
+    const sent: string[] = [];
+    let firstChat: WebSocketRoute;
+    await page.routeWebSocket('**/ws/chat/approval-*', (socket) => {
+      const id = new URL(socket.url()).pathname.split('/').at(-1)!;
+      if (id === 'approval-a') firstChat = socket;
+      socket.onMessage((data) => {
+        const message = JSON.parse(String(data));
+        if (message.type === 'answer') sent.push(id + '/' + message.option_id);
+      });
+      sendRequests(socket, { ...original, id, agent: 'codex' }, [
+        { ...codex(false), title: id === 'approval-a' ? 'Run cargo test' : 'Run git status' },
+      ]);
+    });
+    const approvals = asking.getByRole('button', { name: 'Allow once', exact: true });
+    for (const local of [true, false]) {
+      mode = 'pair';
+      refresh();
+      await approvals.nth(1).waitFor();
+      await poll(async () => (await approvals.first().isEnabled()) && (await approvals.nth(1).isEnabled()));
+      const box = (await approvals.first().boundingBox())!;
+      const tap = () => page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+      if (local) {
+        await tap();
+        await poll(() => sent.length === 1);
+      }
+      mode = 'remaining';
+      refresh();
+      await page.clock.fastForward(300);
+      await poll(async () => (await approvals.count()) === 1);
+      assert.deepEqual(await approvals.boundingBox(), box);
+      assert(await approvals.isDisabled());
+      await tap();
+      await poll(() => approvals.isEnabled());
+      assert.deepEqual(sent, ['approval-a/accept']);
+    }
+
+    // The first agent stays blocked while the chat removes its buttons.
+    mode = 'pair';
+    refresh();
+    await approvals.nth(1).waitFor();
+    await poll(() => approvals.nth(1).isEnabled());
+    firstChat!.send(JSON.stringify({ type: 'request_done', request_id: 'run' }));
+    await poll(async () => (await approvals.count()) === 1);
+    assert(await approvals.isDisabled());
+    await settled(page);
+    await page.clock.fastForward(300);
+    assert(await approvals.isDisabled());
+    await poll(() => approvals.isEnabled());
   });
   await step(name + ': only visible agents read captures, and Back restores the split row', async () => {
     mode = 'many';

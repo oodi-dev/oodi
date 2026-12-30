@@ -1,5 +1,5 @@
 import { Bot, Rows3 } from 'lucide-react';
-import { useEffect, useRef, useState, type ComponentProps } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type ComponentProps } from 'react';
 import { useLocation } from 'react-router-dom';
 import type { PaneSnapshot } from '../../generated/protocol';
 import { useChat } from '../../hooks/useChat';
@@ -43,21 +43,38 @@ export function PhoneAgents() {
       // Storage can be unavailable.
     }
   };
-  const { state, now } = useStill({ state: useLadderState(), now: useOverviewTime() });
+  const loaded = useStore((s) => s.tasksLoaded && s.epicsLoaded && s.workspacesLoaded);
+  const snapshot = useStill({
+    loaded,
+    state: useLadderState(),
+    memberNames: useStore((s) => s.memberNames),
+    now: useOverviewTime(),
+  });
+  // Keep the last complete list until the new connection supplies the owners.
+  const previous = useRef<typeof snapshot | null>(null);
+  useLayoutEffect(() => {
+    if (snapshot.loaded) previous.current = snapshot;
+  }, [snapshot]);
+  const { state, memberNames, now } = snapshot.loaded ? snapshot : (previous.current ?? snapshot);
+  const loading = !snapshot.loaded && !previous.current;
   const [creating, setCreating] = useState(false);
   const covered = !!useLocation().state?.level || creating;
   const connected = useStore((s) => s.controlConnectionState === 'connected');
-  const entries = state.allSessions.flatMap((session) =>
-    session.windows.flatMap((win) =>
-      win.panes.filter((pane) => state.agentPanes.has(pane.id)).map((pane) => ({ session, win, pane })),
-    ),
-  );
+  const entries = loading
+    ? []
+    : state.allSessions.flatMap((session) =>
+        session.windows.flatMap((win) =>
+          win.panes.filter((pane) => state.agentPanes.has(pane.id)).map((pane) => ({ session, win, pane })),
+        ),
+      );
   const groups = groupAgents(
     entries,
     (item) => item.pane.agent_status.state,
     (item) => item.pane.agent_since,
   );
-  const needs = groups.find(([group]) => group === 'blocked')?.[1].length ?? 0;
+  const blocked = groups.find(([group]) => group === 'blocked')?.[1] ?? [];
+  const needs = blocked.length;
+  const { observe, layout, changed } = useAnswerLayout(blocked.map(({ pane }) => pane.id).join(','));
   const working = groups.find(([group]) => group === 'working')?.[1].length ?? 0;
   return (
     <PhonePage
@@ -87,7 +104,7 @@ export function PhoneAgents() {
       bar={<PhoneTabs current="Agents" />}
     >
       {!entries.length &&
-        (connected ? (
+        (connected && !loading ? (
           <EmptyState
             className="flex-1"
             title="No live agents"
@@ -110,6 +127,7 @@ export function PhoneAgents() {
             const Logo = (agent && AGENTS.get(agent)?.logo) || Bot;
             const context = [
               owner,
+              pane.owner && memberNames.get(pane.owner),
               owner ? name : win.name,
               role !== 'Agent' && role !== 'Planner' && role,
               win.panes.length > 1 && `Pane ${paneIdsInOrder(win.layout).indexOf(pane.id)}`,
@@ -117,6 +135,7 @@ export function PhoneAgents() {
               .filter(Boolean)
               .join(' · ');
             const props = {
+              ref: group === 'blocked' ? observe : undefined,
               logo: <Logo aria-hidden className="size-5" />,
               title: title || `${name} in ${session.name}`,
               context,
@@ -127,9 +146,18 @@ export function PhoneAgents() {
                 if (current.agentPanes.has(pane.id)) current.navigateToPane(pane.id);
               },
             };
-            if (group === 'blocked' && pane.chat) return <Asking key={pane.id} pane={pane} {...props} />;
+            if (group === 'blocked' && pane.chat)
+              return (
+                <Asking
+                  key={pane.id}
+                  pane={pane}
+                  changed={changed}
+                  layout={connected && loaded ? layout : null}
+                  {...props}
+                />
+              );
             if (group === 'working' && output)
-              return <Working key={pane.id} pane={pane} visible={!covered && connected} {...props} />;
+              return <Working key={pane.id} pane={pane} visible={!covered && connected && loaded} {...props} />;
             return <AgentRow key={pane.id} {...props} />;
           })}
         </PhoneSection>
@@ -158,36 +186,51 @@ function Working({ pane, visible, ...props }: RowProps & { visible: boolean }) {
   return <AgentRow {...props} ref={ref} output={output} />;
 }
 
-function Asking({ pane, ...props }: RowProps) {
+/** A settled request can move under a tap meant for a different agent. */
+function useAnswerLayout(order: string) {
+  const [revision, changed] = useReducer((n: number) => n + 1, 0);
+  useLayoutEffect(changed, [order]);
+  // Also catch reflow from names, terminal messages and phone rotation.
+  const observe = useCallback((row: HTMLLIElement) => {
+    const observer = new ResizeObserver(changed);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, []);
+  return { observe, changed, layout: useSettled(revision) ? revision : null };
+}
+
+function Asking({ pane, layout, changed, ...props }: RowProps & { layout: number | null; changed: () => void }) {
   const { view, connected } = useChat(pane.id);
-  const control = useStore((s) => s.controlConnectionState === 'connected');
   const connection = chatConnection(pane.id);
   // Chat views mutate in place. Hold the occurrence, not the view or the reusable request ID.
   const { row, more } = useStill({ row: view?.pending[0], more: Math.max(0, (view?.pending.length ?? 0) - 1) });
+  // Disable the rows below before painting a new request, even before the resize observer runs.
+  useLayoutEffect(changed, [changed, row, more]);
   const settled = useSettled(row);
   const ready =
     row &&
     settled &&
-    control &&
+    layout !== null &&
     connected &&
     view?.live &&
     view.id === pane.chat?.id &&
     view.pending[0] === row &&
     !connection.isAnswering(row);
   // A press that began while disabled cannot become an answer.
-  const pressedReady = useStill(!!ready);
+  const pressedLayout = useStill(ready ? layout : -1);
   return (
     <AgentRow
       {...props}
       request={row}
       more={more}
       onAnswer={
-        ready && pressedReady
+        ready && pressedLayout === layout
           ? (answer) => {
               const state = useStore.getState();
               const live = findPaneState(state, pane.id);
               if (
                 state.controlConnectionState === 'connected' &&
+                state.workspacesLoaded &&
                 state.agentPanes.has(pane.id) &&
                 live?.agent_status.state === 'blocked' &&
                 live.chat?.id === view.id &&

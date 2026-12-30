@@ -2,7 +2,7 @@ import type { ReactNode, Ref } from 'react';
 import type { Answer } from '../generated/protocol';
 import { BaseButton } from './Button';
 import { ListRow } from './ListRow';
-import { decide, answerChoice, type Permission, type Questions } from './requestAnswers';
+import { answerChoice, decide, permissionTitle, type Permission, type Questions } from './requestAnswers';
 import { Text } from './Text';
 
 interface Props {
@@ -24,7 +24,7 @@ function simpleChoice(request: Permission | Questions) {
   let text: string;
   let choices: { label: string; description: string | null; answer: Answer }[];
   if (request.kind === 'permission') {
-    text = [request.title, request.detail].filter(Boolean).join('\n');
+    text = [permissionTitle(request), request.detail].filter(Boolean).join('\n');
     choices = request.options.map(({ id, label }) => ({ label, description: null, answer: decide(id) }));
   } else {
     const [question] = request.questions;
@@ -36,7 +36,7 @@ function simpleChoice(request: Permission | Questions) {
       answer: answerChoice(question.id, label),
     }));
   }
-  if (!choices.length || choices.length > 3 || choices.some(({ label }) => !label.trim() || label.length > 32))
+  if (!choices.length || choices.length > 4 || choices.some(({ label }) => !label.trim() || label.length > 40))
     return null;
   const whole = [text, ...choices.flatMap(({ label, description }) => [label, description])].filter(Boolean).join(' ');
   if (!text.trim() || whole.length > 140 || whole.split('\n').length > 3) return null;

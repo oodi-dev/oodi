@@ -398,7 +398,10 @@ The header's **+** opens `NewSheet`. **More** is in Now's header.
 
 **Agents.** `PhoneAgents` at `/live` lists the same `agentPanes` as Live agents.
 Use `groupAgents` for urgency and time order, `paneOwner` for the title,
-and `navigateToPane` to open the right split. Both **+** and the empty
+and `navigateToPane` to open the right split. Wait for tasks, epics and
+workspaces on first load and retain the last complete list during reconnect.
+Include the team member's name in the row when available.
+Both **+** and the empty
 page offer chat first. Keep the output toggle in `oodi-phone-agent-output`.
 Reserve three lines so a capture arriving above a press cannot shift it.
 Only working rows in view read captures, every five seconds through
@@ -408,12 +411,16 @@ No terminal or mirror is needed.
 Subscribe to a blocked chat with `useChat`. Show its oldest request and
 the number behind it. `AgentRow` offers only a short permission or one
 single-select question with options. Include the entire prompt, detail,
-labels and descriptions. Open the pane for everything else, including
+labels and descriptions. Count a repeated first line only once with
+`permissionTitle`. Allow four choices so Codex can offer all its command
+and file approval options. Open the pane for everything else, including
 write-ins and terminal requests. Hold both the list and the displayed
 request through a press with `useStill`. A chat view mutates in place,
 so save the request itself. Wait half a second from display and recheck
 the pane, both connections and the oldest pending occurrence on release.
-A request ID can be reused.
+A request ID can be reused. Restart the half-second wait when the order
+of Needs you changes or a row resizes. An answer from another client can
+move a different agent's button under the next tap.
 
 **Work.** `PhoneWork` shows one list at a time. `useSwitchRoot` replaces the
 entry for a kind just as for a tab. The first visit opens Epics. The Work

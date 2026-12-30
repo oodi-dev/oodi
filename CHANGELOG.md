@@ -12,7 +12,7 @@ actions, saved state, and API types can change in any release.
 
 - See live agents on the **Agents** tab on phones. Read their latest output,
   answer short chat requests and open an agent in its pane
-  ([T554](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A554-phone-agents)).
+  ([#745](https://github.com/oodi-dev/oodi/pull/745)).
 - Browse epics, tasks and workspaces in **Work** on phones. Filter by repository,
   see finished work and start drafts from the list
   ([#744](https://github.com/oodi-dev/oodi/pull/744)).
