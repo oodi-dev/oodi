@@ -1,7 +1,7 @@
 import { Ellipsis, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Button, IconButton } from '../Button';
-import { Dialog } from '../Dialog';
+import { Dialog, DialogBody } from '../Dialog';
 import { PaneMap } from '../PaneMap';
 import { Heading, Text } from '../Text';
 import {
@@ -133,12 +133,16 @@ export default function Screens() {
         </Screen>
       </div>
       <Dialog title="Go to" sheet open={goTo} onClose={() => setGoTo(false)} flush>
-        <Heading level={3} className="px-4 pt-3">
-          Above this
-        </Heading>
-        <Button variant="ghost" className="min-h-11" onClick={() => setGoTo(false)}>
-          E44 oodi - design system
-        </Button>
+        <DialogBody className="flex flex-col gap-3 px-3 py-3">
+          <Heading level={3}>Above this</Heading>
+          <Button variant="ghost" className="min-h-11" onClick={() => setGoTo(false)}>
+            E44 oodi - design system
+          </Button>
+          <Heading level={3}>Also in this epic</Heading>
+          <Button variant="ghost" className="min-h-11" onClick={() => setGoTo(false)}>
+            T465 Check the new colors
+          </Button>
+        </DialogBody>
         <ScreenTabs needs={3} onChoose={() => setGoTo(false)} />
       </Dialog>
       <Heading level={3}>A session without a task</Heading>

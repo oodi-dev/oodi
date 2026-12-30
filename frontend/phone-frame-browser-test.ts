@@ -301,6 +301,7 @@ try {
         await focused(sheet.getByRole('heading', { name: 'Go to' }));
         await settled(phone);
         await tabs.getByRole('button', { name: 'Work' }).waitFor();
+        assert.equal(await tabs.evaluate((el) => getComputedStyle(el).borderTopWidth), '1px');
         assert.equal(await tabs.locator('[aria-current]').count(), 0);
         const box = (await sheet.boundingBox())!;
         const { width, height } = phone.viewportSize()!;
@@ -405,6 +406,51 @@ try {
       await back(phone).tap();
       await at(phone, taskWindow);
       await phone.close();
+    });
+
+    await step(`${name}: Go to stays with a renamed window and only appears on the phone`, async () => {
+      const extra = await post<{ pane: { window_id: string } }>(`/sessions/${homelab.id}/windows`, {
+        name: 'temporary',
+        select: false,
+      });
+      const phone = await open(context, '/s/homelab/w/temporary');
+      const sheet = phone.getByRole('dialog', { name: 'Go to' });
+      const find = sheet.getByRole('button', { name: 'Find' });
+      const windowName = 'a-rather-long-name';
+      const renamed = `/s/homelab/w/${windowName}`;
+      await goTo(phone).tap();
+      await find.focus();
+      await post(`/windows/${extra.pane.window_id}/rename`, { name: windowName });
+      await at(phone, renamed);
+      await focused(find);
+      await phone.setViewportSize({ width: 1000, height: 900 });
+      await sheet.waitFor({ state: 'hidden' });
+      await phone.setViewportSize(PORTRAIT);
+      await sheet.waitFor();
+      const docs = `/epics/${epic}?docs`;
+      await phone.evaluate(async (path) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().navigateFn(path);
+      }, docs);
+      await at(phone, docs);
+      await sheet.waitFor({ state: 'hidden' });
+      for (const size of [PORTRAIT, SMALL]) {
+        await phone.setViewportSize(size);
+        await checkFrame(phone, `Docs from a long window name at ${size.width}px`);
+        await back(phone).getByText(windowName, { exact: true }).waitFor();
+      }
+      await goTo(phone).tap();
+      await phone.goBack();
+      await at(phone, renamed);
+      await sheet.waitFor({ state: 'hidden' });
+      await goTo(phone).tap();
+      await sheet.waitFor();
+      await command(phone, { type: 'switch_window', session_id: homelab.id, index: 0 });
+      await at(phone, plainWindow);
+      await sheet.waitFor({ state: 'hidden' });
+      await phone.close();
+      const removed = await fetch(`${url}/api/windows/${extra.pane.window_id}`, { method: 'DELETE', headers });
+      assert(removed.ok, await removed.text());
     });
 
     await step(`${name}: the strip keeps desktop numbers and accepts a correction before the reply`, async () => {

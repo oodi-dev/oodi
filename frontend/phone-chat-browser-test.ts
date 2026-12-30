@@ -525,6 +525,44 @@ try {
         await button(header, 'Chat').tap();
         await button(header, 'Terminal').waitFor();
       });
+      await step(name + ' the ended and failed chat messages fit beside Go to at 320px', async () => {
+        await ready();
+        await input(page).blur();
+        await page.setViewportSize(sizes[0]);
+        const goTo = button(chat(page), 'Go to');
+        await goTo.waitFor();
+        await settled(page);
+        assert(await goTo.locator('svg').isHidden());
+        for (const [failed, text] of [[false, 'Agent stopped'], [true, 'Start failed']] as const) {
+          await page.evaluate(
+            async ({ id, failed }) => {
+              const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
+              const connection = chatConnection(id);
+              if (!failed) return connection.receive({ type: 'live', live: false });
+              connection.receive({
+                type: 'events',
+                events: [
+                  {
+                    type: 'start_failed',
+                    seq: connection.state.view.lastSeq + 1,
+                    at: Date.now(),
+                    message: 'Agent unavailable',
+                    unsent: null,
+                    model: null,
+                    effort: null,
+                  },
+                ],
+              });
+            },
+            { id: codex, failed },
+          );
+          const label = chat(page).locator('[data-chat-input]').getByText(text, { exact: true });
+          await label.waitFor();
+          assert.equal(await input(page).getAttribute('aria-placeholder'), text);
+          assert(await label.evaluate((el) => el.scrollWidth <= el.clientWidth), text);
+        }
+        await page.setViewportSize(portrait);
+      });
       await step(name + ' Answer uses the checked options and the write-in', async () => {
         const grok = await api<{ pane_id: string }>('/chats', {
           pane_id: session.pane_id,

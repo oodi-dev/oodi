@@ -318,15 +318,25 @@ describe('Go to on a phone', () => {
         .map((phase, index) => ({ ...state.tasks[0], id: index + 1, phase })),
     ];
     const other = { ...state, tasks };
-    const recent = [epic, task, { kind: 'window', id: 'w-task' } as const, { kind: 'task', id: 4 } as const, workspace];
+    const recent = [epic, task, { kind: 'window', id: 'w-task' } as const, { kind: 'task', id: 5 } as const, workspace];
     for (const [pathname, search] of [['/s/oodi/w/task-464', ''], ['/tasks/464', '?report'], ['/tasks/464', '?changes']]) {
       const sheet = phoneGoTo(pathname, search, other, recent);
       expect(sheet.above).toEqual([epic, task]);
-      expect(sheet.beside.map(({ id }) => id)).toEqual([4, 5, 6, 7]);
+      expect(sheet.beside.map(({ id }) => id)).toEqual([7, 5, 8, 6]);
       expect(sheet.recent).toEqual([workspace]);
     }
     expect(phoneGoTo('/tasks/464', '', other, []).above).toEqual([epic]);
     expect(phoneGoTo('/tasks/7', '', state, []).beside).toEqual([]);
+  });
+
+  test('needs you and running come before the closest drafts, even late in a long epic', () => {
+    const tasks = [
+      ...[1, 2, 3, 4, 5, 16, 32, 33].map((id) => ({ ...state.tasks[0], id, phase: 'draft' as const })),
+      { ...state.tasks[0], id: 34 },
+      { ...state.tasks[0], id: 35, phase: 'ready' as const, readiness: 'mergeable' as const },
+    ];
+    const sheet = phoneGoTo('/tasks/16', '', { ...state, tasks }, []);
+    expect(sheet.beside.map(({ id }) => id)).toEqual([35, 34, 5, 32]);
   });
 
   test('docs, workspaces and windows link to their own pages', () => {

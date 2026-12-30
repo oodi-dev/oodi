@@ -1,11 +1,27 @@
 import { entryId, placeOfPath } from './goTo';
-import { ladderOf, type LadderState, type Place } from './ladder';
+import { ladderOf, type LadderState, type Place, type Step } from './ladder';
+import { needsYouItems } from './needsYou';
 import { subpage } from './phonePlaces';
 import { recentPlaces } from './recent';
 import { unfinished } from './tasks';
 
 const BESIDE = 4;
 const RECENT = 4;
+
+/** Distance follows the epic's plan, skipping task numbers used elsewhere. */
+function taskNeighbors(steps: Step[], current: number, state: LadderState) {
+  const unfinishedIds = new Set(state.tasks.filter(unfinished).map((task) => task.id));
+  const needs = new Set(needsYouItems(state.tasks, state.allSessions).tasks.map((task) => task.id));
+  const here = steps.findIndex(({ place }) => place.kind === 'task' && place.id === current);
+  return steps
+    .flatMap(({ place, state: group }, index) => {
+      if (place.kind !== 'task' || !unfinishedIds.has(place.id)) return [];
+      const running = group === 'running' || group === 'checks' || group === 'merging' || group === 'accepting';
+      const priority = needs.has(place.id) ? 0 : running ? 1 : 2;
+      return [{ place, priority, distance: Math.abs(index - here) }];
+    })
+    .sort((a, b) => a.priority - b.priority || a.distance - b.distance);
+}
 
 /** A phone has a page for a workspace as well as its window. A task owns both. */
 export function phoneGoTo(pathname: string, search: string, state: LadderState, items: Place[]) {
@@ -31,11 +47,11 @@ export function phoneGoTo(pathname: string, search: string, state: LadderState, 
 
   const beside = [];
   if (peer && title) {
-    const unfinishedIds = new Set(state.tasks.filter(unfinished).map((task) => task.id));
+    const steps = ladder.siblings(peer.place).steps;
+    const neighbors = peer.place.kind === 'task' ? taskNeighbors(steps, peer.place.id, state) : steps;
     const openIds = new Set(state.epics.filter((epic) => epic.state !== 'closed').map((epic) => epic.id));
-    for (const { place } of ladder.siblings(peer.place).steps) {
+    for (const { place } of neighbors) {
       if (place.kind !== peer.place.kind || listed.has(entryId(place))) continue;
-      if (place.kind === 'task' && !unfinishedIds.has(place.id)) continue;
       if (place.kind === 'epic' && !openIds.has(place.id)) continue;
       beside.push(place);
       listed.add(entryId(place));

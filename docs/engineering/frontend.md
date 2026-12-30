@@ -376,8 +376,9 @@ draws it around a window (`App.tsx`) and the phone's own pages
   word at 390 and 320px and on its side.
 - **The bar** has tabs on Now, Work, Terminals and Find. Inside a place it has
   **Back**, named after where it goes, **Go to** and at most one main action.
-  Long destinations keep their full accessible names when Back shows just
-  the chevron or Next shows just the action.
+  Back wraps its destination in the space left by the other buttons. It shows
+  just the chevron in the chat composer or when less than 6rem remains.
+  Back and Next keep the full destination in their accessible names.
   Every control in the frame is 44px in both directions.
 - **On its side** (the `sideways` variant) the place and the bar are a column
   beside the content. The content then ends above the home indicator too. It stays
@@ -400,6 +401,9 @@ The header's **+** opens `NewSheet`. **More** is in Now's header.
 
 **Go to.** The bar, the chat composer and the window name open one sheet
 in `PhoneDialogs`. It closes with its place and takes no history entry.
+Renaming a window or session replaces its address. Keep the sheet open
+when the window ID stays the same. Hide it outside the phone layout so
+it can return after a turn that briefly matches a tablet.
 The title gets focus on open. Dismissal returns focus to the trigger.
 When opening a window, focus its heading unless a field or terminal still
 has the keyboard, as can happen during rotation.
@@ -410,9 +414,10 @@ and Docs. A window belongs to its task or its workspace page. A session
 would open the same window, so use its name above its other plain windows.
 Show up to four neighbors, then four recent places outside the path and
 the displayed neighbors. Keep only unfinished tasks of the same epic for
-a task or its window. Hold the rows still through a press and check the
-live ID on release. Terminals includes every window, even those outside
-the short lists.
+a task or its window. Put tasks that need you first, then running tasks,
+then the rest. Within each group show the nearest in the epic's plan first.
+Hold the rows still through a press and check the live ID on release.
+Terminals includes every window, even those outside the short lists.
 
 The tabs stay below the scroller. `useSwitchRoot` uses `Trail.stepsBackTo`
 to find the nearest root. Wait for that entry through `steps.after` before
@@ -588,7 +593,9 @@ From a shell, **Chat** selects the window's first chat pane. It clears
 The settings button gives way to **Done** above the keyboard. The bottom
 bar lives in the [chat dock](chat.md#the-message-box), also in landscape.
 This lets the transcript use all the space above it and keeps one textarea
-mounted as the keyboard opens and closes.
+mounted as the keyboard opens and closes. The composer row is a `bar`
+container too, so Go to can drop its icon at 320px and leave room for
+“Agent stopped” and “Start failed”.
 
 **Back.** The button, a swipe and Android's Back are the same step in the browser's
 history. `lib/trail.ts` keeps the paths of this tab's entries, as browsers don't

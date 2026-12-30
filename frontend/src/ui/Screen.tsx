@@ -161,7 +161,10 @@ interface ScreenTabsProps {
 /** Peer pages share the bar, including in the place column on a phone's side. */
 export function ScreenTabs({ current, needs, onChoose }: ScreenTabsProps) {
   return (
-    <nav aria-label="Pages" className="flex px-1 pt-1 pb-0.5">
+    <nav
+      aria-label="Pages"
+      className={cn('flex px-1 pt-1 pb-0.5', !current && 'shrink-0 border-t border-border bg-surface')}
+    >
       {(Object.keys(tabs) as ScreenTab[]).map((tab) => {
         const Icon = tabs[tab];
         const counted = tab === 'Now' && needs > 0;
@@ -218,7 +221,7 @@ export interface BackButtonProps extends Pick<ComponentProps<'button'>, 'onClick
 }
 
 export function BackButton({ to, compact = false, onClick }: BackButtonProps) {
-  return (
+  const button = (
     <BaseButton
       size="lg"
       variant="ghost"
@@ -227,9 +230,10 @@ export function BackButton({ to, compact = false, onClick }: BackButtonProps) {
       onClick={onClick}
     >
       <ChevronLeft />
-      <span className={compact ? 'wrap-anywhere whitespace-normal' : 'truncate'}>{to}</span>
+      <span className={compact ? 'wrap-anywhere whitespace-normal @max-[6rem]/back:hidden' : 'truncate'}>{to}</span>
     </BaseButton>
   );
+  return compact ? <div className="@container/back min-w-11 flex-1">{button}</div> : button;
 }
 
 /** Closes the keyboard, as an iPhone's has no key for it. */

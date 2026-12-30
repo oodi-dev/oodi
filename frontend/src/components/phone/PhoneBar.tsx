@@ -14,9 +14,11 @@ import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { useArmedKeys } from '../../hooks/useArmedKeys';
 import { usePlaceEntry } from '../../hooks/useLevel';
 import { useLadderState } from '../../hooks/useLadderState';
+import { placeOfPath } from '../../lib/goTo';
 import { needsYouItems } from '../../lib/needsYou';
 import { MORE_PATH, PHONE_TABS, placeAbove, placeName, placesAbove, rootName, workKind } from '../../lib/phonePlaces';
 import { entryNow, leavePlace, levelNow, noteStep, placeNow, steps, type Entry } from '../../lib/steps';
+import { PHONE_QUERY } from '../../lib/touch';
 import { pressKey, takesKeys } from '../../lib/touchKeys';
 import { tabTrail } from '../../lib/trail';
 import type { ClientMessage } from '../../protocol/messages';
@@ -25,6 +27,7 @@ import { IconButton } from '../../ui/Button';
 import { DialogOver } from '../../ui/Dialog';
 import { useKeyboardOpen } from '../../ui/keyboard';
 import { BackButton, GoToButton as GoToTrigger, KeyRow, ScreenBar, ScreenTabs, type ScreenTab } from '../../ui/Screen';
+import { useMediaQuery } from '../../ui/useMediaQuery';
 import { PhoneGoTo } from './PhoneGoTo';
 
 /** Notes where this tab goes, and puts the levels above a page it opened with under it. */
@@ -97,7 +100,7 @@ export function PhoneBack({ compact }: { compact?: boolean }) {
   const previous = tabTrail().previous();
   const to = placeName(previous?.path ?? up, path, state, previous?.pane);
   const back = () => leavePlace(navigate, up);
-  return compact || to.length > 10 ? (
+  return compact ? (
     <IconButton
       className="min-h-11 min-w-11"
       label={`Back to ${to}`}
@@ -122,13 +125,23 @@ export function PhoneDialogs({ children, send }: { children: ReactNode; send: (m
   const { pathname, search, key } = useLocation();
   const path = pathname + search;
   const state = useLadderState();
-  const [open, setOpen] = useState<string | null>(null);
-  const show = useCallback(() => setOpen(key), [key]);
-  if (open !== null && open !== key) setOpen(null);
+  const phone = useMediaQuery(PHONE_QUERY);
+  const type = useNavigationType();
+  const [open, setOpen] = useState<{ key: string; windowId?: string } | null>(null);
+  const show = useCallback(() => {
+    const place = placeOfPath(pathname, useStore.getState().allSessions);
+    setOpen({ key, windowId: place?.kind === 'window' ? place.id : undefined });
+  }, [key, pathname]);
+  if (open && open.key !== key) {
+    // Renaming a session or window replaces the address of the same window.
+    const place = placeOfPath(pathname, state.allSessions);
+    const renamed = type === 'REPLACE' && place?.kind === 'window' && place.id === open.windowId;
+    setOpen(renamed ? { ...open, key } : null);
+  }
   return (
     <DialogOver value={placeName(path, path, state)}>
       <GoTo value={show}>{children}</GoTo>
-      {open === key && <PhoneGoTo send={send} onClose={() => setOpen(null)} tabs={<PhoneTabs />} />}
+      {phone && open && <PhoneGoTo send={send} onClose={() => setOpen(null)} tabs={<PhoneTabs />} />}
     </DialogOver>
   );
 }

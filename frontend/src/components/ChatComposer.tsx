@@ -422,14 +422,19 @@ export function ChatComposer({
     onClose,
   });
 
+  const stopped = view?.startFailure
+    ? phoneWindow
+      ? 'Start failed'
+      : 'The agent couldn’t start'
+    : phoneWindow
+      ? 'Agent stopped'
+      : 'The agent isn’t running';
   const placeholder = ghost
     ? ghost
     : !connected
       ? 'Reconnecting…'
       : !live
-        ? view?.startFailure
-          ? 'The agent couldn’t start'
-          : 'The agent isn’t running'
+        ? stopped
         : phoneWindow
           ? `${answer ? 'Answer' : 'Message'} ${view!.agent}`
           : running
@@ -446,7 +451,7 @@ export function ChatComposer({
       }}
     >
       <div
-        className={phoneWindow ? 'flex items-end gap-2' : 'contents'}
+        className={phoneWindow ? '@container/bar flex items-end gap-2' : 'contents'}
         data-screen-bar={phoneWindow && visible ? '' : undefined}
         data-answering={!!answer || undefined}
         onFocusCapture={() => {

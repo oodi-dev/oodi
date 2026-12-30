@@ -12,7 +12,7 @@ actions, saved state, and API types can change in any release.
 
 - Use **Go to** on phones to open related or recent places and switch tabs.
   Tap a window's name to open the same sheet
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A552-phone-go-to)).
+  ([#747](https://github.com/oodi-dev/oodi/pull/747)).
 - Switch windows on a phone from the strip below the window name. Tap the
   split in the header or in Terminals to pick a pane
   ([#743](https://github.com/oodi-dev/oodi/pull/743)).
