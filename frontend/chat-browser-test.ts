@@ -354,6 +354,10 @@ async function checkChatTile(source: Page, pane: string) {
   await page.goto(`${url}/live`);
   await tile.getByText('Loading chat…').waitFor();
   await until('a tile socket', () => sockets.length > 0);
+  const initial = sockets.length;
+  await sockets.at(-1)!.close();
+  await until('a retry before the first snapshot', () => sockets.length > initial);
+  await tile.getByText('Reconnecting…').waitFor();
   send(empty);
   await tile.getByText('No messages yet').waitFor();
   send({ ...empty, events: [message(1, 'First reply')], last_seq: 1 });
@@ -427,6 +431,25 @@ async function checkChatTile(source: Page, pane: string) {
   };
   send({ ...replacement, last_seq: 3, events: [question], state: { ...empty.state, pending: [question] } });
   await expectClamped(request.getByText(/^Question · Continue/));
+
+  // The pending request predates the rendered tail. A streaming reply must stay above it.
+  const history = Array.from({ length: 39 }, (_, i) => message(i + 4, 'Reply ' + i));
+  const reply: SeqEvent = { type: 'assistant_delta', seq: 43, at: Date.now(), id: 'reply', text: 'Reply 39' };
+  history.push(reply);
+  send({ ...replacement, last_seq: 43, events: [question, ...history], state: { ...empty.state, pending: [question] } });
+  await tile.getByText('Reply 39', { exact: true }).waitFor();
+  assert.equal(await tile.locator('article').count(), 24);
+  await expectClamped(request.getByText(/^Question · Continue/));
+  const delta = { ...reply, seq: 44, text: ' updated' };
+  sockets.at(-1)!.send(JSON.stringify({ type: 'events', events: [delta] }));
+  const latest = tile.getByText('Reply 39 updated');
+  await latest.waitFor();
+  assert(await latest.evaluate((el) => {
+    const preview = el.closest('[data-agent-chat]')!;
+    const bounds = el.getBoundingClientRect();
+    return bounds.top >= preview.getBoundingClientRect().top &&
+      bounds.bottom <= preview.querySelector('[data-agent-request]')!.getBoundingClientRect().top;
+  }));
   await page.close();
 }
 

@@ -235,7 +235,8 @@ button so Enter on a file opens only that file.
 agents. The last subscriber closes the pane socket immediately.
 `ChatConnection` keeps the view privately for five seconds so a quick
 return can request events since the last sequence. Only a partial snapshot
-for the same chat can reuse it.
+for the same chat can reuse it. A lost socket shows Reconnecting even
+when the first snapshot has yet to arrive.
 
 Render the last 24 rows with `ChatRows` inside an inert box anchored at the
 bottom. Omit `reveal` to skip interactive request markers. Show the oldest

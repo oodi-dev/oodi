@@ -20,9 +20,13 @@ export type ChatClientMessage =
 export interface ChatConnectionState {
   view: ChatView | null;
   connected: boolean;
+  /** The socket can fail before the first snapshot. */
+  reconnecting: boolean;
   /** Whether the first snapshot came. */
   loaded: boolean;
 }
+
+export const EMPTY_CHAT: ChatConnectionState = { view: null, connected: false, reconnecting: false, loaded: false };
 
 type Listener = (state: ChatConnectionState) => void;
 
@@ -35,7 +39,7 @@ export class ChatConnection {
   private closed = false;
   private stopWake: (() => void) | null = null;
   private stopWatch: (() => void) | null = null;
-  state: ChatConnectionState = { view: null, connected: false, loaded: false };
+  state: ChatConnectionState = EMPTY_CHAT;
   /** Server errors, for a toast. */
   onError: ((message: string) => void) | null = null;
   /** Requests' own error handlers, by request id. */
@@ -127,7 +131,7 @@ export class ChatConnection {
       this.ws = null;
       this.failures.clear();
       this.answering = new WeakSet();
-      this.emit({ connected: false });
+      this.emit({ connected: false, reconnecting: true });
       if (!this.closed) this.timer = setTimeout(() => this.connect(), RECONNECT_MS);
     };
     ws.onclose = lost;
@@ -145,17 +149,14 @@ export class ChatConnection {
         const previous = view ?? this.retained;
         this.retained = null;
         const chat = message.chat;
-        if (!chat) {
-          this.emit({ view: null, connected: true, loaded: true });
-          return;
-        }
-        if (chat.partial && previous?.id === chat.id) {
-          // Continues what this tab has.
+        let next: ChatView | null = null;
+        if (chat?.partial && previous?.id === chat.id) {
           applySnapshot(previous, chat);
-          this.emit({ view: previous, connected: true, loaded: true });
-        } else {
-          this.emit({ view: fromSnapshot(chat), connected: true, loaded: true });
+          next = previous;
+        } else if (chat) {
+          next = fromSnapshot(chat);
         }
+        this.emit({ view: next, connected: true, reconnecting: false, loaded: true });
         return;
       }
       case 'events':
@@ -234,7 +235,7 @@ export class ChatConnection {
         this.expiry = null;
       }, KEEP_VIEW_MS);
     }
-    this.state = { view: null, connected: false, loaded: false };
+    this.state = EMPTY_CHAT;
   }
 }
 

@@ -361,7 +361,7 @@ function fill({ lines, sizes }: Pick<Packed, 'lines' | 'sizes'>, width: number, 
 }
 
 function ChatTile({ paneId, scale }: { paneId: string; scale: number }) {
-  const { view, loaded, connected } = useChat(paneId);
+  const { view, reconnecting, connected } = useChat(paneId);
   const request = view?.live && view.pending[0];
   const detail =
     request &&
@@ -396,7 +396,7 @@ function ChatTile({ paneId, scale }: { paneId: string; scale: number }) {
           )}
           {!connected ? (
             <LoadingText className="p-3" announce={false}>
-              {loaded ? 'Reconnecting…' : 'Loading chat…'}
+              {reconnecting ? 'Reconnecting…' : 'Loading chat…'}
             </LoadingText>
           ) : view && !view.live && view.startFailure ? (
             <div className="p-3 wrap-anywhere">
