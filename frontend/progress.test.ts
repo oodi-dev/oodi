@@ -95,12 +95,16 @@ test('large totals keep small groups distinct with work bounded by the available
   }
 });
 
-test('chevron dots cover each segment once', () => {
+test('chevrons cover each segment once, one column further right in the middle row', () => {
   for (const width of [1, 2, 7, 53]) {
-    const dots = chevronDots([10, 10 + width]).flat();
+    const chevrons = chevronDots([10, 10 + width]);
+    const dots = chevrons.flat();
     expect(new Set(dots.map(String)).size).toBe(3 * width);
     expect(dots).toHaveLength(3 * width);
     expect(dots.every(([x]) => x >= 10 && x < 10 + width)).toBe(true);
+    chevrons.forEach((group, i) => {
+      for (const [x, y] of group) expect(x - 10 + Math.abs(y - 1)).toBe(i);
+    });
   }
 });
 
