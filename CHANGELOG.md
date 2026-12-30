@@ -10,6 +10,9 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- Switch windows on a phone from the strip below the window name. Tap the
+  split in the header or in Terminals to pick a pane
+  ([T551](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A551-phone-window-pane-switching)).
 - Switch between Now, Terminals and Find on phones. Terminals lists sessions
   and their windows, shows splits and agent states, and lets you start a
   session or window

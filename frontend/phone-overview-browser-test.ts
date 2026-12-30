@@ -228,6 +228,10 @@ try {
         await show(page, 'busy', id);
         await page.getByRole('button', { name: 'Terminals', exact: true }).tap();
         await page.getByRole('button', { name: /homelab Codex, needs you · 2 panes/ }).waitFor();
+        await page.getByRole('button', { name: '2 panes in sh' }).tap();
+        const map = page.getByRole('menu', { name: 'Panes in sh' });
+        await map.getByRole('menuitem', { name: /Pane 0.*Needs you/ }).waitFor();
+        await page.getByRole('button', { name: 'Close', exact: true }).tap();
         await page.getByRole('button', { name: 'Now, 3 things need you' }).tap();
         await heading(page).waitFor();
       });

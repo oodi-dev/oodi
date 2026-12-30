@@ -200,9 +200,9 @@ export function agentState(state: PaneState['agent_status']['state']) {
 
 /** A pane's agent, in words, or that there is none. */
 export function paneState(pane: PaneState | undefined, agentPanes: Set<string>): { shape: DotShape; label: string } {
+  if (pane?.agent_status.state === 'blocked') return NEEDS_YOU;
   if (!pane || !agentPanes.has(pane.id)) return { shape: 'done', label: 'Shell' };
   const { agent, state } = pane.agent_status;
-  if (state === 'blocked') return NEEDS_YOU;
   const group = agentGroup(state);
   return { shape: AGENT_SHAPE[group], label: `${agent ? cliLabel(agent) : 'Agent'} ${group}` };
 }

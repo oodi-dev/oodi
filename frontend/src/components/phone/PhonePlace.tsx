@@ -24,7 +24,7 @@ interface Props {
 export function PhonePlace({ route, visit, send, request }: Props) {
   const { pathname } = useLocation();
   if (pathname === '/') return visit && <PhoneOverview visit={visit} send={send} request={request} />;
-  if (pathname === TERMINALS_PATH) return <PhoneTerminals send={send} />;
+  if (pathname === TERMINALS_PATH) return <PhoneTerminals send={send} request={request} />;
   if (pathname === FIND_PATH) return <PhoneFind send={send} />;
   if (pathname === MORE_PATH) return <PhoneMore />;
   if (!route) return null;

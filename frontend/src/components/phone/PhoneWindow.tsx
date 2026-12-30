@@ -26,6 +26,7 @@ import { useKeyboardOpen } from '../../ui/keyboard';
 import { Menu, MenuGroup, MenuItem } from '../../ui/Menu';
 import { DoneButton, Place } from '../../ui/Screen';
 import { StateDot } from '../../ui/StateDot';
+import { StripTab, TabStrip } from '../../ui/TabStrip';
 import { Text } from '../../ui/Text';
 import { PhoneChatSettings } from '../ChatSurface';
 import { PaneItems } from '../PaneItems';
@@ -52,7 +53,16 @@ export function PhoneWindowPlace({ session, window, send }: Props) {
   const latex = useStore((s) => (paneId ? (s.latexCounts.get(paneId) ?? 0) : 0));
   const latexOpen = useStore((s) => !!paneId && s.latexPanes.has(paneId));
   return (
-    <Place {...windowPlace(session, window, state, !!chat)}>
+    <Place
+      {...windowPlace(session, window, state, !!chat)}
+      actions={
+        window.panes.length > 1 && (
+          <div className="my-2">
+            <PaneItems session={session} window={window} send={send} map />
+          </div>
+        )
+      }
+    >
       <div className="flex items-center justify-between gap-2">
         <Windows session={session} window={window} send={send} agent={chat?.agent} />
         {chat && pane ? (
@@ -95,7 +105,37 @@ export function PhoneWindowPlace({ session, window, send }: Props) {
         )}
       </div>
       {pane?.editor.shown && !keyboard && <Text variant="supporting">Its editor is open on a computer.</Text>}
+      {!keyboard && <WindowStrip session={session} window={window} send={send} />}
     </Place>
+  );
+}
+
+function WindowStrip({ session, window, send }: Props) {
+  const state = useLadderState();
+  const loaded = useStore((s) => s.workspacesLoaded);
+  const navigate = useNavigate();
+  if (!loaded) return null;
+  const plain = new Set(
+    ladderOf(state)
+      .plainWindows(session.id)
+      .map(({ place }) => place.id),
+  );
+  if (plain.size < 2 || !plain.has(window.id)) return null;
+  const choose = (id: string) => {
+    const live = useStore.getState();
+    const ladder = ladderOf(live);
+    const step = ladder.plainWindows(session.id).find(({ place }) => place.id === id);
+    if (live.workspacesLoaded && step && id !== window.id)
+      openPlace(ladder, step, send, (path) => navigate(path, { replace: true }));
+  };
+  return (
+    <TabStrip label={`Windows of ${session.name}`} value={window.id} onChange={choose} className="-mx-3 -mb-2.5">
+      {session.windows
+        .filter((win) => plain.has(win.id))
+        .map((win, index) => (
+          <StripTab key={win.id} value={win.id} label={`${index} ${win.name}`} />
+        ))}
+    </TabStrip>
   );
 }
 

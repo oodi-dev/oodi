@@ -8,27 +8,30 @@ import { cliLabel } from '../../lib/agents';
 import { ladderOf } from '../../lib/ladder';
 import { openPlace } from '../../lib/openPlace';
 import { shownPane } from '../../lib/phonePlaces';
-import type { ClientMessage } from '../../protocol/messages';
+import type { ClientMessage, ControlRequest } from '../../protocol/messages';
 import { sessionsByLastUse } from '../../state/sessionMru';
 import { useStore } from '../../state/store';
 import { Card } from '../../ui/Card';
 import { Collapsible } from '../../ui/Collapsible';
 import { EmptyState } from '../../ui/EmptyState';
 import { List, ListRow } from '../../ui/ListRow';
-import { PaneLayout } from '../../ui/Screen';
+import { PaneMap } from '../../ui/PaneMap';
 import { StateDot } from '../../ui/StateDot';
 import { Heading, Text } from '../../ui/Text';
+import { paneChoices } from '../PaneItems';
 import { PhoneTabs } from './PhoneBar';
 import { NewSheet } from './PhoneNew';
 import { PhonePage } from './PhonePage';
 import { useStill } from './useOverview';
+import { useShown } from './usePageActions';
 
 interface Group {
   session: SessionSnapshot;
   windows: WindowSnapshot[];
 }
 
-export function PhoneTerminals({ send }: { send: (message: ClientMessage) => void }) {
+export function PhoneTerminals({ send, request }: { send: (message: ClientMessage) => void; request: ControlRequest }) {
+  const shown = useShown();
   const navigate = useNavigate();
   const [expanded, setExpanded] = useKept('owned', false);
   const live = useLadderState();
@@ -69,7 +72,20 @@ export function PhoneTerminals({ send }: { send: (message: ClientMessage) => voi
     const step = current.step({ kind: 'window', id });
     if (step) openPlace(current, step, send, navigate);
   };
-  const row = (win: WindowSnapshot, title: string) => {
+  // Wait for both broadcasts before showing a terminal. Otherwise the old pane can connect first.
+  const openPane = async (sessionId: string, windowId: string, paneId: string) => {
+    const session = useStore.getState().allSessions.find((s) => s.id === sessionId);
+    if (!session) return;
+    const index = session.windows.findIndex((win) => win.id === windowId);
+    if (index < 0 || !session.windows[index].panes.some((pane) => pane.id === paneId)) return;
+    send({ type: 'switch_window', session_id: sessionId, index });
+    const error = await request({ type: 'select_pane', session_id: sessionId, pane_id: paneId });
+    if (error || !shown()) return;
+    const state = useStore.getState();
+    const step = ladderOf(state).step({ kind: 'pane', id: paneId });
+    if (step) navigate(step.route);
+  };
+  const row = (session: SessionSnapshot, win: WindowSnapshot, title: string) => {
     const pane = shownPane(win);
     const split = win.panes.length > 1;
     const agents = groupAgents(
@@ -104,7 +120,16 @@ export function PhoneTerminals({ send }: { send: (message: ClientMessage) => voi
             {split && ` · ${win.panes.length} panes`}
           </span>
         }
-        meta={split && <PaneLayout layout={win.layout} active={pane?.id} />}
+        actions={
+          split && (
+            <PaneMap
+              name={win.name}
+              layout={win.layout}
+              {...paneChoices(win, state.agentPanes)}
+              onSelect={(id) => openPane(session.id, win.id, id)}
+            />
+          )
+        }
         onClick={() => open(win.id)}
       />
     );
@@ -115,7 +140,7 @@ export function PhoneTerminals({ send }: { send: (message: ClientMessage) => voi
         {groups.map(({ session, windows }) => {
           if (windows.length === 1) {
             const win = windows[0];
-            return row(win, owned ? `${session.name} › ${win.name}` : session.name);
+            return row(session, win, owned ? `${session.name} › ${win.name}` : session.name);
           }
           return (
             <li key={session.id}>
@@ -128,7 +153,7 @@ export function PhoneTerminals({ send }: { send: (message: ClientMessage) => voi
                 </Text>
               </div>
               <List aria-label={session.name} className="ms-5">
-                {windows.map((win) => row(win, win.name))}
+                {windows.map((win) => row(session, win, win.name))}
               </List>
             </li>
           );

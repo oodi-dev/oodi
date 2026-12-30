@@ -818,7 +818,8 @@ try {
       await toggle.tap();
       await owned.getByRole('button', { name: /^alpha ›/ }).waitFor();
       assert.equal(await sessions.getByText('alpha', { exact: true }).count(), 0);
-      assert.equal(await toggle.textContent(), `Of tasks and workspaces ${await owned.getByRole('button').count()}`);
+      const windows = owned.getByRole('button').and(page.locator(':not([aria-haspopup])'));
+      assert.equal(await toggle.textContent(), `Of tasks and workspaces ${await windows.count()}`);
       await tab(/^Now/).tap();
       await tab(/^Terminals/).tap();
       await owned.waitFor();
@@ -837,7 +838,8 @@ try {
       await poll(async () => (await labs.count()) === 30);
       const first = sessions.getByRole('button', { name: /^lab-1 .*2 panes/ });
       await first.waitFor();
-      assert.equal(await first.locator('svg rect').count(), 2);
+      const layout = sessions.getByRole('button', { name: '2 panes in main', exact: true });
+      assert.equal(await layout.locator('svg rect').count(), 2);
       await sessions.getByRole('button', { name: `${longName} Shell`, exact: true }).waitFor();
       await toggle.tap();
       await owned.waitFor();

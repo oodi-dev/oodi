@@ -341,7 +341,7 @@ line (`rect.raised === 'narrow'`). Only a server zoom turns the line magenta
 and adds ⛶ to the window tab in either bar. Phones omit the terminal line
 and keep the magenta surface border in a split.
 On narrow screens the status bar's Tools menu lists
-the others, on phones the window's menu does (`PaneItems`). `useVisualViewport`
+the others. Phones have the pane map and the window menu (`PaneItems`). `useVisualViewport`
 sizes `#root` to the visual viewport, since iOS doesn't resize the layout for the
 keyboard. `#root` and `AppShell` also stop at the page's own height: as a phone
 turns, the property is a layout late, and WebKit would clamp a chat to it. Swipes in
@@ -510,6 +510,20 @@ Tests: `phone-find-more-browser-test.ts` for tabs, Terminals, Find, More, what t
 `phone-pages.test.ts`, `phone-pages-browser-test.ts` for a round through the pages,
 and `phone-answers-browser-test.ts` for what changes under the finger. Tablets and narrow
 windows keep the wide pages.
+
+**Switching inside a window.** The window strip uses `TabStrip` with the
+session's `Ladder.plainWindows` in session order. Show it only when ownership
+has loaded, the current window is one of at least two plain windows and the
+keyboard is closed. A press replaces the entry through `openPlace`.
+
+A split's header and its Terminals row open the same `PaneMap` sheet. The
+header counts from one. Pane labels use the computer's zero-based
+`paneIdsInOrder`. Highlight `shownPane`, including a server zoom. A change
+of window closes the header sheet. Within a window, update it in place as
+panes change. Check live IDs on release. In the header send `select_pane`
+without navigating so `usePhonePane` records the choice. From Terminals send
+`switch_window` first and wait for the pane selection reply before navigating,
+so an intermediate pane doesn't connect. Both previews use layout data alone.
 
 **Chat in a window.** The place names the agent and opens the window list.
 **Terminal** opens the same pane with `?terminal`. The return link is **Back

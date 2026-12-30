@@ -278,7 +278,7 @@ export function KeyRow({ ctrl, onCtrlChange, onKey }: KeyRowProps) {
 export function PaneLayout({ layout, active }: { layout: LayoutNode; active?: string }) {
   const { rects } = computeRectsAndDividers(layout, { left: 0, top: 0, width: 28, height: 18 }, new Map());
   return (
-    <svg aria-hidden viewBox="-0.5 -0.5 29 19" className="h-5 w-8 text-secondary">
+    <svg aria-hidden viewBox="-0.5 -0.5 29 19" className="size-8 h-5 text-secondary">
       {rects.map(({ paneId, left, top, width, height }) => (
         <rect
           key={paneId}
