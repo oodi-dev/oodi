@@ -1,4 +1,14 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronLeft, Inbox, Search, SquareTerminal } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ChevronLeft,
+  Layers,
+  Inbox,
+  Search,
+  SquareTerminal,
+} from 'lucide-react';
 import type { ComponentProps, ReactNode, Ref } from 'react';
 import { computeRectsAndDividers } from '../state/layout';
 import type { LayoutNode } from '../state/types';
@@ -138,7 +148,7 @@ export function Place({ id, context, title, headingLabel, actions, state, childr
   );
 }
 
-const tabs = { Now: Inbox, Terminals: SquareTerminal, Find: Search };
+const tabs = { Now: Inbox, Work: Layers, Terminals: SquareTerminal, Find: Search };
 export type ScreenTab = keyof typeof tabs;
 
 interface ScreenTabsProps {

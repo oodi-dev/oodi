@@ -851,7 +851,11 @@ try {
   const narrowSize = { width: 393, height: 750 };
   const narrow = await browser.newPage({ viewport: narrowSize, storageState: await context.storageState() });
   narrow.on('pageerror', (error) => errors.push(error.stack || error.message));
-  await narrow.goto(`${url}/tasks`);
+  for (const kind of ['epics', 'workspaces', 'tasks']) {
+    await narrow.goto(`${url}/${kind}`);
+    await narrow.locator(`[data-pages-view="${kind}"]`).waitFor();
+    assert.equal(await narrow.locator('[data-phone-page]').count(), 0);
+  }
   await waitForAsync(narrow, async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     return useStore.getState().allSessions.length > 0 && useStore.getState().tasksLoaded;
@@ -1769,14 +1773,16 @@ try {
   await connectionDialog.waitFor({ state: 'detached' });
   await resumeContext.close();
 
-  // A retired page link (/agents, no aliases) starts over at the overview, as does a list's or an unknown path under it.
+  // A retired link starts over at Now. An unknown page path falls back to the last page.
   const retired = await context.newPage();
   await retired.goto(`${url}/agents/tasks/1`);
   await retired.waitForURL((u) => u.pathname === '/');
   await retired.getByRole('heading', { name: /^Now\./ }).waitFor();
+  await retired.goto(`${url}/tasks`);
+  await retired.getByRole('radio', { name: 'Tasks', checked: true }).waitFor();
   await retired.goto(`${url}/tasks/x`);
-  await retired.waitForURL((u) => u.pathname === '/');
-  await retired.getByRole('heading', { name: /^Now\./ }).waitFor();
+  await retired.waitForURL((u) => u.pathname === '/tasks');
+  await retired.getByRole('heading', { name: 'Work' }).waitFor();
   await retired.close();
 
   assert.deepEqual(errors, []);

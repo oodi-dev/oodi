@@ -13,6 +13,9 @@ actions, saved state, and API types can change in any release.
 - Switch windows on a phone from the strip below the window name. Tap the
   split in the header or in Terminals to pick a pane
   ([#743](https://github.com/oodi-dev/oodi/pull/743)).
+- Browse epics, tasks and workspaces in **Work** on phones. Filter by repository,
+  see finished work and start drafts from the list
+  ([#744](https://github.com/oodi-dev/oodi/pull/744)).
 - Switch between Now, Terminals and Find on phones. Terminals lists sessions
   and their windows, shows splits and agent states, and lets you start a
   session or window
@@ -20,6 +23,9 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Live agents tiles show recent chat messages and pending requests. Select
+  a tile and press `i` to reply in the full chat
+  ([#742](https://github.com/oodi-dev/oodi/pull/742)).
 - Fold any group in Workspaces by clicking its heading or pressing `Space`.
   Press `F` to fold all groups or `U` to unfold them.
   Cleaned up starts folded. Each tab remembers your choices

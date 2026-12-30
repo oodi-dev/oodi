@@ -176,7 +176,6 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
     return () => window.clearTimeout(timer);
   }, [hasSessions, phoneOnly, navigate, startView, phone]);
 
-  // The overview and Find do the work of the lists there.
   const phonePath = phone ? phoneRoute(location.pathname, location.search) : null;
   useEffect(() => {
     if (phonePath !== null) navigate(phonePath, { replace: true });

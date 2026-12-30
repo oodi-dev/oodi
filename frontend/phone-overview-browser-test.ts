@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { checkWork } from './phone-work-checks';
 import type { Locator, Page } from 'playwright';
 import type { SessionSnapshot, TaskView } from './src/generated/protocol';
 import {
@@ -152,6 +153,10 @@ try {
       const page = await context.newPage();
       page.setDefaultTimeout(10000);
       await signIn(page, url + '/');
+      await ready(page);
+      await checkWork(page, name, id);
+      await page.setViewportSize(sizes[0]);
+      await page.goto(url + '/');
       await ready(page);
       await page.evaluate(() =>
         localStorage.setItem(

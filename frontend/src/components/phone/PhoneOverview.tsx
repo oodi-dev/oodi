@@ -1,5 +1,5 @@
 import { Ellipsis } from 'lucide-react';
-import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { TaskView as Task } from '../../generated/protocol';
 import { useKept } from '../../hooks/useKept';
@@ -7,40 +7,24 @@ import { useLadderState } from '../../hooks/useLadderState';
 import { formatSince } from '../../lib/agentGroups';
 import { ladderOf } from '../../lib/ladder';
 import { openPlace } from '../../lib/openPlace';
-import { finishedAt, phoneOverview, progressLine, sinceLabel } from '../../lib/phoneOverview';
+import { finishedAt, phoneOverview, sinceLabel } from '../../lib/phoneOverview';
 import { MORE_PATH, windowTitle } from '../../lib/phonePlaces';
 import { FINISHED_BATCH, taskRef } from '../../lib/tasks';
-import { epicPath, taskPath } from '../../lib/views';
+import { taskPath } from '../../lib/views';
 import type { ClientMessage, ControlRequest } from '../../protocol/messages';
 import { useStore } from '../../state/store';
 import { Button, IconButton } from '../../ui/Button';
 import { EmptyState } from '../../ui/EmptyState';
-import { EpicProgress } from '../../ui/EpicProgress';
 import { ListRow } from '../../ui/ListRow';
 import { StateDot, type StateShape } from '../../ui/StateDot';
 import { Text } from '../../ui/Text';
 import { PhoneTabs } from './PhoneBar';
 import { NewSheet } from './PhoneNew';
 import { PhonePage, PhoneSection } from './PhonePage';
-import { WindowRow, WorkspaceRow } from './PlaceRows';
-import { startable } from './startable';
+import { ProgressRow, WindowRow, WorkspaceRow } from './PlaceRows';
+import { Start } from './TaskRow';
 import { taskRowState } from './taskPage';
 import { useOverviewTime, useRecordLook, useStill, type Visit } from './useOverview';
-
-function Start({ id, request }: { id: number; request: ControlRequest }) {
-  const [busy, setBusy] = useState(false);
-  const start = async () => {
-    if (!startable(id)) return;
-    setBusy(true);
-    await request({ type: 'task_action', id, action: { type: 'start' } });
-    setBusy(false);
-  };
-  return (
-    <Button className="min-h-11 min-w-11" aria-label={`Start ${taskRef(id)}`} loading={busy} onClick={start}>
-      Start
-    </Button>
-  );
-}
 
 interface RowProps {
   id: number;
@@ -189,27 +173,7 @@ export function PhoneOverview({ visit, send, request }: Props) {
           {progress.size > 0 && (
             <PhoneSection title="Epics">
               {[...progress].map(([id, counts]) => (
-                <ListRow
-                  key={id}
-                  title={<span className="wrap-anywhere">{byEpic.get(id)!.title}</span>}
-                  description={
-                    <span className="flex flex-col gap-1.5 pt-0.5">
-                      <EpicProgress {...counts} />
-                      <span className="wrap-anywhere">
-                        <Text variant="inherit" mono>{`E${id}`}</Text>
-                        {progressLine(counts, since)
-                          .split(' · ')
-                          .map((part) => (
-                            <Fragment key={part}>
-                              {' '}
-                              · <span className="inline-block">{part}</span>
-                            </Fragment>
-                          ))}
-                      </span>
-                    </span>
-                  }
-                  onClick={() => navigate(epicPath(id))}
-                />
+                <ProgressRow key={id} epic={byEpic.get(id)!} counts={counts} since={since} />
               ))}
             </PhoneSection>
           )}

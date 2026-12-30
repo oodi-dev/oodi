@@ -5,7 +5,7 @@ import type { DotShape } from '../ui/StateDot';
 import { AGENT_GROUP_LABELS, AGENT_SHAPE, agentGroup } from './agentGroups';
 import { cliLabel } from './agents';
 import { epicStatus, epicTasks, EPIC_SHAPE, EPIC_STATUS_LABELS } from './epics';
-import { ladderOf, type LadderState, type Step } from './ladder';
+import { ladderOf, LIST_PAGE_TITLES, type LadderState, type ListPage, type Step } from './ladder';
 import { ownsAgentPane, taskRef, taskState } from './tasks';
 import { PAGE_TITLES, epicPath, parsePagePath, taskPath, workspacePath } from './views';
 import { workspaceStatus } from './workspaces';
@@ -18,11 +18,14 @@ import { workspaceStatus } from './workspaces';
 export const MORE_PATH = '/more';
 export const FIND_PATH = '/find';
 export const TERMINALS_PATH = '/terminals';
-export const PHONE_TABS = { Now: '/', Terminals: TERMINALS_PATH, Find: FIND_PATH } as const;
-const rootName = (pathname: string) => Object.entries(PHONE_TABS).find(([, path]) => path === pathname)?.[0];
+export const PHONE_TABS = { Now: '/', Work: '/epics', Terminals: TERMINALS_PATH, Find: FIND_PATH } as const;
+export const workKind = (pathname: string) =>
+  (Object.keys(LIST_PAGE_TITLES) as ListPage[]).find((kind) => pathname === `/${kind}`);
+const rootName = (pathname: string) =>
+  workKind(pathname) ? 'Work' : Object.entries(PHONE_TABS).find(([, path]) => path === pathname)?.[0];
 /** Those that only phones have. */
 export const isPhonePlace = (pathname: string) =>
-  [MORE_PATH, ...Object.values(PHONE_TABS)].includes(withoutSlash(pathname));
+  [MORE_PATH, '/', TERMINALS_PATH, FIND_PATH].includes(withoutSlash(pathname));
 
 /** The router ignores a slash at the end. Two at the start would be another site's. */
 const withoutSlash = (pathname: string) => pathname.replace(/\/{2,}/g, '/').replace(/(.)\/$/, '$1');
@@ -31,10 +34,7 @@ const withoutSlash = (pathname: string) => pathname.replace(/\/{2,}/g, '/').repl
 export const findPath = (words = '') => FIND_PATH + (words && `?${new URLSearchParams({ words })}`);
 export const findWords = (search: string) => new URLSearchParams(search).get('words') ?? '';
 
-/**
- * Where a page's address goes on a phone. The overview and Find do the work of the lists, so a
- * filtered one becomes a search. Null if it stays.
- */
+/** Filtered links still open their epic or a search. Null if the address stays. */
 export function phoneRoute(pathname: string, search: string): string | null {
   const path = withoutSlash(pathname);
   if (path !== pathname) return phoneRoute(path, search) ?? path + search;
@@ -43,7 +43,7 @@ export function phoneRoute(pathname: string, search: string): string | null {
   if (route.taskId !== null) return route.page === 'needs-you' ? taskPath(route.taskId) + search : null;
   if (route.epicId != null || route.workspaceId != null) return null;
   const words = new URLSearchParams(search).get('filter')?.trim();
-  if (!words) return '/';
+  if (!words) return route.page === 'needs-you' ? '/' : null;
   const epic = /^E(\d+)$/i.exec(words);
   return epic ? epicPath(Number(epic[1])) : findPath(words);
 }

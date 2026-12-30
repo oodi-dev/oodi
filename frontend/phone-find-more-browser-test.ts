@@ -644,14 +644,30 @@ try {
     });
 
     await step(`${name}: links to what phones don't have go to the closest thing`, async () => {
-      await go(page, '/tasks', '/');
-      await go(page, '/epics', '/');
-      await go(page, '/workspaces', '/');
+      for (const kind of ['Tasks', 'Epics', 'Workspaces']) {
+        await go(page, '/' + kind.toLowerCase());
+        await page.getByRole('radio', { name: kind, checked: true }).waitFor();
+        await look(page, kind, name);
+      }
       await go(page, '/needs-you', '/');
       await go(page, `/needs-you/${running}`, `/tasks/${running}`);
       await go(page, `/tasks?filter=E${epic}`, `/epics/${epic}`);
       await go(page, '/tasks?filter=draft', '/find?words=draft');
       assert.equal(await field(page).inputValue(), 'draft');
+      await row(page, /Draft \d+ of/).first().waitFor();
+      await go(page, '/epics?filter=design+system', '/find?words=design+system');
+      await row(page, EPIC).waitFor();
+      await go(page, '/workspaces?filter=agent', '/find?words=agent');
+      await row(page, 'Try the agent').first().waitFor();
+      await go(page, `/workspaces?filter=W${spike}`, `/find?words=W${spike}`);
+      await row(page, 'Try the parser').tap();
+      await at(page, `/workspaces/${spike}`);
+      await place(page).getByText('Cleaned up').waitFor();
+      await back(page).tap();
+      await at(page, `/find?words=W${spike}`);
+      await row(page, 'Try the parser').waitFor();
+      await go(page, '/tasks?filter=alpha+hinges', '/find?words=alpha+hinges');
+      await results.locator('[data-phone-task]').getByText('Check the hinges').waitFor();
       await go(page, '/live');
       await page.getByRole('heading', { name: 'This page is on a computer' }).waitFor();
       await look(page, 'live', name);
@@ -829,6 +845,7 @@ try {
       const length = await page.evaluate(() => history.length);
       for (const [label, route] of [
         [/^Find$/, '/find'],
+        [/^Work$/, '/epics'],
         [/^Now/, '/'],
         [/^Terminals$/, '/terminals'],
       ] as const) {
@@ -838,7 +855,7 @@ try {
         await tab(label).waitFor();
         await settled(page);
         assert.equal(await tab(label).getAttribute('aria-current'), 'page');
-        assert.equal(await tabs.getByRole('button').count(), 3);
+        assert.equal(await tabs.getByRole('button').count(), 4);
         assert.equal(await back(page).count(), 0);
         assert.equal(await page.evaluate(() => history.state.idx), 0);
         assert.equal(await page.evaluate(() => history.length), length);

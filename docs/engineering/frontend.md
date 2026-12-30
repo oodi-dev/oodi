@@ -374,7 +374,7 @@ draws it around a window (`App.tsx`) and the phone's own pages
   it: a window belongs to its task or its epic's planner, and one of neither is
   "Session homelab, window main". `phone-frame-browser-test.ts` measures every
   word at 390 and 320px and on its side.
-- **The bar** has tabs on Now, Terminals and Find. Inside a place it has
+- **The bar** has tabs on Now, Work, Terminals and Find. Inside a place it has
   **Back**, named after where it goes, and at most one action.
   Every control in the frame is 44px in both directions.
 - **On its side** (the `sideways` variant) the place and the bar are a column
@@ -395,6 +395,27 @@ to seed on reload. A row pushes a place, so Back names the tab that opened it.
 Each root keeps its first key in the entry's `tabKeys` by pathname for
 `useKept` and `useKeptScroll`. Levels still use the current router key.
 The header's **+** opens `NewSheet`. **More** is in Now's header.
+
+**Work.** `PhoneWork` shows one list at a time. `useSwitchRoot` replaces the
+entry for a kind just as for a tab. The first visit opens Epics. The Work
+tab returns to the last list (`workPath`), with a separate repository, status,
+batch limit and scroll position for each path. Only a replacement from the
+kind control sets `focusKind` to focus the checked radio. Tabs, links and
+Back focus the heading. These paths also belong to the wide pages, so keep
+them out of `isPhonePlace`.
+
+Offer the repositories in that list across both states. For choices and
+counts, use a workspace's `repo_root` for every item with the same submitted
+`repo`. Keep the submitted path or URL when no workspace has resolved it.
+Count open and finished items within the chosen repository. Show the only nonempty state
+as a count. Closed epics and cleaned up workspaces are finished.
+An epic's progress counts its tasks across repositories. Work and the
+epic page share `phoneTaskLists`. On Work, drafts that can start lead
+**Not started**, followed by other drafts, blocked and queued tasks.
+Check dependencies against all tasks. Hold the snapshot through the press
+with `useStill` and check `startable` again on release. Show finished tasks
+and cleaned up workspaces in batches of `FINISHED_BATCH`. Sort tasks by
+latest finish and workspaces by newest ID.
 
 **Terminals.** `PhoneTerminals` at `/terminals` lists sessions in last-used order.
 Wait for `workspacesLoaded` before grouping windows. On reconnect, the first
@@ -486,9 +507,12 @@ is an address of its own (`subpagePath`): `?docs` and `?doc=<path>`, `?changes`,
   refusal then shows as a toast.
 
 **Addresses.** `phoneRoute` in `lib/phonePlaces.ts` maps an address of the wide pages to
-the phone's, as links and notifications have those. The lists are gone: `/tasks`, `/epics`,
-`/workspaces`, and `/needs-you` lead to the overview, with a filter to Find or its epic, and
-an item in a list to its page. A workspace that a task owns leads to the task, and another
+the phone's, as links and notifications have those. `/tasks`, `/epics` and
+`/workspaces` open their lists in Work. `/needs-you` leads to Now. A list link
+with `?filter=E3` opens E3. Other nonempty filters open Find with those words.
+Until the first edit, include matches from the list filters too, such as a
+cleaned up workspace by number or a task by repository and title together.
+An item in a list opens its page. A workspace that a task owns leads to the task, and another
 has a page of its own (`PhoneWorkspace`). `/live` says that it is on a computer and offers
 the overview. A trailing slash leads to the address without it. Commands that open files,
 Git, processes, or an editor show a toast with **View pane** (`useControlSocket`). The native
@@ -506,7 +530,8 @@ short page beside the wide `AgentUsageView`, with the plan limits first. `PhoneN
 the New dialog's forms, which stay as the phone turns. After **Create task** it leaves More
 for the overview, which lists the task.
 
-Tests: `phone-find-more-browser-test.ts` for tabs, Terminals, Find, More, what they open, and the old addresses,
+Tests include `phone-work-checks.ts` in `phone-overview-browser-test.ts` for Work,
+`phone-find-more-browser-test.ts` for tabs, Terminals, Find, More, what they open, and the old addresses,
 `phone-pages.test.ts`, `phone-pages-browser-test.ts` for a round through the pages,
 and `phone-answers-browser-test.ts` for what changes under the finger. Tablets and narrow
 windows keep the wide pages.
@@ -1367,6 +1392,11 @@ the selection only if a row already has focus, with `preventScroll` so
 only the list scrolls.
 
 Live agents tiles share one mirror scale (`pack` in `PagesView.tsx`).
+Chat tiles use a nominal 640 × 480 box immediately. Only terminal mirrors
+report a natural size or wait for `SizeDeadline`. Choose the content from
+the current pane snapshot so continuing in the TUI replaces the transcript
+with a mirror in the same card.
+
 Packing reserves at least `MIN_TILE_W` (96 px) per card for the number,
 state and menu. A larger minimum forces narrow areas into extra rows.
 After packing, `widen` reserves the widest cards first and divides the

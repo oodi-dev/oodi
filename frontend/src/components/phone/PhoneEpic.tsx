@@ -10,10 +10,10 @@ import { formatSince } from '../../lib/agentGroups';
 import { lastWords } from '../../lib/chat/lastWords';
 import { PLANNER_STATE_LABELS, epicTasks } from '../../lib/epics';
 import { nextNeed } from '../../lib/phoneNext';
-import { canStart, finishedAt, phoneDelivered } from '../../lib/phoneOverview';
-import { phoneNeeds } from '../../lib/phoneNeeds';
+import { phoneDelivered } from '../../lib/phoneOverview';
+import { phoneTaskLists } from '../../lib/phoneWork';
 import { agentState, epicPlace, subpage, subpagePath } from '../../lib/phonePlaces';
-import { FINISHED_BATCH, endedUnmerged, taskGroup, waitingSummary } from '../../lib/tasks';
+import { FINISHED_BATCH, endedUnmerged, waitingSummary } from '../../lib/tasks';
 import { epicPath } from '../../lib/views';
 import type { ControlRequest } from '../../protocol/messages';
 import { useStore } from '../../state/store';
@@ -35,7 +35,6 @@ import { usePhoneBar } from './PhoneBar';
 import { OutcomeLine, PhonePage, PhoneSection } from './PhonePage';
 import { Gone } from './PhoneTask';
 import { TaskRow } from './TaskRow';
-import { startable } from './startable';
 import { useStill } from './useOverview';
 import { MoreActions, useLeave, usePageActions } from './usePageActions';
 
@@ -56,23 +55,6 @@ export function PhoneEpic({ id, request }: Props) {
   return <EpicPage epic={epic} request={request} />;
 }
 
-/** By what a task needs, each list in the overview's order. */
-function sort(tasks: Task[], canStartNow: (task: Task) => boolean, asking: Set<Task>) {
-  const lists = { running: [] as Task[], ready: [] as Task[], waiting: [] as Task[], finished: [] as Task[] };
-  for (const task of tasks) {
-    const group = taskGroup(task);
-    if (asking.has(task)) continue;
-    if (phoneDelivered(task) || group === 'finished' || group === 'cleanup') lists.finished.push(task);
-    else if (canStartNow(task)) lists.ready.push(task);
-    else if (group === 'draft' || group === 'blocked' || group === 'queued') lists.waiting.push(task);
-    else lists.running.push(task);
-  }
-  const ended = (task: Task) => finishedAt(task) ?? Infinity;
-  lists.running.sort((a, b) => b.id - a.id);
-  lists.finished.sort((a, b) => ended(b) - ended(a) || b.id - a.id);
-  return lists;
-}
-
 function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }) {
   const navigate = useNavigate();
   const now = useNow(30_000);
@@ -90,19 +72,8 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
   const words = chat.view && lastWords(chat.view);
   const [answered, setAnswered] = useKept('answered', false);
   useLevel('planner', actions.closePlannerDialog, actions.plannerDialogOpen);
-  const [starting, setStarting] = useState<ReadonlySet<number>>(new Set());
-
-  const byId = new Map(state.tasks.map((task) => [task.id, task]));
-  const byEpic = new Map(state.epics.map((item) => [item.id, item]));
-  const { tasks: needs, requesting } = phoneNeeds(mine, state.allSessions);
-  const lists = sort(mine, (task) => canStart(task, byId, byEpic, profiles), new Set(needs));
-
-  const start = async (id: number) => {
-    if (!startable(id)) return;
-    setStarting((was) => new Set(was).add(id));
-    await request({ type: 'task_action', id, action: { type: 'start' } });
-    setStarting((was) => new Set([...was].filter((item) => item !== id)));
-  };
+  const lists = phoneTaskLists(mine, state, profiles);
+  const { needs, requesting } = lists;
   const leave = useLeave('/');
   const { label: startLabel } = plannerStartLabels(planner);
   const page = usePageActions({
@@ -250,13 +221,7 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
         <TaskRow key={task.id} task={task} now={now} />
       ))}
       {list('Can start', lists.ready, 5, (task) => (
-        <TaskRow
-          key={task.id}
-          task={task}
-          now={now}
-          status="Can start"
-          start={{ busy: starting.has(task.id), run: () => void start(task.id) }}
-        />
+        <TaskRow key={task.id} task={task} now={now} status="Can start" start={request} />
       ))}
       {list('Waiting for others', lists.waiting, 5, (task) => (
         <TaskRow key={task.id} task={task} now={now} status={waitingSummary(task, state.tasks) ?? undefined} />

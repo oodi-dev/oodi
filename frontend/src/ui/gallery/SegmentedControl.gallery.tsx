@@ -17,6 +17,7 @@ export default function SegmentedControls() {
   const [outcome, setOutcome] = useState<'pull_request' | 'report'>('pull_request');
   const [layout, setLayout] = useState<'list' | 'timeline'>('list');
   const [side, setSide] = useState<'pull_request' | 'report' | null>(null);
+  const [kind, setKind] = useState('Epics');
   const [picks, setPicks] = useState(0);
   return (
     <>
@@ -44,6 +45,16 @@ export default function SegmentedControls() {
         options={LAYOUTS}
         value={layout}
         onChange={setLayout}
+      />
+      <Heading level={3}>Narrow phone on its side</Heading>
+      <SegmentedControl
+        label="Kind"
+        hideLabel
+        fill
+        className="w-56"
+        options={['Epics', 'Tasks', 'Workspaces'].map((value) => ({ value, label: value }))}
+        value={kind}
+        onChange={setKind}
       />
       <Heading level={3}>Without a choice yet</Heading>
       <SegmentedControl

@@ -5,6 +5,7 @@ import {
   findPath,
   findWords,
   phoneRoute,
+  isPhonePlace,
   placeAbove,
   placeName,
   placesAbove,
@@ -358,8 +359,19 @@ describe("a phone's places", () => {
     expect(pane({ ...workspace, agent: null, shell_pane: 'closed' })).toBeUndefined();
   });
 
-  test('take over from the lists', () => {
-    for (const list of ['/tasks', '/epics', '/needs-you', '/workspaces']) expect(phoneRoute(list, '')).toBe('/');
+  test('Work lists are roots shared with the wide pages', () => {
+    for (const list of ['/tasks', '/epics', '/workspaces']) {
+      expect(phoneRoute(list, '')).toBeNull();
+      expect(phoneRoute(list, '?filter=')).toBeNull();
+      expect(phoneRoute(list + '/', '')).toBe(list);
+      expect(isPhonePlace(list)).toBeFalse();
+      expect(placesAbove(list, state)).toEqual([]);
+      expect(placeName(list, list + '/1', state)).toBe('Work');
+    }
+  });
+
+  test('keep links to Needs you and filtered lists', () => {
+    expect(phoneRoute('/needs-you', '')).toBe('/');
     expect(phoneRoute('/needs-you', '?filter=E44')).toBe('/epics/44');
     expect(phoneRoute('/tasks', '?filter=two+words')).toBe(findPath('two words'));
     expect(phoneRoute('/find/', '?words=alpha')).toBe('/find?words=alpha');
@@ -407,5 +419,25 @@ describe('Find', () => {
 
   test("leaves out a task's window and workspace, whose page has them", () => {
     expect(find('phone frame')).toEqual(['task 464']);
+  });
+
+  test('linked filters keep matches by workspace number, branch, and words across task fields', () => {
+    const data = {
+      ...state,
+      tasks: [{ ...state.tasks[0], repo: '/src/oodi' }],
+      workspaces: [
+        { ...state.workspaces[0], branch: 'better-labels' },
+        { ...state.workspaces[1], phase: 'cleaned_up' as const },
+      ],
+    };
+    const linked = (words: string) =>
+      findPlaces(createLadder(data), { ...data, sessions: data.allSessions, memberNames: new Map() }, words, true).map(
+        ({ label }) => label,
+      );
+    expect(linked('W1')[0]).toBe('W1');
+    expect(linked('webgpu')).toEqual(['W9']);
+    expect(linked('oodi labels')).toEqual(['T464']);
+    expect(linked('phone frame')).toEqual(['T464']);
+    expect(linked('DESIGN')).toEqual(['E44']);
   });
 });

@@ -168,7 +168,7 @@ export function PhoneTerminals({ send, request }: { send: (message: ClientMessag
     <PhonePage
       place={{
         title: 'Terminals',
-        actions: <NewSheet terminals />,
+        actions: <NewSheet first="session" />,
         children: plain.length > 0 && (
           <Text variant="supporting">
             {plain.length === 1 ? '1 session' : `${plain.length} sessions, last used first`}
