@@ -509,9 +509,10 @@ used for `stepCount` beside the status. Each label is centered under its
 segment when it has at least 4rem. The accessible name lists all steps and
 their states at any width.
 
-Only running segments in these two plots move. Two chevrons cross each
-segment, four columns apart, one column every 92 ms. The dots stay in place
-and change opacity in steps. Set `live` on `ProgressSegments` for the motion
+Only running segments in these two plots move. Chevrons fill each
+segment, one every eight columns at any width, and move right one column
+every 92 ms without a pause. The dots stay in place and change opacity in
+steps. Set `live` on `ProgressSegments` for the motion
 and leave it off for legends. `ui/chevrons.ts` moves all plots with one timer.
 Plots out of view don't use it. Reduced motion and `animations = false` stop
 the timer and show solid dots, so keep states clear from labels or counts.

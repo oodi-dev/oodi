@@ -1,15 +1,19 @@
 /** How long the chevrons rest on each column, in ms. */
 export const CHEVRON_STEP = 92;
 
+/** Columns from one moving chevron to the next. */
+const CHEVRON_SPACING = 8;
+
 /**
  * Opacity of the dots on one chevron at a step. A chevron holds the dots of a
- * segment `width` columns wide with the same `x + |y - 1|`. Two pass, four
- * columns apart, each with a one-column wake.
+ * segment with the same `x + |y - 1|`. Every eighth one is dim, with a
+ * one-column wake, and the pattern moves right without a pause.
  */
-export function chevronOpacity(step: number, chevron: number, width: number) {
-  const behind = (step % (width + 9)) - chevron;
-  if (behind === 0 || behind === 4) return 0.3;
-  if (behind === 1 || behind === 5) return 0.62;
+export function chevronOpacity(step: number, chevron: number) {
+  const offset = (step - chevron) % CHEVRON_SPACING;
+  const behind = offset < 0 ? offset + CHEVRON_SPACING : offset;
+  if (behind === 0) return 0.3;
+  if (behind === 1) return 0.62;
   return 1;
 }
 
