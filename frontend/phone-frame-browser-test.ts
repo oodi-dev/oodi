@@ -1246,6 +1246,8 @@ try {
         () => (window as unknown as { seen: { mounted: number; within: boolean } }).seen,
       );
       assert(seen.within && seen.mounted > 0, JSON.stringify(seen));
+      // The textarea can take focus before the shell is ready for input.
+      await page.locator('[data-pane-terminal]:visible').getByText('$').first().waitFor();
       // Each key as the terminal gets it.
       await page.keyboard.type('stty raw -echo; echo ready; cat -vt');
       await page.keyboard.press('Enter');
