@@ -436,10 +436,10 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
         { keys: ['x', 'X'], label: 'term/kill', disabled: !row || !('process' in row) || !row.process },
         { keys: ['F'], label: 'follow', disabled: usage },
         { keys: ['s'], label: 'sort', disabled: usage },
-        { keys: ['/'], label: usage ? 'filter processes' : 'filter' },
+        { keys: ['/'], label: usage ? `filter ${viewMode}` : 'filter' },
       ],
       View: [
-        { keys: ['tab'], label: usage ? 'processes' : 'panes' },
+        { keys: ['tab'], label: usage ? viewMode : 'panes' },
         { keys: ['V'], label: treeMode ? 'flat' : 'tree', disabled: usage || showingPorts },
         { keys: ['p'], label: showingPorts ? 'processes' : 'ports', disabled: usage },
         ...(showAll ? [{ keys: ['esc'], label: 'show all' }] : []),

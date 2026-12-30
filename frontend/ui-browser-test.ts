@@ -648,6 +648,12 @@ try {
     );
     await page.keyboard.press('p');
     await viewer.getByText(String(usagePort), { exact: true }).first().waitFor();
+    await page.keyboard.press('Tab');
+    await viewer.getByRole('button', { name: 'tab: ports', exact: true }).waitFor();
+    await viewer.getByRole('button', { name: '/: filter ports', exact: true }).click();
+    await viewer.getByRole('button', { name: 'esc: close filter', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await viewer.getByRole('button', { name: 'p: processes', exact: true }).waitFor();
     await page.keyboard.press('p');
     await page.keyboard.press('Escape');
     await viewer.getByRole('button', { name: 'esc: close', exact: true }).waitFor();
