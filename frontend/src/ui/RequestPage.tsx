@@ -3,7 +3,7 @@ import type { Answer } from '../generated/protocol';
 import { Button } from './Button';
 import { TextArea } from './Field';
 import { Choices, Head, Words, pageCard } from './ProblemCard';
-import { SKIP, decide, useQuestionAnswers, type Permission, type Questions } from './requestAnswers';
+import { SKIP, answerChoice, decide, useQuestionAnswers, type Permission, type Questions } from './requestAnswers';
 import { Text } from './Text';
 
 interface Props<Request> {
@@ -78,7 +78,7 @@ function QuestionPage({ request: { questions }, disabled = false, onAnswer, from
                 label,
                 description,
                 pressed: single ? undefined : isPicked(id, label),
-                onClick: () => (single ? onAnswer(fields({ id, text: label })) : pick(question, label)),
+                onClick: () => (single ? onAnswer(answerChoice(id, label)) : pick(question, label)),
               }))}
             />
             {single ? (

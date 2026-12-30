@@ -13,6 +13,12 @@ export const decide = (id: string, reason = ''): Answer => ({
   answers: {},
 });
 
+export const answerChoice = (id: string, label: string): Answer => ({
+  ...SKIP,
+  answers: { [id]: label },
+  selections: {},
+});
+
 /** What is picked and written so far, for a card and a page alike. */
 export function useQuestionAnswers(questions: Question[]) {
   // IDs can be arbitrary form field names, including Object properties.

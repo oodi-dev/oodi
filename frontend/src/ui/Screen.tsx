@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Bot,
   ChevronLeft,
   Layers,
   Inbox,
@@ -148,7 +149,7 @@ export function Place({ id, context, title, headingLabel, actions, state, childr
   );
 }
 
-const tabs = { Now: Inbox, Work: Layers, Terminals: SquareTerminal, Find: Search };
+const tabs = { Now: Inbox, Agents: Bot, Work: Layers, Terminals: SquareTerminal, Find: Search };
 export type ScreenTab = keyof typeof tabs;
 
 interface ScreenTabsProps {

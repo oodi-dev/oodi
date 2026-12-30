@@ -1,0 +1,203 @@
+import { Bot, Rows3 } from 'lucide-react';
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
+import { useLocation } from 'react-router-dom';
+import type { PaneSnapshot } from '../../generated/protocol';
+import { useChat } from '../../hooks/useChat';
+import { useLadderState } from '../../hooks/useLadderState';
+import { AGENT_GROUP_LABELS, formatSince, groupAgents } from '../../lib/agentGroups';
+import { cliLabel } from '../../lib/agents';
+import { chatConnection } from '../../lib/chat/connection';
+import { paneOwner } from '../../lib/needsYou';
+import { paneIdsInOrder } from '../../state/layout';
+import { findPaneState, useStore } from '../../state/store';
+import { AgentRow } from '../../ui/AgentRow';
+import { IconButton } from '../../ui/Button';
+import { EmptyState } from '../../ui/EmptyState';
+import { LoadingText } from '../../ui/LoadingText';
+import { Text } from '../../ui/Text';
+import { AGENTS } from '../AgentIcon';
+import { useSettled } from './AgentAsk';
+import { PhoneTabs } from './PhoneBar';
+import { NewSheet } from './PhoneNew';
+import { PhonePage, PhoneSection } from './PhonePage';
+import { useLastLines } from './useLastLine';
+import { useOverviewTime, useStill } from './useOverview';
+
+const OUTPUT = 'oodi-phone-agent-output';
+
+function showOutput() {
+  try {
+    return localStorage.getItem(OUTPUT) !== 'off';
+  } catch {
+    return true;
+  }
+}
+
+export function PhoneAgents() {
+  const [output, setOutput] = useState(showOutput);
+  const toggle = () => {
+    setOutput(!output);
+    try {
+      localStorage.setItem(OUTPUT, output ? 'off' : 'on');
+    } catch {
+      // Storage can be unavailable.
+    }
+  };
+  const { state, now } = useStill({ state: useLadderState(), now: useOverviewTime() });
+  const [creating, setCreating] = useState(false);
+  const covered = !!useLocation().state?.level || creating;
+  const connected = useStore((s) => s.controlConnectionState === 'connected');
+  const entries = state.allSessions.flatMap((session) =>
+    session.windows.flatMap((win) =>
+      win.panes.filter((pane) => state.agentPanes.has(pane.id)).map((pane) => ({ session, win, pane })),
+    ),
+  );
+  const groups = groupAgents(
+    entries,
+    (item) => item.pane.agent_status.state,
+    (item) => item.pane.agent_since,
+  );
+  const needs = groups.find(([group]) => group === 'blocked')?.[1].length ?? 0;
+  const working = groups.find(([group]) => group === 'working')?.[1].length ?? 0;
+  return (
+    <PhonePage
+      place={{
+        title: 'Agents',
+        actions: (
+          <>
+            {!!working && (
+              <IconButton
+                label="Show output"
+                tooltip={false}
+                aria-pressed={output}
+                icon={<Rows3 />}
+                className="min-h-11 min-w-11"
+                onClick={toggle}
+              />
+            )}
+            <NewSheet first="chat" onOpenChange={setCreating} />
+          </>
+        ),
+        children: !!entries.length && (
+          <Text variant="supporting">
+            {working} working, {needs} {needs === 1 ? 'needs' : 'need'} you
+          </Text>
+        ),
+      }}
+      bar={<PhoneTabs current="Agents" />}
+    >
+      {!entries.length &&
+        (connected ? (
+          <EmptyState
+            className="flex-1"
+            title="No live agents"
+            actions={<NewSheet first="chat" label="Start an agent" />}
+          />
+        ) : (
+          <LoadingText>Loading agents…</LoadingText>
+        ))}
+      {groups.map(([group, items]) => (
+        <PhoneSection
+          key={group}
+          title={group === 'blocked' ? 'Needs you' : AGENT_GROUP_LABELS[group]}
+          count={items.length}
+        >
+          {items.map(({ session, win, pane }) => {
+            const ws = state.workspaces.find((w) => w.window_id === win.id && w.phase !== 'cleaned_up');
+            const { owner, title, role } = paneOwner(pane, ws, state.epics, state.tasks);
+            const { agent, message, background } = pane.agent_status;
+            const name = agent ? cliLabel(agent) : 'Agent';
+            const Logo = (agent && AGENTS.get(agent)?.logo) || Bot;
+            const context = [
+              owner,
+              owner ? name : win.name,
+              role !== 'Agent' && role !== 'Planner' && role,
+              win.panes.length > 1 && `Pane ${paneIdsInOrder(win.layout).indexOf(pane.id)}`,
+            ]
+              .filter(Boolean)
+              .join(' · ');
+            const props = {
+              logo: <Logo aria-hidden className="size-5" />,
+              title: title || `${name} in ${session.name}`,
+              context,
+              age: pane.agent_since == null ? undefined : formatSince(pane.agent_since, now),
+              message: message || background,
+              onOpen: () => {
+                const current = useStore.getState();
+                if (current.agentPanes.has(pane.id)) current.navigateToPane(pane.id);
+              },
+            };
+            if (group === 'blocked' && pane.chat) return <Asking key={pane.id} pane={pane} {...props} />;
+            if (group === 'working' && output)
+              return <Working key={pane.id} pane={pane} visible={!covered && connected} {...props} />;
+            return <AgentRow key={pane.id} {...props} />;
+          })}
+        </PhoneSection>
+      ))}
+    </PhonePage>
+  );
+}
+
+type RowProps = ComponentProps<typeof AgentRow> & { pane: PaneSnapshot };
+
+function Working({ pane, visible, ...props }: RowProps & { visible: boolean }) {
+  const ref = useRef<HTMLLIElement>(null);
+  const [inView, setInView] = useState(false);
+  useEffect(() => {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        setInView(entry.isIntersecting && entry.intersectionRatio > 0);
+      },
+      { threshold: 0.001 },
+    );
+    observer.observe(ref.current!);
+    return () => observer.disconnect();
+  }, []);
+  const output = useLastLines(visible && inView ? pane.id : null);
+  return <AgentRow {...props} ref={ref} output={output} />;
+}
+
+function Asking({ pane, ...props }: RowProps) {
+  const { view, connected } = useChat(pane.id);
+  const control = useStore((s) => s.controlConnectionState === 'connected');
+  const connection = chatConnection(pane.id);
+  // Chat views mutate in place. Hold the occurrence, not the view or the reusable request ID.
+  const { row, more } = useStill({ row: view?.pending[0], more: Math.max(0, (view?.pending.length ?? 0) - 1) });
+  const settled = useSettled(row);
+  const ready =
+    row &&
+    settled &&
+    control &&
+    connected &&
+    view?.live &&
+    view.id === pane.chat?.id &&
+    view.pending[0] === row &&
+    !connection.isAnswering(row);
+  // A press that began while disabled cannot become an answer.
+  const pressedReady = useStill(!!ready);
+  return (
+    <AgentRow
+      {...props}
+      request={row}
+      more={more}
+      onAnswer={
+        ready && pressedReady
+          ? (answer) => {
+              const state = useStore.getState();
+              const live = findPaneState(state, pane.id);
+              if (
+                state.controlConnectionState === 'connected' &&
+                state.agentPanes.has(pane.id) &&
+                live?.agent_status.state === 'blocked' &&
+                live.chat?.id === view.id &&
+                connection.state.view?.live &&
+                connection.state.view.pending[0] === row
+              )
+                connection.answer(row, answer);
+            }
+          : undefined
+      }
+    />
+  );
+}

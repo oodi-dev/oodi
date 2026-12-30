@@ -225,6 +225,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Tabs`, `TabList`, `Tab`, `TabPanel` | Views in one place |
 | `AppShell` | The app's window: the navigation beside the page |
 | `Screen`, `Place`, `ScreenBar`, `BackButton` | One place on a phone: where it is and its state, the content, and Back with at most one action |
+| `AgentRow` | A phone agent with a three-line output preview or a short request with choices |
 | `ScreenTabs` | Root pages on a phone, with the current page and the count of things that need you |
 | `PaneLayout` | A small drawing of a split window with its shown pane filled |
 | `KeyRow` | The keys a phone's keyboard lacks, above it |
