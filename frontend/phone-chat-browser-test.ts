@@ -525,14 +525,26 @@ try {
         await button(header, 'Chat').tap();
         await button(header, 'Terminal').waitFor();
       });
-      await step(name + ' the ended and failed chat messages fit beside Go to at 320px', async () => {
+      await step(name + ' chat prompts fit beside Go to at 320px and on its side', async () => {
         await ready();
         await input(page).blur();
-        await page.setViewportSize(sizes[0]);
         const goTo = button(chat(page), 'Go to');
-        await goTo.waitFor();
-        await settled(page);
-        assert(await goTo.locator('svg').isHidden());
+        const prompt = async (full: string, short: string) => {
+          for (const [size, text] of [[{ width: 568, height: 320 }, short], [sizes[0], full]] as const) {
+            await page.setViewportSize(size);
+            await goTo.waitFor();
+            await settled(page);
+            assert(await goTo.locator('svg').isHidden());
+            const label = chat(page).locator('[data-chat-input]').getByText(text, { exact: true });
+            await label.waitFor();
+            assert.equal(await input(page).getAttribute('aria-placeholder'), full);
+            assert(await label.evaluate((el) => {
+              const box = el.parentElement!;
+              return box.scrollWidth <= box.clientWidth;
+            }), text);
+          }
+        };
+        await prompt('Message Codex', 'Message');
         for (const [failed, text] of [[false, 'Agent stopped'], [true, 'Start failed']] as const) {
           await page.evaluate(
             async ({ id, failed }) => {
@@ -556,10 +568,7 @@ try {
             },
             { id: codex, failed },
           );
-          const label = chat(page).locator('[data-chat-input]').getByText(text, { exact: true });
-          await label.waitFor();
-          assert.equal(await input(page).getAttribute('aria-placeholder'), text);
-          assert(await label.evaluate((el) => el.scrollWidth <= el.clientWidth), text);
+          await prompt(text, failed ? 'Failed' : 'Stopped');
         }
         await page.setViewportSize(portrait);
       });

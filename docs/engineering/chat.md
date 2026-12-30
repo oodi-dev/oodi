@@ -516,9 +516,11 @@ mounted and focusable after the chat ends (`readOnly` and `aria-disabled`, not
 `disabled`), as Ctrl+C and Ctrl+D close the pane from it.
 
 In a [phone window](frontend.md#phones), Back and Go to sit beside the box
-until the keyboard opens. Then Send takes their place. The placeholder always
-uses the short agent name to fit beside Go to. The header uses the full
-display name. Leave out prompt suggestions. For a question, the
+until the keyboard opens. Then Send takes their place. The placeholder
+uses the short agent name. With less than 20rem of chat width beside
+the place column, show just Message or Answer next to Go to. Keep the
+agent name in the accessible prompt and the full display name in the
+header. Leave out prompt suggestions. For a question, the
 same box takes a written answer. Each request occurrence has its own draft
 keyed by chat and sequence number. Images stay with the message. Permissions
 keep their own decisions.
