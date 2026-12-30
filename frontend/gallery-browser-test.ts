@@ -1258,7 +1258,41 @@ try {
   await step('timeline patterns, adjacent buttons and forced colors', async () => {
     await show('Timeline');
     const legend = main.locator('[data-timeline-legend] svg[aria-hidden="true"]');
-    const patterns = await legend.evaluateAll(plots => plots.map(plot => plot.querySelector('path')!.getAttribute('d')));
+    /** The dots of a plot's levels, as `column row`, and how the unlit ones look. */
+    const read = (plots: Locator) => plots.evaluateAll(plots => plots.map(plot => {
+      const { width, height } = (plot as SVGSVGElement).viewBox.baseVal;
+      const level = (name: string) => {
+        const path = plot.querySelector(`path[data-level="${name}"]`);
+        const dots = [...(path?.getAttribute('d') ?? '').matchAll(/M([\d.]+) ([\d.]+)/g)];
+        return dots.map(([, x, y]) => `${Math.floor(Number(x) / 3)} ${Math.floor(Number(y) / 3)}`);
+      };
+      const unlit = plot.querySelector('path[data-level="unlit"]');
+      return {
+        cols: Math.round(width / 3), rows: Math.round(height / 3), lit: level('lit'), unlit: level('unlit'),
+        look: unlit && [getComputedStyle(unlit).stroke, unlit.getAttribute('stroke-opacity')],
+      };
+    }));
+    const neutral = await main.evaluate(el => {
+      const sample = el.appendChild(document.createElement('span'));
+      sample.className = 'text-primary';
+      const { color } = getComputedStyle(sample);
+      sample.remove();
+      return color;
+    });
+    /** Every column has all rows once, either lit or unlit, and the same ones lit as the others. */
+    const checkPlots = (plots: Awaited<ReturnType<typeof read>>, wait: number[]) => plots.forEach((plot, i) => {
+      const { cols, rows, lit, unlit, look } = plot;
+      assert.equal(rows, wait.includes(i) ? 2 : 5, `rows of plot ${i}`);
+      const all = Array.from({ length: cols * rows }, (_, i) => `${Math.floor(i / rows)} ${i % rows}`);
+      assert.deepEqual([...lit, ...unlit].sort(), all.sort(), `plot ${i}`);
+      const first = lit.filter(dot => dot.startsWith('0 ')).length;
+      assert(first > 0 && lit.length === first * cols, `lit rows of plot ${i}`);
+      if (wait.includes(i)) assert.equal(unlit.length, 0);
+      if (unlit.length) assert.deepEqual(look, [neutral, '0.13'], `unlit dots of plot ${i}`);
+    });
+    const legends = await read(legend);
+    checkPlots(legends, [10]);
+    const patterns = legends.map(({ lit }) => lit.join());
     assert.equal(patterns.length, 12);
     assert.equal(new Set(patterns).size, 9, 'only research, revise and the restart sample repeat a pattern');
     const arrows = main.getByRole('group', { name: 'Delivery' }).locator('[data-timeline-continues]');
@@ -1273,9 +1307,16 @@ try {
     }
     const short = main.getByRole('group', { name: 'Short steps' }).getByRole('button');
     assert.equal(await short.count(), 6);
+    const steps = await read(short.locator('svg[aria-hidden="true"]'));
+    checkPlots(steps, []);
+    assert(steps.filter(({ cols }) => cols === 1).length >= 2, 'steps of one column');
+    const delivery = main.getByRole('group', { name: 'Delivery' }).locator('button svg[viewBox$=" 15"], button svg[viewBox$=" 6"]');
+    const bars = await read(delivery);
+    assert.equal(bars.filter(({ rows }) => rows === 2).length, 1, 'the wait');
+    checkPlots(bars, [bars.findIndex(({ rows }) => rows === 2)]);
     const boxes = await short.evaluateAll(buttons => buttons.map(button => {
       const { left, right } = button.getBoundingClientRect();
-      return { left, right, dots: button.querySelector('svg[aria-hidden="true"] path')?.getAttribute('d') };
+      return { left, right, dots: button.querySelector('svg[aria-hidden="true"] path[data-level="lit"]')?.getAttribute('d') };
     }));
     boxes.forEach(({ left, right, dots }, i) => {
       assert(dots && right > left);
