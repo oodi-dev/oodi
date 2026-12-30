@@ -73,6 +73,17 @@ export class Trail {
     this.save();
   }
 
+  /** Distance back to the nearest matching entry, without crossing an unknown one. */
+  stepsBackTo(matches: (path: string) => boolean): number {
+    const index = indexOf(this.history.state);
+    for (let i = index - 1; i >= 0; i--) {
+      const entry = this.entries[i];
+      if (!entry) break;
+      if (matches(entry.path)) return index - i;
+    }
+    return 0;
+  }
+
   /** Where the browser's Back goes, if this tab knows. */
   previous(): TrailEntry | null {
     const index = indexOf(this.history.state);

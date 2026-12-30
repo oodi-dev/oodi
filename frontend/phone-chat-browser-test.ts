@@ -293,8 +293,9 @@ try {
             const box = input(page);
             const row = chat(page).locator('[data-chat-composer-row]');
             assert.equal(await box.getAttribute('aria-placeholder'), 'Answer codex');
-            assert.equal(await row.getByRole('button').count(), 1);
+            await button(row, 'Go to').waitFor();
             assert.deepEqual(await row.locator('button, textarea').evaluateAll((all) => all.map((el) => el.tagName)), [
+              'BUTTON',
               'BUTTON',
               'TEXTAREA',
             ]);
@@ -312,6 +313,7 @@ try {
             assert(await hasFocus(box));
             await keyboard(page, size, true);
             assert.equal(await back(page).count(), 0);
+            assert.equal(await button(row, 'Go to').count(), 0);
             assert.equal(await row.getByRole('button').count(), 1);
             assert(await button(row, 'Send').isDisabled());
             await box.fill('Amber');

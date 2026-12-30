@@ -1,11 +1,13 @@
 import { Ellipsis, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Button, IconButton } from '../Button';
+import { Dialog } from '../Dialog';
 import { PaneMap } from '../PaneMap';
 import { Heading, Text } from '../Text';
 import {
   BackButton,
   DoneButton,
+  GoToButton,
   KeyRow,
   Place,
   Screen,
@@ -51,6 +53,7 @@ function Tabs({ start, needs }: { start: ScreenTab; needs: number }) {
 }
 
 export default function Screens() {
+  const [goTo, setGoTo] = useState(false);
   const [ctrl, setCtrl] = useState(false);
   const [last, setLast] = useState('None yet');
   return (
@@ -116,7 +119,8 @@ export default function Screens() {
           }
           bar={
             <ScreenBar>
-              <BackButton to="E44" onClick={() => {}} />
+              <BackButton compact to="E44" onClick={() => {}} />
+              <GoToButton quiet onClick={() => setGoTo(true)} />
               <Button size="lg" className="min-h-11">
                 Open chat
               </Button>
@@ -128,6 +132,15 @@ export default function Screens() {
           </Text>
         </Screen>
       </div>
+      <Dialog title="Go to" sheet open={goTo} onClose={() => setGoTo(false)} flush>
+        <Heading level={3} className="px-4 pt-3">
+          Above this
+        </Heading>
+        <Button variant="ghost" className="min-h-11" onClick={() => setGoTo(false)}>
+          E44 oodi - design system
+        </Button>
+        <ScreenTabs needs={3} onChoose={() => setGoTo(false)} />
+      </Dialog>
       <Heading level={3}>A session without a task</Heading>
       <div className="max-w-sm">
         <Place

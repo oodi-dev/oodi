@@ -1,6 +1,7 @@
 import {
   ArrowDown,
   ArrowLeft,
+  ArrowLeftRight,
   ArrowRight,
   ArrowUp,
   ChevronLeft,
@@ -12,7 +13,7 @@ import {
 import type { ComponentProps, ReactNode, Ref } from 'react';
 import { computeRectsAndDividers } from '../state/layout';
 import type { LayoutNode } from '../state/types';
-import { Button } from './Button';
+import { BaseButton, Button } from './Button';
 import { cn } from './cn';
 import { useKeyboardOpen } from './keyboard';
 import { StateDot, type DotShape } from './StateDot';
@@ -152,7 +153,7 @@ const tabs = { Now: Inbox, Work: Layers, Terminals: SquareTerminal, Find: Search
 export type ScreenTab = keyof typeof tabs;
 
 interface ScreenTabsProps {
-  current: ScreenTab;
+  current?: ScreenTab;
   needs: number;
   onChoose: (tab: ScreenTab) => void;
 }
@@ -191,28 +192,43 @@ export function ScreenTabs({ current, needs, onChoose }: ScreenTabsProps) {
   );
 }
 
-/** Back, and at most one action. */
+/** Controls in the thumb’s reach. */
 export function ScreenBar({ children }: { children: ReactNode }) {
-  return <div className="flex items-center justify-between gap-2 px-3 py-2">{children}</div>;
+  return <div className="@container/bar flex items-center justify-between gap-2 px-3 py-2">{children}</div>;
+}
+
+export function GoToButton({ quiet, onClick }: { quiet?: boolean; onClick: () => void }) {
+  return (
+    <Button
+      variant={quiet ? 'ghost' : 'secondary'}
+      className="min-h-11 px-2"
+      icon={<ArrowLeftRight className="@max-xs/bar:hidden" />}
+      aria-haspopup="dialog"
+      onClick={onClick}
+    >
+      Go to
+    </Button>
+  );
 }
 
 export interface BackButtonProps extends Pick<ComponentProps<'button'>, 'onClick'> {
   /** What it goes back to, such as `Now` or `E44`. */
   to: string;
+  compact?: boolean;
 }
 
-export function BackButton({ to, onClick }: BackButtonProps) {
+export function BackButton({ to, compact = false, onClick }: BackButtonProps) {
   return (
-    <Button
+    <BaseButton
       size="lg"
       variant="ghost"
-      className="-ms-2 min-h-11 min-w-11 shrink"
-      icon={<ChevronLeft />}
+      className={cn('-ms-2 min-h-11 min-w-11 shrink', compact && 'px-2')}
       aria-label={`Back to ${to}`}
       onClick={onClick}
     >
-      {to}
-    </Button>
+      <ChevronLeft />
+      <span className={compact ? 'wrap-anywhere whitespace-normal' : 'truncate'}>{to}</span>
+    </BaseButton>
   );
 }
 

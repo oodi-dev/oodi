@@ -21,7 +21,7 @@ export const TERMINALS_PATH = '/terminals';
 export const PHONE_TABS = { Now: '/', Work: '/epics', Terminals: TERMINALS_PATH, Find: FIND_PATH } as const;
 export const workKind = (pathname: string) =>
   (Object.keys(LIST_PAGE_TITLES) as ListPage[]).find((kind) => pathname === `/${kind}`);
-const rootName = (pathname: string) =>
+export const rootName = (pathname: string) =>
   workKind(pathname) ? 'Work' : Object.entries(PHONE_TABS).find(([, path]) => path === pathname)?.[0];
 /** Those that only phones have. */
 export const isPhonePlace = (pathname: string) =>

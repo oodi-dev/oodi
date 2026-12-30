@@ -501,7 +501,7 @@ export function App() {
       <ConnectionBanner retry={retry} />
       <NotificationToasts />
       <KeyOverlay />
-      <PhoneDialogs>
+      <PhoneDialogs send={send}>
         <AppInner send={send} request={request} />
       </PhoneDialogs>
     </HistoryRouter>

@@ -1,19 +1,31 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { ChevronLeft } from 'lucide-react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { useArmedKeys } from '../../hooks/useArmedKeys';
 import { usePlaceEntry } from '../../hooks/useLevel';
 import { useLadderState } from '../../hooks/useLadderState';
 import { needsYouItems } from '../../lib/needsYou';
-import { PHONE_TABS, placeAbove, placeName, placesAbove, workKind } from '../../lib/phonePlaces';
-import { leavePlace, levelNow, noteStep, placeNow, steps, type Entry } from '../../lib/steps';
+import { MORE_PATH, PHONE_TABS, placeAbove, placeName, placesAbove, rootName, workKind } from '../../lib/phonePlaces';
+import { entryNow, leavePlace, levelNow, noteStep, placeNow, steps, type Entry } from '../../lib/steps';
 import { pressKey, takesKeys } from '../../lib/touchKeys';
 import { tabTrail } from '../../lib/trail';
+import type { ClientMessage } from '../../protocol/messages';
 import { useStore } from '../../state/store';
+import { IconButton } from '../../ui/Button';
 import { DialogOver } from '../../ui/Dialog';
 import { useKeyboardOpen } from '../../ui/keyboard';
-import { ChevronLeft } from 'lucide-react';
-import { IconButton } from '../../ui/Button';
-import { BackButton, KeyRow, ScreenBar, ScreenTabs, type ScreenTab } from '../../ui/Screen';
+import { BackButton, GoToButton as GoToTrigger, KeyRow, ScreenBar, ScreenTabs, type ScreenTab } from '../../ui/Screen';
+import { PhoneGoTo } from './PhoneGoTo';
 
 /** Notes where this tab goes, and puts the levels above a page it opened with under it. */
 export function usePhoneTrail(phone: boolean) {
@@ -38,29 +50,40 @@ export function usePhoneTrail(phone: boolean) {
 export function useSwitchRoot() {
   const navigate = useNavigate();
   const { key, type } = usePlaceEntry();
-  const { pathname, search, state } = useLocation();
-  const previous = state as Entry['usr'];
-  const workPath = workKind(pathname) ? pathname : previous?.workPath;
-  const switchRoot = (to: string, { focusKind = false } = {}) => {
-    if (pathname === to && !search) return;
-    const tabKeys = { ...previous?.tabKeys };
-    tabKeys[pathname] ??= key;
+  const { state } = useLocation();
+  const switchRoot = (path: string, { focusKind = false, tab = false } = {}) => {
+    // Go to shares the tabs' one entry. Read its keys only once we get there.
+    const replace = () => {
+      const { pathname, search } = window.location;
+      const previous = entryNow()?.usr;
+      const workPath = workKind(pathname) ? pathname : previous?.workPath;
+      const to = tab && path === PHONE_TABS.Work && workPath ? workPath : path;
+      if (pathname === to && !search) return;
+      const tabKeys = { ...previous?.tabKeys };
+      if (rootName(pathname)) tabKeys[pathname] ??= placeNow();
+      navigate(to, { replace: true, state: { tabKeys, workPath, focusKind } });
+    };
     steps.after(() => {
       // A dialog may just have closed, with its entry still on top.
       if (levelNow()?.place === key) navigate(-1);
       steps.after(() => {
-        if (placeNow() === key) navigate(to, { replace: true, state: { tabKeys, workPath, focusKind } });
+        if (placeNow() !== key) return;
+        if (tab && !rootName(window.location.pathname)) {
+          const depth = tabTrail().stepsBackTo((path) => !!rootName(path.split('?')[0]));
+          if (depth) navigate(-depth);
+        }
+        steps.after(replace);
       });
     });
   };
-  return { switchRoot, workPath, focusKind: type === 'REPLACE' && previous?.focusKind };
+  return { switchRoot, focusKind: type === 'REPLACE' && (state as Entry['usr'])?.focusKind };
 }
 
-export function PhoneTabs({ current, needs }: { current: ScreenTab; needs?: number }) {
-  const { switchRoot, workPath } = useSwitchRoot();
+export function PhoneTabs({ current, needs }: { current?: ScreenTab; needs?: number }) {
+  const { switchRoot } = useSwitchRoot();
   const count = useStore((s) => needs ?? needsYouItems(s.tasks, s.allSessions).count);
-  if (useKeyboardOpen()) return null;
-  const choose = (tab: ScreenTab) => switchRoot(tab === 'Work' && workPath ? workPath : PHONE_TABS[tab]);
+  if (useKeyboardOpen() && current) return null;
+  const choose = (tab: ScreenTab) => switchRoot(PHONE_TABS[tab], { tab: true });
   return <ScreenTabs current={current} needs={count} onChoose={choose} />;
 }
 
@@ -74,7 +97,7 @@ export function PhoneBack({ compact }: { compact?: boolean }) {
   const previous = tabTrail().previous();
   const to = placeName(previous?.path ?? up, path, state, previous?.pane);
   const back = () => leavePlace(navigate, up);
-  return compact ? (
+  return compact || to.length > 10 ? (
     <IconButton
       className="min-h-11 min-w-11"
       label={`Back to ${to}`}
@@ -83,16 +106,31 @@ export function PhoneBack({ compact }: { compact?: boolean }) {
       onClick={back}
     />
   ) : (
-    <BackButton to={to} onClick={back} />
+    <BackButton compact to={to} onClick={back} />
   );
 }
 
-/** Names the place for the dialogs over it, whose Back goes to it. */
-export function PhoneDialogs({ children }: { children: ReactNode }) {
-  const { pathname, search } = useLocation();
+const GoTo = createContext(() => {});
+export const useOpenGoTo = () => useContext(GoTo);
+
+export function GoToButton({ quiet = false }: { quiet?: boolean }) {
+  return <GoToTrigger quiet={quiet} onClick={useOpenGoTo()} />;
+}
+
+/** Both the window name and the bar open the same sheet, including in a chat. */
+export function PhoneDialogs({ children, send }: { children: ReactNode; send: (message: ClientMessage) => void }) {
+  const { pathname, search, key } = useLocation();
   const path = pathname + search;
   const state = useLadderState();
-  return <DialogOver value={placeName(path, path, state)}>{children}</DialogOver>;
+  const [open, setOpen] = useState<string | null>(null);
+  const show = useCallback(() => setOpen(key), [key]);
+  if (open !== null && open !== key) setOpen(null);
+  return (
+    <DialogOver value={placeName(path, path, state)}>
+      <GoTo value={show}>{children}</GoTo>
+      {open === key && <PhoneGoTo send={send} onClose={() => setOpen(null)} tabs={<PhoneTabs />} />}
+    </DialogOver>
+  );
 }
 
 const subscribeFocus = (changed: () => void) => {
@@ -121,15 +159,19 @@ export function PhoneKeys() {
   return <KeyRow ctrl={ctrl} onCtrlChange={setCtrl} onKey={press} />;
 }
 
-/** A place's bar: Back and its action, or a terminal's keys. None beside a text field's keyboard, which needs the room. */
+/** A place's bar: Back, Go to and its action, or a terminal's keys. None beside a text field's keyboard, which needs the room. */
 export function usePhoneBar(action?: ReactNode): ReactNode {
+  const { pathname } = useLocation();
   const keyboard = useKeyboardOpen();
   const terminal = useFocused(typesInTerminal);
   if (keyboard) return terminal ? <PhoneKeys /> : null;
   return (
     <ScreenBar>
       <PhoneBack />
-      {action}
+      <div className="flex shrink-0 items-center gap-1">
+        {pathname !== MORE_PATH && <GoToButton quiet={!!action} />}
+        {action}
+      </div>
     </ScreenBar>
   );
 }

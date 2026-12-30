@@ -7,16 +7,8 @@ import { useWindowOrder } from '../../hooks/useWindowOrder';
 import { hideSurface } from '../../lib/hideSurface';
 import { ladderOf } from '../../lib/ladder';
 import { openPlace } from '../../lib/openPlace';
-import {
-  paneParts,
-  paneState,
-  shownPane,
-  showsTerminal,
-  taskPlace,
-  terminalPath,
-  windowPlace,
-} from '../../lib/phonePlaces';
-import { unfinished } from '../../lib/tasks';
+import { paneParts, shownPane, showsTerminal, terminalPath, windowPlace } from '../../lib/phonePlaces';
+import { takesKeys } from '../../lib/touchKeys';
 import { tabTrail } from '../../lib/trail';
 import { sessionPath } from '../../lib/views';
 import type { SessionSnapshot, WindowSnapshot } from '../../generated/protocol';
@@ -24,14 +16,12 @@ import type { ClientMessage } from '../../protocol/messages';
 import { paneSurface, useStore } from '../../state/store';
 import { Button } from '../../ui/Button';
 import { useKeyboardOpen } from '../../ui/keyboard';
-import { Menu, MenuGroup, MenuItem } from '../../ui/Menu';
 import { DoneButton, Place } from '../../ui/Screen';
-import { StateDot } from '../../ui/StateDot';
 import { StripTab, TabStrip } from '../../ui/TabStrip';
 import { Text } from '../../ui/Text';
 import { PhoneChatSettings } from '../ChatSurface';
 import { PaneItems } from '../PaneItems';
-import { usePhoneBar } from './PhoneBar';
+import { useOpenGoTo, usePhoneBar } from './PhoneBar';
 
 interface Props {
   session: SessionSnapshot;
@@ -40,6 +30,12 @@ interface Props {
 }
 
 export function PhoneWindowPlace({ session, window, send }: Props) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    // A turn can briefly unmount the phone header while the terminal keeps typing.
+    if (!takesKeys(document.activeElement) && !document.activeElement?.matches('textarea, input'))
+      heading.current?.focus({ preventScroll: true });
+  }, [window.id]);
   const state = useLadderState();
   const keyboard = useKeyboardOpen();
   const pane = shownPane(window);
@@ -55,6 +51,7 @@ export function PhoneWindowPlace({ session, window, send }: Props) {
   const latexOpen = useStore((s) => !!paneId && s.latexPanes.has(paneId));
   return (
     <Place
+      headingRef={heading}
       {...windowPlace(session, window, state, !!chat)}
       actions={
         window.panes.length > 1 && (
@@ -65,7 +62,7 @@ export function PhoneWindowPlace({ session, window, send }: Props) {
       }
     >
       <div className="flex items-center justify-between gap-2">
-        <Windows session={session} window={window} send={send} agent={chat?.agent} />
+        <WindowName session={session} window={window} agent={chat?.agent} />
         {chat && pane ? (
           <div className="flex shrink-0 items-center gap-1 -me-3">
             <Button className="min-h-11 min-w-11" onClick={() => navigate(terminalPath(pathname))}>
@@ -153,95 +150,31 @@ function WindowStrip({ session, window, send }: Props) {
   );
 }
 
-/** The window's name, which opens the others. One takes this one's place, so Back still leaves. */
-function Windows({ session, window, send, agent }: Props & { agent?: string }) {
-  const state = useLadderState();
-  const navigate = useNavigate();
+function WindowName({ session, window, agent }: Pick<Props, 'session' | 'window'> & { agent?: string }) {
+  const open = useOpenGoTo();
   const parts = paneParts(session, window);
   const label = agent ? `Chat with ${agent}${window.panes.length > 1 ? ' · ' + parts[2] : ''}` : parts.join(' › ');
-  const ladder = ladderOf(state);
-  const replace = (path: string) => navigate(path, { replace: true });
-  const here = <Text variant="supporting">Here</Text>;
-  const windows = state.allSessions.flatMap((item) => item.windows.map((win) => ({ session: item, win })));
-  const taskWindows = state.tasks
-    .filter(unfinished)
-    .sort((a, b) => b.id - a.id)
-    .flatMap((task) => {
-      const workspace = state.workspaces.find((item) => item.id === task.workspace && item.phase !== 'cleaned_up');
-      const at = workspace && windows.find(({ win }) => win.id === workspace.window_id);
-      return at ? [{ task, ...at }] : [];
-    });
-  const others = windows.filter(({ win }) => !taskWindows.some((item) => item.win.id === win.id));
-  const open = (win: WindowSnapshot) => {
-    const step = ladder.step({ kind: 'window', id: win.id });
-    if (step) openPlace(ladder, step, send, replace);
-  };
   return (
-    <Menu
-      sheet
-      label="Go to another window"
-      trigger={
-        <Button
-          variant="ghost"
-          className="-ms-3 min-h-11 max-w-full shrink justify-start"
-          aria-label={`${agent ? label : parts.join(', ')}. Go to another window`}
-          data-phone-windows
-        >
-          {/* Laid out by itself, as a button's own label is cut off. */}
-          <span className="flex items-center gap-1.5">
-            <Text
-              variant={agent ? 'supporting' : 'compact'}
-              color="secondary"
-              mono={!agent}
-              className="text-start wrap-anywhere whitespace-normal"
-            >
-              {label}
-            </Text>
-            <ChevronDown aria-hidden />
-          </span>
-        </Button>
-      }
+    <Button
+      variant="ghost"
+      className="-ms-3 min-h-11 max-w-full shrink justify-start"
+      aria-label={`${agent ? label : parts.join(', ')}. Go to another place`}
+      aria-haspopup="dialog"
+      onClick={open}
     >
-      <PaneItems session={session} window={window} send={send} />
-      {taskWindows.length > 0 && (
-        <MenuGroup label="Tasks">
-          {taskWindows.map(({ task, session: at, win }) => {
-            const place = taskPlace(task, state);
-            return (
-              <MenuItem
-                key={task.id}
-                wraps
-                icon={<StateDot shape={place.state!.shape} label={place.state!.label} />}
-                description={`${at.name} › ${win.name}`}
-                meta={win.id === window.id && here}
-                onClick={() => open(win)}
-              >
-                {`${place.id} ${task.title}`}
-              </MenuItem>
-            );
-          })}
-        </MenuGroup>
-      )}
-      {others.length > 0 && (
-        <MenuGroup label="Not part of a running task">
-          {others.map(({ session: at, win }) => {
-            const { shape, label } = paneState(shownPane(win), state.agentPanes);
-            return (
-              <MenuItem
-                key={win.id}
-                wraps
-                icon={<StateDot shape={shape} />}
-                description={label}
-                meta={win.id === window.id && here}
-                onClick={() => open(win)}
-              >
-                {`Session ${at.name}, window ${win.name}`}
-              </MenuItem>
-            );
-          })}
-        </MenuGroup>
-      )}
-    </Menu>
+      {/* Laid out by itself, as a button's own label is cut off. */}
+      <span className="flex items-center gap-1.5">
+        <Text
+          variant={agent ? 'supporting' : 'compact'}
+          color="secondary"
+          mono={!agent}
+          className="text-start wrap-anywhere whitespace-normal"
+        >
+          {label}
+        </Text>
+        <ChevronDown aria-hidden />
+      </span>
+    </Button>
   );
 }
 
@@ -315,7 +248,7 @@ export function TypeButton({ terminalId }: { terminalId: string }) {
   return (
     <Button
       size="lg"
-      className="min-h-11 min-w-32"
+      className="min-h-11 min-w-20"
       // Else the press itself moves the focus after the click's.
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => {

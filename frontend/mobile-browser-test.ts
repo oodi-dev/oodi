@@ -580,7 +580,7 @@ try {
   await write(page, '\x1b[?1049l');
 
   section('one pane');
-  // Phones show only the active pane; the window's name selects another.
+  // Phones show only the active pane; the pane map selects another.
   await keys('Done').tap();
   await setVisibleHeight(null);
   await typeButton.waitFor();
@@ -589,14 +589,12 @@ try {
     (pane: { window_active: boolean; pane_active: boolean }) => pane.window_active && pane.pane_active,
   ).pane_id;
   assert((await api(`/api/panes/${paneId}/split`, { method: 'POST', body: '{"direction":"right"}' })).ok);
-  const windowName = page.locator('[data-phone-windows]');
+  const windowName = page.getByRole('button', { name: /Go to another place$/ });
+  const split = page.getByRole('button', { name: /Show the panes$/ });
   const paneItem = (number: number) =>
-    page
-      .getByRole('menu', { name: 'Go to another window' })
-      .getByRole('menuitem')
-      .filter({ hasText: `Pane ${number}` });
+    page.getByRole('menuitem', { name: new RegExp(`^Pane ${number},`) });
   const choosePane = async (number: number) => {
-    await windowName.tap();
+    await split.tap();
     await paneItem(number).tap();
     await windowName.getByText(`pane ${number}`).waitFor();
   };
@@ -670,7 +668,7 @@ try {
     [second, 'waiting', 'pending', 0],
   ] as const) {
     assert((await agentStatus(pane, state)).ok);
-    await windowName.tap();
+    await split.tap();
     await paneItem(number).filter({ hasText: state }).locator(`[data-state-shape="${shape}"]`).waitFor();
     await page.keyboard.press('Escape');
     await paneItem(number).waitFor({ state: 'detached' });

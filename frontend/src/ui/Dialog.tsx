@@ -51,6 +51,8 @@ export interface DialogProps extends Omit<ComponentProps<'dialog'>, 'title' | 'o
   size?: DialogSize;
   /** One height, however much it shows, for tabs and lists that change. XL always has one. */
   fixed?: boolean;
+  /** Bottom sheet with room for navigation below the scrolling content. */
+  sheet?: boolean;
   /** Fills the screen below 768px. By default L and XL do. With a title, it is a place of its own on phones. */
   fullscreen?: boolean | 'always';
   /** Keep a live preview visible behind the dialog. */
@@ -86,6 +88,7 @@ export function Dialog({
   closedBy = 'any',
   size = 'M',
   fixed = false,
+  sheet = false,
   clearBackdrop,
   onCloseButton,
   backTo,
@@ -222,6 +225,8 @@ export function Dialog({
               'max-md:inset-x-0 max-md:top-0 max-md:m-0 max-md:h-[var(--btm-viewport-height,100dvh)] max-md:max-h-none max-md:w-full ' +
                 'max-md:rounded-none max-md:pt-(--safe-top) max-md:pr-(--safe-right) max-md:pb-(--safe-bottom) max-md:pl-(--safe-left)',
         framed && 'sideways:flex-row',
+        sheet &&
+          'top-auto bottom-[calc(100dvh-var(--btm-viewport-height,100dvh))] mb-0 max-h-[min(85dvh,var(--btm-viewport-height,100dvh)-var(--safe-top))] w-auto max-w-xl rounded-b-none pb-(--safe-bottom) motion-safe:starting:open:translate-y-full transition-[translate,opacity]',
         className,
       )}
     >
@@ -232,7 +237,9 @@ export function Dialog({
             'flex shrink-0 items-start gap-2 px-4',
             framed
               ? 'border-b border-border bg-body py-2.5 sideways:w-80 sideways:border-e sideways:border-b-0'
-              : 'py-3',
+              : sheet
+                ? 'items-center border-b border-border py-1 pe-2'
+                : 'py-3',
           )}
         >
           {!framed && start}
@@ -242,7 +249,10 @@ export function Dialog({
               id={titleId}
               tabIndex={-1}
               data-place-title={framed || undefined}
-              className={cn('wrap-anywhere outline-none', framed ? 'type-heading-4' : 'type-heading-3')}
+              className={cn(
+                'wrap-anywhere outline-none',
+                framed ? 'type-heading-4' : sheet ? 'type-label' : 'type-heading-3',
+              )}
             >
               {title}
             </h2>
@@ -258,7 +268,7 @@ export function Dialog({
             {/* A phone's question has its button to go back alone. */}
             {closes && !framed && !(phone && props.role === 'alertdialog') && (
               <IconButton
-                className={phone ? 'min-w-11' : undefined}
+                className={sheet ? 'min-h-11 min-w-11' : phone ? 'min-w-11' : undefined}
                 size="sm"
                 icon={<X />}
                 label="Close"

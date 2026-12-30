@@ -339,7 +339,7 @@ try {
       const text = card(page).locator('[data-request-detail]');
       await text.getByText('rm -rf /tmp/reports/notification-settings/old').waitFor();
       assert(await inView(text));
-      assert.equal(await bar(page).getByRole('button').count(), 1, 'only Back while it asks');
+      assert.equal(await bar(page).getByRole('button').count(), 2, 'only Back and Go to while it asks');
       await look(page, 'permission', name);
       await card(page).getByRole('button', { name: 'Allow once' }).tap();
       await card(page).waitFor({ state: 'hidden' });

@@ -15,18 +15,17 @@ interface Props {
   state: LadderState;
 }
 
-function NumberedRow({
+export function NumberedRow({
   id,
   title,
   state: { shape, label },
-  path,
+  onClick,
 }: {
   id: string;
   title: string;
   state: ReturnType<typeof workspaceState>;
-  path: string;
+  onClick: () => void;
 }) {
-  const navigate = useNavigate();
   return (
     <ListRow
       align="start"
@@ -40,7 +39,7 @@ function NumberedRow({
           {` · ${label}`}
         </span>
       }
-      onClick={() => navigate(path)}
+      onClick={onClick}
     />
   );
 }
@@ -80,25 +79,29 @@ export function ProgressRow({
 }
 
 export function EpicRow({ epic, state }: Props & { epic: EpicView }) {
+  const navigate = useNavigate();
   const status = epicStatus(epic, epicTasks(epic.id, state.tasks));
   return (
     <NumberedRow
       id={`E${epic.id}`}
       title={epic.title}
       state={{ shape: EPIC_SHAPE[status], label: `Epic, ${EPIC_STATUS_LABELS[status].toLowerCase()}` }}
-      path={epicPath(epic.id)}
+      onClick={() => navigate(epicPath(epic.id))}
     />
   );
 }
 
-export const WorkspaceRow = ({ workspace, state }: Props & { workspace: Workspace }) => (
-  <NumberedRow
-    id={`W${workspace.id}`}
-    title={workspace.title}
-    state={workspaceState(workspace, state)}
-    path={workspacePath(workspace.id)}
-  />
-);
+export function WorkspaceRow({ workspace, state }: Props & { workspace: Workspace }) {
+  const navigate = useNavigate();
+  return (
+    <NumberedRow
+      id={`W${workspace.id}`}
+      title={workspace.title}
+      state={workspaceState(workspace, state)}
+      onClick={() => navigate(workspacePath(workspace.id))}
+    />
+  );
+}
 
 /** One with windows of tasks and workspaces only. Others are found by theirs. */
 export const SessionRow = ({ session, onClick }: { session: SessionSnapshot; onClick: () => void }) => (

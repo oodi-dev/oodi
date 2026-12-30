@@ -51,7 +51,7 @@ export function PhonePage({
 export function PhoneSection({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
   return (
     <section aria-label={title} className="flex flex-col gap-1.5">
-      <Heading level={2} size={5} className="px-1">
+      <Heading level={2} size={5} className="px-1 wrap-anywhere">
         {title} {count !== undefined && <Text variant="supporting">{count}</Text>}
       </Heading>
       <Card className="p-1">
