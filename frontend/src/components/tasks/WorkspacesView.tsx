@@ -140,8 +140,8 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
   const shown = useMemo(() => workspaces.filter((ws) => matchesWorkspaceFilter(ws, filter)), [workspaces, filter]);
   const groups = useMemo(() => groupWorkspaces(shown, staleDays, now), [shown, staleDays, now]);
   const [folded, setFolded] = useFoldedGroups<WorkspaceGroup>('oodi.workspaces.folded', ['cleaned_up']);
-  const [headerAt, setHeaderAt] = useState<WorkspaceGroup | null>(null);
-  const [rowAt, setRowAt] = useState<number | null>(null);
+  const [listFocus, setListFocus] = useState<number | WorkspaceGroup | 'cleanup' | null>(null);
+  const headerAt = typeof listFocus === 'string' && listFocus !== 'cleanup' ? listFocus : null;
   const staleMembers = groups.find(([group]) => group === 'stale')?.[1] ?? [];
   const ordered = useMemo(() => groups.flatMap(([, members]) => members), [groups]);
   const visible = useMemo(
@@ -152,7 +152,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
   const explicit = workspaces.find((ws) => ws.id === selectedId);
   const selected = explicit ?? (narrow ? undefined : visible[0]);
   const selectedGroup = selected && workspaceGroup(selected, staleDays, now);
-  const focused = rowAt === null ? undefined : visible.find((ws) => ws.id === rowAt);
+  const focused = typeof listFocus === 'number' ? visible.find((ws) => ws.id === listFocus) : undefined;
   const rowGroup = focused && workspaceGroup(focused, staleDays, now);
   const foldTarget = headerAt ?? rowGroup ?? selectedGroup;
   const focusGroup = selectedGroup ?? (!visible.length ? groups[0]?.[0] : undefined);
@@ -472,6 +472,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     showList,
     showDetail,
   };
+  const canFold = showList && !filtering && !inFilter;
   const table: PageKeyTable<WorkspacesCtx> = [
     {
       action: 'next-section',
@@ -532,7 +533,8 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       keys: ['enter'],
       label: 'open',
       // In the detail, a focused control activates itself.
-      when: (ctx) => !!ctx.selected && ctx.section !== 'detail' && !ctx.inReference && !headerAt,
+      when: (ctx) =>
+        !!ctx.selected && ctx.section !== 'detail' && !ctx.inReference && !headerAt && listFocus !== 'cleanup',
       run: (ctx, e) => {
         const target = e?.target as Element | undefined;
         if (target?.closest('button, a[href]') && !target.closest('[data-workspace-row]')) return false;
@@ -574,7 +576,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       hintKeys: ['shift+up', 'shift+down'],
       label: 'group headings',
       hidden: by < 0,
-      when: (ctx) => ctx.showList && !ctx.filtering && groups.length > (headerAt ? 1 : 0),
+      when: () => canFold && groups.length > (headerAt ? 1 : 0),
       run: () => {
         const at = groups.findIndex(([group]) => group === foldTarget);
         const next = groups[at < 0 ? 0 : at + (headerAt ? by : 0)];
@@ -585,7 +587,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       action: 'workspaces-fold',
       keys: ['space'],
       label: () => (foldTarget && folded.has(foldTarget) ? 'unfold group' : 'fold group'),
-      when: (ctx) => ctx.showList && !ctx.filtering && ctx.section !== 'detail' && !!foldTarget,
+      when: (ctx) => canFold && ctx.section !== 'detail' && listFocus !== 'cleanup' && !!foldTarget,
       run: (_, e) => {
         // Native Space activates the heading or Clean up stale itself.
         const target = e?.target as Element | undefined;
@@ -598,14 +600,14 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       action: 'workspaces-fold-all',
       keys: ['F'],
       label: 'fold all',
-      when: (ctx) => ctx.showList && !ctx.filtering && groups.some(([group]) => !folded.has(group)),
+      when: () => canFold && groups.some(([group]) => !folded.has(group)),
       run: () => foldAll(true),
     },
     {
       action: 'workspaces-unfold-all',
       keys: ['U'],
       label: 'unfold all',
-      when: (ctx) => ctx.showList && !ctx.filtering && groups.some(([group]) => folded.has(group)),
+      when: () => canFold && groups.some(([group]) => folded.has(group)),
       run: () => foldAll(false),
     },
     {
@@ -910,13 +912,16 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       data-workspace-view
       onFocus={(e) => {
         updateFocus(e.target);
-        setRowAt(focusedRow('data-workspace-row'));
-        setHeaderAt((e.target.dataset.workspaceGroupToggle as WorkspaceGroup) ?? null);
+        const { pageAction, workspaceGroupToggle } = e.target.dataset;
+        setListFocus(
+          pageAction === 'workspaces-clean-up-stale'
+            ? 'cleanup'
+            : ((workspaceGroupToggle as WorkspaceGroup | undefined) ?? focusedRow('data-workspace-row')),
+        );
       }}
       onBlur={(e) => {
         onBlur(e);
-        setRowAt(null);
-        setHeaderAt(null);
+        setListFocus(null);
       }}
     >
       {keys.confirm}

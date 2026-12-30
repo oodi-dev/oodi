@@ -531,9 +531,18 @@ try {
     await settled(page);
     await expectHints(page, ['space: fold group', 'S: clean up stale']);
     assert((await expectActionKeys(page)).includes('workspaces-clean-up-stale'));
+    // Space belongs to the cleanup button and the filter while they have focus.
+    await staleGroup.getByRole('button', { name: 'Clean up stale' }).focus();
+    await settled(page);
+    await expectHints(page, ['S: clean up stale'], ['space:']);
+    await press(page, ' ');
+    await page.getByRole('alertdialog').waitFor();
+    await press(page, 'Escape');
+    await page.getByRole('alertdialog').waitFor({ state: 'hidden' });
     // The filter, then its results with the query kept.
     await press(page, '/');
     assert(await focused(page, '[data-page-filter] input'), '/ focuses the filter');
+    await expectHints(page, [], ['space:', 'F:', 'U:', 'shift+up:']);
     await page.keyboard.type('Alpha');
     await settled(page);
     await press(page, 'ArrowDown');
