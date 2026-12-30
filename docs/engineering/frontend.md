@@ -413,7 +413,8 @@ Changes includes its task above it. An epic's doc includes both the epic
 and Docs. A window belongs to its task or its workspace page. A session
 would open the same window, so use its name above its other plain windows.
 Show up to four neighbors, then four recent places outside the path and
-the displayed neighbors. Keep only unfinished tasks of the same epic for
+the displayed neighbors. Count a task's workspace visited on a computer
+as the task before removing duplicates. Keep only unfinished tasks of the same epic for
 a task or its window. Put tasks that need you first, then running tasks,
 then the rest. Within each group show the nearest in the epic's plan first.
 Hold the rows still through a press and check the live ID on release.

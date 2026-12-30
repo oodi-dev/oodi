@@ -58,8 +58,16 @@ export function phoneGoTo(pathname: string, search: string, state: LadderState, 
       if (beside.length === BESIDE) break;
     }
   }
-  const recent = recentPlaces(items, ladder, state.workspaces)
-    .filter((place) => !listed.has(entryId(place)))
-    .slice(0, RECENT);
+  const recent: Place[] = [];
+  for (const place of recentPlaces(items, ladder, state.workspaces)) {
+    // A computer can visit a workspace whose phone page redirects to its task.
+    const parent = place.kind === 'workspace' && ladder.parent(place);
+    const owner = parent && 'step' in parent && parent.step.place;
+    const target = owner && owner.kind === 'task' ? owner : place;
+    if (listed.has(entryId(target))) continue;
+    recent.push(target);
+    listed.add(entryId(target));
+    if (recent.length === RECENT) break;
+  }
   return { above: above.map(({ place }) => place), docs: sub?.name === 'doc', title, beside, recent };
 }

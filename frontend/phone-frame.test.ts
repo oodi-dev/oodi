@@ -311,6 +311,14 @@ describe('Go to on a phone', () => {
   const task = { kind: 'task', id: 464 } as const;
   const workspace = { kind: 'workspace', id: 9 } as const;
 
+  test('a workspace visited on a computer counts as its task on the phone', () => {
+    const recent = [{ kind: 'workspace', id: 1 } as const, workspace, task];
+    expect(phoneGoTo('/tasks/464', '', state, recent).recent).toEqual([workspace]);
+    expect(phoneGoTo('/epics/44', '', state, recent).recent).toEqual([task, workspace]);
+    const other = { ...state, tasks: [...state.tasks, { ...state.tasks[0], id: 465, workspace: null }] };
+    expect(phoneGoTo('/tasks/465', '', other, recent).recent).toEqual([workspace]);
+  });
+
   test('an agent and its task share unfinished neighbors, with no repeats in Recent', () => {
     const tasks = [
       state.tasks[0],
