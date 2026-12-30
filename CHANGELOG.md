@@ -13,6 +13,9 @@ actions, saved state, and API types can change in any release.
 - See live agents on the **Agents** tab on phones. Read their latest output,
   answer short chat requests and open an agent in its pane
   ([#745](https://github.com/oodi-dev/oodi/pull/745)).
+- Switch windows on a phone from the strip below the window name. Tap the
+  split in the header or in Terminals to pick a pane
+  ([#743](https://github.com/oodi-dev/oodi/pull/743)).
 - Browse epics, tasks and workspaces in **Work** on phones. Filter by repository,
   see finished work and start drafts from the list
   ([#744](https://github.com/oodi-dev/oodi/pull/744)).

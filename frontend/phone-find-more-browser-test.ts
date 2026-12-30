@@ -789,6 +789,45 @@ try {
       await linked.close();
     });
 
+    await step(`${name}: reconnect keeps the window strip until its new owners arrive`, async () => {
+      const linked = await context.newPage();
+      linked.on('pageerror', (error) => errors.push(error.message));
+      const owners = Promise.withResolvers<void>();
+      let disconnect: (() => Promise<void>) | undefined;
+      await linked.routeWebSocket(/\/ws\/control/, (socket) => {
+        const reconnect = !!disconnect;
+        disconnect = () => socket.close();
+        const server = socket.connectToServer();
+        server.onMessage(async (message) => {
+          if (reconnect && message.toString().startsWith('{"type":"workspaces"')) await owners.promise;
+          socket.send(message);
+        });
+      });
+      await linked.goto(url + '/s/homelab/w/logs');
+      const strip = place(linked).getByRole('group', { name: 'Windows of homelab' });
+      await strip.waitFor();
+      await settled(linked);
+      const before = await strip.boundingBox();
+      const labels = await strip.getByRole('button').allInnerTexts();
+      await disconnect!();
+      await waitForAsync(linked, async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        return !useStore.getState().workspacesLoaded;
+      });
+      await settled(linked);
+      assert.deepEqual(await strip.getByRole('button').allInnerTexts(), labels);
+      assert.deepEqual(await strip.boundingBox(), before);
+      await strip.getByRole('button').first().tap();
+      await at(linked, '/s/homelab/w/logs');
+      owners.resolve();
+      await waitForAsync(linked, async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        return useStore.getState().workspacesLoaded;
+      });
+      assert.deepEqual(await strip.boundingBox(), before);
+      await linked.close();
+    });
+
     await step(`${name}: tabs replace one root and reload without seeding Back`, async () => {
       await page.goto(url + '/terminals');
       await sessions.waitFor();
@@ -825,7 +864,8 @@ try {
       await toggle.tap();
       await owned.getByRole('button', { name: /^alpha ›/ }).waitFor();
       assert.equal(await sessions.getByText('alpha', { exact: true }).count(), 0);
-      assert.equal(await toggle.textContent(), `Of tasks and workspaces ${await owned.getByRole('button').count()}`);
+      const windows = owned.getByRole('button').and(page.locator(':not([aria-haspopup])'));
+      assert.equal(await toggle.textContent(), `Of tasks and workspaces ${await windows.count()}`);
       await tab(/^Now/).tap();
       await tab(/^Terminals/).tap();
       await owned.waitFor();
@@ -844,7 +884,8 @@ try {
       await poll(async () => (await labs.count()) === 30);
       const first = sessions.getByRole('button', { name: /^lab-1 .*2 panes/ });
       await first.waitFor();
-      assert.equal(await first.locator('svg rect').count(), 2);
+      const layout = sessions.getByRole('button', { name: '2 panes in main', exact: true });
+      assert.equal(await layout.locator('svg rect').count(), 2);
       await sessions.getByRole('button', { name: `${longName} Shell`, exact: true }).waitFor();
       await toggle.tap();
       await owned.waitFor();

@@ -341,7 +341,7 @@ line (`rect.raised === 'narrow'`). Only a server zoom turns the line magenta
 and adds ⛶ to the window tab in either bar. Phones omit the terminal line
 and keep the magenta surface border in a split.
 On narrow screens the status bar's Tools menu lists
-the others, on phones the window's menu does (`PaneItems`). `useVisualViewport`
+the others. Phones have the pane map and the window menu (`PaneItems`). `useVisualViewport`
 sizes `#root` to the visual viewport, since iOS doesn't resize the layout for the
 keyboard. `#root` and `AppShell` also stop at the page's own height: as a phone
 turns, the property is a layout late, and WebKit would clamp a chat to it. Swipes in
@@ -563,6 +563,27 @@ Tests include `phone-work-checks.ts` in `phone-overview-browser-test.ts` for Wor
 and `phone-answers-browser-test.ts` for what changes under the finger and
 Agents (`phone-agent-checks.ts`). Tablets and narrow
 windows keep the wide pages.
+
+**Switching inside a window.** The phone strip and desktop tabs share
+`useWindowOrder`. Number all windows in the configured display order before
+filtering to `Ladder.plainWindows`. Gaps preserve the numbers used by
+`prefix 0`–`9`. Show the strip when the current window is one of at least
+two plain windows and the keyboard is closed. Keep the session's last
+complete strip during reconnect and wait for `workspacesLoaded` before
+accepting presses. A press replaces the entry through `openPlace`. Mark
+the pending window so a second press can undo the first before its reply.
+Reveal it again if sorting by last use moves it after the reply.
+
+A split's header and its Terminals row open the same `PaneMap` sheet.
+Use the full width even when the phone's height caps the map on its side.
+The header counts from one. Pane labels use the computer's zero-based
+`paneIdsInOrder`. Highlight `shownPane`, including a server zoom. A change
+of window closes the header sheet. Within a window, update it in place as
+panes change. Check live IDs on release. In the header send `select_pane`
+without navigating so `usePhonePane` records the choice. From Terminals send
+`switch_window` first and wait for the pane selection reply before navigating,
+so an intermediate pane doesn't connect. Only the latest choice may navigate.
+Both previews use layout data alone.
 
 **Chat in a window.** The place names the agent and opens the window list.
 **Terminal** opens the same pane with `?terminal`. The return link is **Back

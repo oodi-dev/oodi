@@ -10,6 +10,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
+import { isPhone } from '../lib/touch';
 import { cn } from './cn';
 import { moveFocus } from './roving';
 
@@ -68,9 +69,10 @@ export function TabStrip({
     setMore((more) => (more.start === start && more.end === end ? more : { start, end }));
   };
   /** Scrolls to the focused one, or the current one. Not `scrollIntoView`, which also scrolls what is around. */
-  const reveal = () => {
-    const tab =
-      tabs().find((tab) => tab === document.activeElement) ?? tabs().find((tab) => tab.dataset.tabValue === value);
+  const reveal = (current = false) => {
+    const all = tabs();
+    const focused = current ? undefined : all.find((tab) => tab === document.activeElement);
+    const tab = focused ?? all.find((tab) => tab.dataset.tabValue === value);
     if (tab) {
       const outer = strip.current!.getBoundingClientRect();
       const inner = tab.getBoundingClientRect();
@@ -82,25 +84,31 @@ export function TabStrip({
     }
     measure();
   };
-  const moveStop = () => {
-    const all = tabs();
+  const moveStop = (all = tabs()) => {
     const next =
       all.find((tab) => tab === document.activeElement) ?? all.find((tab) => tab.dataset.tabValue === value) ?? all[0];
     setStop(next?.dataset.tabValue ?? null);
   };
-  // After each render, as they come and go.
-  useLayoutEffect(moveStop);
+  const previous = useRef<{ value: string | null; index: number } | null>(null);
   useLayoutEffect(() => {
+    const all = tabs();
+    moveStop(all);
+    // Sorting by last use can move the current tab without resizing the strip.
+    const phone = isPhone();
+    const index = phone ? all.findIndex((tab) => tab.dataset.tabValue === value) : -1;
+    if (previous.current?.value === value && previous.current.index === index) return;
+    previous.current = { value, index };
     place.current = null;
-    reveal();
-  }, [value]);
+    // A phone may still have focus on a previous tap when another client switches.
+    reveal(phone);
+  });
   // A bar that measures it takes `maxWidth` away for that, and with it the place.
   useLayoutEffect(() => {
     if (place.current?.sizes !== sizes()) return reveal();
     strip.current!.scrollLeft = place.current.left;
     measure();
   }, [maxWidth]);
-  const resized = useEffectEvent(reveal);
+  const resized = useEffectEvent(() => reveal(isPhone()));
   useLayoutEffect(() => {
     const observer = new ResizeObserver(resized);
     observer.observe(strip.current!);
@@ -115,7 +123,7 @@ export function TabStrip({
       aria-hidden
       tabIndex={-1}
       className={cn(
-        'absolute inset-y-0 my-auto grid size-control-sm cursor-pointer place-items-center rounded-md bg-popover text-primary shadow-sm hover:veil-hover active:veil-pressed not-hover-hover:hidden [&_svg]:size-4',
+        'absolute inset-y-0 my-auto grid size-control-sm cursor-pointer place-items-center rounded-md bg-popover text-primary shadow-sm hover:veil-hover active:veil-pressed phone:hidden [&_svg]:size-4',
         direction < 0 ? 'left-0' : 'right-0',
       )}
       // The focus stays where it is.
@@ -193,7 +201,7 @@ export function StripTab({ value, label, end }: StripTabProps) {
       aria-current={selected || undefined}
       tabIndex={strip.stop === value ? 0 : -1}
       className={cn(
-        'focus-ring-inset touch-target relative flex h-control-sm shrink-0 cursor-pointer items-center gap-1 rounded-md px-3 type-body whitespace-nowrap select-none',
+        'focus-ring-inset touch-target relative flex h-control-sm phone:min-h-11 phone:min-w-11 phone:font-mono shrink-0 cursor-pointer items-center gap-1 rounded-md px-3 type-body whitespace-nowrap select-none',
         filled ? 'group/tab' : 'hover:veil-hover active:veil-pressed',
         selected ? 'font-semibold text-primary' : 'text-secondary hover:text-primary',
       )}
