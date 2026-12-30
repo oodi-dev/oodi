@@ -5,7 +5,7 @@ import { matchesTaskFilter } from './tasks';
 import { matchesWorkspaceFilter, ownerTask } from './workspaces';
 
 /** Old list links can name a cleaned up workspace or match several fields of a task. */
-function addListMatches(steps: Step[], ladder: Ladder, data: GoToData, words: string) {
+function addListMatches(steps: Step[], ladder: Ladder, data: GoToData, words: string, kind: FindKind) {
   const seen = new Set(steps.map(({ place }) => entryId(place)));
   const add = (place: Place) => {
     const id = entryId(place);
@@ -15,12 +15,17 @@ function addListMatches(steps: Step[], ladder: Ladder, data: GoToData, words: st
     steps.push(step);
     seen.add(id);
   };
-  for (const epic of data.epics) if (matchesEpicFilter(epic, words)) add({ kind: 'epic', id: epic.id });
-  const byId = new Map(data.workspaces.map((ws) => [ws.id, ws]));
-  for (const task of data.tasks) {
-    const ws = task.workspace == null ? null : (byId.get(task.workspace) ?? null);
-    if (matchesTaskFilter(task, ws, words)) add({ kind: 'task', id: task.id });
+  if (kind === 'all' || kind === 'epic') {
+    for (const epic of data.epics) if (matchesEpicFilter(epic, words)) add({ kind: 'epic', id: epic.id });
   }
+  if (kind === 'all' || kind === 'task') {
+    const byId = new Map(data.workspaces.map((ws) => [ws.id, ws]));
+    for (const task of data.tasks) {
+      const ws = task.workspace == null ? null : (byId.get(task.workspace) ?? null);
+      if (matchesTaskFilter(task, ws, words)) add({ kind: 'task', id: task.id });
+    }
+  }
+  if (kind !== 'all' && kind !== 'workspace') return;
   const numbered = /^w\d+$/i.test(words.trim());
   for (const ws of data.workspaces) {
     if (!matchesWorkspaceFilter(ws, words)) continue;
@@ -61,9 +66,8 @@ export function findPlaces(
     return build(place) ?? [];
   });
   if (!text) return entries.map((entry) => entry.step);
-  const steps = rank(entries, text, Infinity).map(({ entry }) => entry.step);
-  if (linked) addListMatches(steps, ladder, data, words);
-  const matches = kind === 'all' ? steps : steps.filter(({ place }) => place.kind === kind);
+  const matches = rank(entries, text, Infinity).map(({ entry }) => entry.step);
+  if (linked) addListMatches(matches, ladder, data, words, kind);
   // Its number, or a window's name, in full. Many titles can have it too.
   const named = [text, `e${text}`, `t${text}`, `w${text}`, `:${text}`].map((name) => name.toLowerCase());
   const exact = matches.filter(({ label }) => named.includes(label?.toLowerCase() ?? ''));

@@ -483,9 +483,9 @@ describe('Find', () => {
   test('linked filters keep matches by workspace number, branch, and words across task fields', () => {
     const data = {
       ...state,
-      tasks: [{ ...state.tasks[0], repo: '/src/oodi' }],
+      tasks: [{ ...state.tasks[0], repo: '/src/oodi-staging' }],
       workspaces: [
-        { ...state.workspaces[0], branch: 'better-labels' },
+        { ...state.workspaces[0], branch: 'better-labels', base: 'staging' },
         { ...state.workspaces[1], phase: 'cleaned_up' as const },
       ],
     };
@@ -504,5 +504,7 @@ describe('Find', () => {
     expect(byKind('workspace', 'W9')).toEqual(['W9']);
     expect(byKind('task', 'W9')).toEqual([]);
     expect(byKind('task', 'oodi labels')).toEqual(['T464']);
+    expect(linked('staging')).toEqual(['T464']);
+    expect(byKind('workspace', 'staging')).toEqual(['W1']);
   });
 });
