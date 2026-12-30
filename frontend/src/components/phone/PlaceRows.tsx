@@ -1,9 +1,12 @@
+import { Fragment } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { EpicView, SessionSnapshot, WindowSnapshot, Workspace } from '../../generated/protocol';
 import { epicStatus, epicTasks, EPIC_SHAPE, EPIC_STATUS_LABELS } from '../../lib/epics';
 import type { LadderState } from '../../lib/ladder';
+import { progressLine, type Progress } from '../../lib/phoneOverview';
 import { paneState, shownPane, windowTitle, workspaceState } from '../../lib/phonePlaces';
 import { epicPath, workspacePath } from '../../lib/views';
+import { EpicProgress } from '../../ui/EpicProgress';
 import { ListRow } from '../../ui/ListRow';
 import { StateDot } from '../../ui/StateDot';
 import { Text } from '../../ui/Text';
@@ -38,6 +41,40 @@ function NumberedRow({
         </span>
       }
       onClick={() => navigate(path)}
+    />
+  );
+}
+
+export function ProgressRow({
+  epic: { id, title },
+  counts,
+  since,
+}: {
+  epic: EpicView;
+  counts: Progress;
+  since?: string;
+}) {
+  const navigate = useNavigate();
+  return (
+    <ListRow
+      title={<span className="wrap-anywhere">{title}</span>}
+      description={
+        <span className="flex flex-col gap-1.5 pt-0.5">
+          <EpicProgress {...counts} />
+          <span className="wrap-anywhere">
+            <Text variant="inherit" mono>{`E${id}`}</Text>
+            {progressLine(counts, since)
+              .split(' · ')
+              .map((part) => (
+                <Fragment key={part}>
+                  {' '}
+                  · <span className="inline-block">{part}</span>
+                </Fragment>
+              ))}
+          </span>
+        </span>
+      }
+      onClick={() => navigate(epicPath(id))}
     />
   );
 }

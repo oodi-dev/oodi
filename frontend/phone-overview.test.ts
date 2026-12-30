@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import type { EpicView, SessionSnapshot, TaskView as Task } from './src/generated/protocol';
 import { epicProgressCounts, phoneOverview, progressLine, sinceLabel } from './src/lib/phoneOverview';
 import { windowTitle } from './src/lib/phonePlaces';
+import { repositories } from './src/lib/phoneWork';
 import { delivered } from './src/lib/tasks';
 
 const epic = { id: 2, state: 'open' } as EpicView;
@@ -173,4 +174,29 @@ test('a merge counts once even when cleanup needs the user', () => {
     finished: new Set(result.finished),
   });
   expect(next.news).toEqual([]);
+});
+
+test('repository choices combine worktrees, distinguish same-named roots and omit unassigned epics', () => {
+  const main = { repo: '/repo', repo_root: '/repo', repo_name: 'repo' };
+  const linked = { ...main, repo: '/repo-task-1' };
+  const workspaces = [main, linked];
+  expect(repositories(workspaces, workspaces, '').choices).toEqual([{ value: '/repo', label: 'repo' }]);
+  const items = [
+    { repo: '/one/app' },
+    { repo: '/two/app' },
+    { repo: '/one/app' },
+    { repo: null },
+    { repo: '/repo-task-1' },
+    { repo: '/repo' },
+    { repo: 'https://example.org/team/site.git' },
+  ];
+  const { choices, matches, repo } = repositories(items, workspaces, linked.repo);
+  expect(choices).toEqual([
+    { value: '/one/app', label: '/one/app' },
+    { value: '/two/app', label: '/two/app' },
+    { value: '/repo', label: 'repo' },
+    { value: 'https://example.org/team/site.git', label: 'site' },
+  ]);
+  expect(repo).toBe('/repo');
+  expect(items.filter(matches)).toEqual([{ repo: '/repo-task-1' }, { repo: '/repo' }]);
 });

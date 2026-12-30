@@ -73,7 +73,11 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
           aria-label={field.label}
           aria-disabled={disabled || undefined}
           aria-invalid={field.error ? true : undefined}
-          className={cn(track({ size, disabled }), fill && 'w-full', field.error && 'border-error')}
+          className={cn(
+            track({ size, disabled }),
+            fill && 'w-full phone:@container/segments',
+            field.error && 'border-error',
+          )}
           onKeyDown={(event) => {
             onKeyDown?.(event);
             // Arrows also choose, as with native radio buttons.
@@ -92,7 +96,7 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
                 aria-checked={option.value === value}
                 aria-disabled={disabled || undefined}
                 tabIndex={option.value === stop ? 0 : -1}
-                className={segment({ size, iconOnly })}
+                className={cn(segment({ size, iconOnly }), fill && !iconOnly && '@max-3xs/segments:px-1')}
                 onClick={() => !disabled && onChange(option.value)}
               >
                 {option.icon}

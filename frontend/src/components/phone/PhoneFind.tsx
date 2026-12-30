@@ -29,7 +29,7 @@ const SHOWN = 20;
 export function PhoneFind({ send }: { send: (message: ClientMessage) => void }) {
   const { search } = useLocation();
   const navigate = useNavigate();
-  const [words, setWords] = useKept('words', findWords(search));
+  const [{ words, linked }, setQuery] = useKept('query', { words: findWords(search), linked: true });
   const [limit, setLimit] = useKept('limit', SHOWN);
   const state = useLadderState();
   const memberNames = useStore((s) => s.memberNames);
@@ -39,8 +39,8 @@ export function PhoneFind({ send }: { send: (message: ClientMessage) => void }) 
   const ladder = ladderOf(state);
   const asked = !!words.trim();
   const found = useMemo(
-    () => findPlaces(ladder, { ...state, sessions: state.allSessions, memberNames }, words),
-    [ladder, state, memberNames, words],
+    () => findPlaces(ladder, { ...state, sessions: state.allSessions, memberNames }, words, linked),
+    [ladder, state, memberNames, words, linked],
   );
   const recent = recentPlaces(recentItems, ladder, state.workspaces).flatMap((place) => ladder.step(place) ?? []);
   const steps = asked ? found.slice(0, limit) : recent.slice(0, RECENT);
@@ -98,7 +98,7 @@ export function PhoneFind({ send }: { send: (message: ClientMessage) => void }) 
                 spellCheck={false}
                 value={words}
                 onChange={(value) => {
-                  setWords(value);
+                  setQuery({ words: value, linked: false });
                   setLimit(SHOWN);
                   results.current?.closest('[data-keep-scroll]')?.scrollTo({ top: 0 });
                 }}
