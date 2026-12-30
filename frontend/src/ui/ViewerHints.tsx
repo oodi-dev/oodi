@@ -23,6 +23,17 @@ function shortRow({ groups, shortcuts }: ViewerKeys) {
   return shortcuts.flatMap((key) => available.filter((hint) => hint.keys[0] === key));
 }
 
+/** Tab and arrows belong to the viewer, so page through help without moving focus. */
+export function scrollViewerHints(event: KeyboardEvent, viewer: HTMLElement) {
+  if (event.key !== 'PageDown' && event.key !== 'PageUp') return false;
+  if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return false;
+  const help = viewer.querySelector<HTMLElement>('[data-viewer-keys]:not([hidden])');
+  if (!help || help.scrollHeight <= help.clientHeight) return false;
+  event.preventDefault();
+  help.scrollBy({ top: help.clientHeight * (event.key === 'PageDown' ? 0.9 : -0.9) });
+  return true;
+}
+
 /** Fit whole hints, leaving the disclosure and close buttons in place. */
 export function ViewerHints({ hints, close, expanded, onPress, ...props }: ViewerHintsProps) {
   const id = useId();
@@ -48,6 +59,7 @@ export function ViewerHints({ hints, close, expanded, onPress, ...props }: Viewe
   return (
     <>
       <div
+        data-viewer-keys
         id={id}
         role="group"
         aria-label="All keys"

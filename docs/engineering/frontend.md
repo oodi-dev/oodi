@@ -358,7 +358,9 @@ room for **All keys** and close. A resize observer hides whole hints from
 the end of the left group. Each view lists the first key of each priority
 hint in order. Only enabled hints from the groups appear there. Pressing
 `?` toggles the grouped list above the row, including unavailable actions.
-The groups scroll within 45% of the viewer. Keep them out of live regions
+The groups scroll within 45% of the viewer. `scrollViewerHints` handles
+Page Up and Page Down when the groups overflow, leaving focus and the
+arrow keys with the viewer. Keep the hints out of live regions
 since hints change as the selection moves. Handle `?` after prompts and
 outside filters and searches so fields can still type it. Files and Git
 keep `TouchActions` on touchscreens.

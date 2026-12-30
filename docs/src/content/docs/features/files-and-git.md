@@ -7,8 +7,9 @@ sidebar:
 Browse files or manage Git from the active pane's directory. The desktop
 footer shows a few keys for the current selection. Press `?` or click
 **all keys** to see the full list above the footer. Unavailable actions
-are dimmed. Press `?` again to hide the list. In a filter, search or
-rename field, `?` types a question mark.
+are dimmed. Use Page Up and Page Down to scroll the list. Press `?`
+again to hide it. In a filter, search or rename field, `?` types a
+question mark.
 
 On tablets, tap **Filter** to narrow the list. In Files, **Search**
 finds names or contents below the current directory. Tap a file to preview

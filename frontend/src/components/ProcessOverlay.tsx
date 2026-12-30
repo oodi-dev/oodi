@@ -21,7 +21,7 @@ import { buildUsageRows, isUsageFolded, usageParentIndex, usageScope, type Usage
 import { buildPortRows, portKey } from '@/lib/portRows';
 import { buildProcessRows } from '@/lib/processTree';
 import { KeyHint } from '@/ui/KeyHint';
-import { ViewerHints, type ViewerKeys } from '@/ui/ViewerHints';
+import { scrollViewerHints, ViewerHints, type ViewerKeys } from '@/ui/ViewerHints';
 import { PaneUsageTable } from './processes/PaneUsageTable';
 import { ProcessDetails } from './processes/ProcessDetails';
 import { ProcessModeHeader, ProcessSummaryLine, ScopeToken } from './processes/ProcessModeHeader';
@@ -315,6 +315,7 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (scrollViewerHints(e, rootRef.current)) return;
 
       switch (e.key) {
         case '?':

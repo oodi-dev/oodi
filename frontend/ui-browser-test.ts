@@ -911,6 +911,12 @@ try {
     await help.getByRole('button', { name: 'tab: panes' }).waitFor();
     assert.deepEqual(await help.getByRole('heading').allTextContents(), ['Move', 'Process', 'View']);
     assert.deepEqual(await toggle.boundingBox(), before);
+    await hintsPage.setViewportSize({ width: 320, height: 320 });
+    await settled(hintsPage);
+    await hintsPage.keyboard.press('PageDown');
+    await poll(() => help.evaluate((el) => el.scrollTop > 0));
+    await hintsPage.keyboard.press('PageUp');
+    await poll(() => help.evaluate((el) => el.scrollTop === 0));
     await hintsPage.keyboard.press('?');
     await settled(hintsPage);
     assert.equal(await toggle.getAttribute('aria-expanded'), 'false');

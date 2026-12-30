@@ -243,7 +243,11 @@ try {
       const before = await toggle.boundingBox();
       await toggle.click();
       const help = page.locator(`[id="${await toggle.getAttribute('aria-controls')}"]`);
-      await help.getByText('dotfiles').scrollIntoViewIfNeeded();
+      await page.keyboard.press('PageDown');
+      await poll(() => help.evaluate((el) => el.scrollTop > 0));
+      await page.keyboard.press('PageUp');
+      await poll(() => help.evaluate((el) => el.scrollTop === 0));
+      await expectRowInView('paging through help', '[data-index]', `zz-${LONG}`);
       assert.deepEqual(await help.getByRole('heading').allTextContents(), ['Move', 'File', 'Find', 'View']);
       assert(await help.evaluate((el) => el.scrollHeight > el.clientHeight && el.scrollWidth <= el.clientWidth));
       assert.deepEqual(await toggle.boundingBox(), before);

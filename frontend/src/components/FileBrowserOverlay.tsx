@@ -36,7 +36,7 @@ import {
 } from './files/GitStatus';
 import { FileSearch } from './files/FileSearch';
 import { KeyHint, type Hint } from '@/ui/KeyHint';
-import { ViewerHints, type ViewerKeys } from '@/ui/ViewerHints';
+import { scrollViewerHints, ViewerHints, type ViewerKeys } from '@/ui/ViewerHints';
 import { LoadingText } from '@/ui/LoadingText';
 import { useMediaQuery } from '@/ui/useMediaQuery';
 import { NARROW_QUERY, TOUCH_QUERY } from '@/lib/touch';
@@ -1171,6 +1171,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         return;
       }
 
+      if (scrollViewerHints(e, rootRef.current)) return;
       if (!touch && !isFilterActive && searchMode === 'off' && e.key === '?' && !isChord(e)) {
         e.preventDefault();
         if (!e.repeat) setKeysOpen((open) => !open);
