@@ -733,6 +733,39 @@ try {
     const top = () => scroll.evaluate((el) => el.scrollTop);
     const terminalBack = bar(page).getByRole('button', { name: 'Back to Terminals' });
 
+    await step(`${name}: Terminals waits for ownership even when every window belongs to a task`, async () => {
+      const linked = await context.newPage();
+      linked.on('pageerror', (error) => errors.push(error.message));
+      let release = () => {};
+      const owners = new Promise<void>((resolve) => (release = resolve));
+      await linked.routeWebSocket(/\/ws\/control/, (socket) => {
+        const server = socket.connectToServer();
+        server.onMessage(async (message) => {
+          if (message.toString().startsWith('{"type":"workspaces"')) await owners;
+          if (message.toString().startsWith('{"type":"state"')) {
+            const state = JSON.parse(message.toString());
+            const onlyTask = (session: { name: string }) => session.name === 'alpha';
+            state.sessions = state.sessions.filter(onlyTask);
+            state.all_sessions = state.all_sessions.filter(onlyTask);
+            return socket.send(JSON.stringify(state));
+          }
+          socket.send(message);
+        });
+      });
+      await linked.goto(url + '/terminals');
+      await settled(linked);
+      await titled(linked, 'Loading terminals…');
+      assert.equal(await linked.getByRole('list').count(), 0);
+      release();
+      await linked.getByRole('heading', { name: 'No sessions outside tasks and workspaces' }).waitFor();
+      assert.doesNotMatch(await place(linked).innerText(), /last used first/);
+      const section = row(linked, /^Of tasks and workspaces 1$/);
+      assert.equal(await section.getAttribute('aria-expanded'), 'false');
+      await section.tap();
+      await row(linked, /^alpha ›/).waitFor();
+      await linked.close();
+    });
+
     await step(`${name}: tabs replace one root and reload without seeding Back`, async () => {
       await page.goto(url + '/terminals');
       await sessions.waitFor();
@@ -775,8 +808,11 @@ try {
     });
 
     const many: { id: string; pane_id: string }[] = [];
-    for (let i = 1; i <= 30; i++)
-      many.push(await post<{ id: string; pane_id: string }>('/sessions', { name: `lab-${i}`, window_name: 'main' }));
+    const longName = 'lab-' + 'development'.repeat(5);
+    for (let i = 1; i <= 30; i++) {
+      const name = i === 2 ? longName : `lab-${i}`;
+      many.push(await post<{ id: string; pane_id: string }>('/sessions', { name, window_name: 'main' }));
+    }
     await step(`${name}: a long list, a split, and live changes during a press`, async () => {
       await post(`/panes/${many[0].pane_id}/split`, { direction: 'right' });
       const labs = sessions.getByRole('button', { name: /^lab-/ });
@@ -784,7 +820,12 @@ try {
       const first = sessions.getByRole('button', { name: /^lab-1 .*2 panes/ });
       await first.waitFor();
       assert.equal(await first.locator('svg rect').count(), 2);
+      await sessions.getByRole('button', { name: `${longName} Shell`, exact: true }).waitFor();
+      await toggle.tap();
+      await owned.waitFor();
       await look(page, 'terminals', name);
+      await toggle.tap();
+      await owned.waitFor({ state: 'hidden' });
       await first.dispatchEvent('pointerdown');
       await post(`/sessions/${many[0].id}/rename`, { name: 'renamed' });
       await settled(page);
@@ -810,9 +851,33 @@ try {
       await terminalBack.tap();
       await at(page, '/terminals');
       assert.equal(await top(), before);
-      await tab(/^Find/).tap();
-      await tab(/^Terminals/).tap();
+      for (const size of SIZES) {
+        await page.setViewportSize(size);
+        await settled(page);
+        const position = await top();
+        assert(position > 0);
+        await tab(/^Find/).tap();
+        await tab(/^Terminals/).tap();
+        await at(page, '/terminals');
+        assert.equal(await top(), position);
+      }
+      await page.setViewportSize(PORTRAIT);
+    });
+
+    await step(`${name}: a session closing returns to the same spot in Terminals`, async () => {
+      const middle = sessions.getByRole('button', { name: 'lab-15 Shell', exact: true });
+      await middle.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      const before = await top();
+      assert(before > 0);
+      await middle.tap();
+      await at(page, '/s/lab-15/w/main');
+      const [session] = many.splice(14, 1);
+      const closed = await fetch(`${url}/api/sessions/${session.id}`, { method: 'DELETE', headers });
+      assert(closed.ok, await closed.text());
       await at(page, '/terminals');
+      await sessions.waitFor();
+      assert.equal(await middle.count(), 0);
+      assert.equal(await page.evaluate(() => history.state.idx), 0);
       assert.equal(await top(), before);
     });
 
@@ -820,6 +885,15 @@ try {
       const menu = page.getByRole('menu', { name: 'New' });
       const add = place(page).getByRole('button', { name: 'New' });
       await add.tap();
+      await menu.waitFor();
+      assert.deepEqual((await menu.getByRole('menuitem').allInnerTexts()).slice(0, 3), [
+        'New session',
+        'New task',
+        'New workspace',
+      ]);
+      const groups = menu.getByRole('group');
+      await groups.first().getByText('New chat', { exact: true }).waitFor();
+      await groups.last().getByText('New window in', { exact: true }).waitFor();
       await menu.getByRole('menuitem', { name: 'lab-29', exact: true }).tap();
       await poll(() => page.url().startsWith(url + '/s/lab-29/w/') && !page.url().endsWith('/main'));
       await terminalBack.tap();

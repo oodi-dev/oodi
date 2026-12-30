@@ -1,7 +1,8 @@
 import { useNavigate, useParams } from 'react-router-dom';
 import { useCallback, useEffect, useRef } from 'react';
 import { usePlaceEntry } from '../hooks/useLevel';
-import { correctAddress, placeNow } from '../lib/steps';
+import { correctAddress, leavePlace, placeNow, steps } from '../lib/steps';
+import { isPhone } from '../lib/touch';
 import { sessionNamed, sessionPath } from '../lib/views';
 import { useStore } from '../state/store';
 import { ClientMessage } from '../protocol/messages';
@@ -36,8 +37,10 @@ export function SessionView({ send }: Props) {
 
   // A killed session leaves the route.
   useEffect(() => {
-    if (!session && allSessions.length) correct('/');
-  }, [session, allSessions, correct]);
+    if (session || !allSessions.length) return;
+    if (isPhone()) steps.after(() => placeNow() === key && leavePlace(navigate, '/'));
+    else correct('/');
+  }, [session, allSessions, correct, key, navigate]);
 
   // While reconnecting, such as on a phone just unlocked, nothing can be sent.
   const connected = useStore((s) => s.controlConnectionState === 'connected');

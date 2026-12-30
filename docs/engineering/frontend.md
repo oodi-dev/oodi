@@ -397,10 +397,12 @@ Each root keeps its first key in the entry's `tabKeys` by pathname for
 The header's **+** opens `NewSheet`. **More** is in Now's header.
 
 **Terminals.** `PhoneTerminals` at `/terminals` lists sessions in last-used order.
-A single plain window takes its session's name. Several sit under a heading.
+Wait for `workspacesLoaded` before grouping windows. A single plain window
+takes its session's name. Several sit under a heading.
 The remaining windows, those of tasks and workspaces, share a closed section
-with a window count (`Ladder.plainWindows`). Rows show the pane title or shell,
-agent states and a split's pane count and layout. Hold rows still with
+with a window count (`Ladder.plainWindows`). Rows show agent states, the
+pane title or “Shell” and a split's pane count and layout. The configured shell
+may have changed since the pane opened. Hold rows still with
 `useStill`, then resolve the live window by ID before calling `openPlace`.
 New session and window requests return a pane ID. `openNewPane` waits for it
 in the session snapshots before navigating, as for a new chat.
@@ -533,6 +535,8 @@ still leaves the window. A chat and its terminal are two addresses of one window
 until the server has switched to its window. While reconnecting, as after unlocking a
 phone, both wait and ask once connected. They also wait when the last known state
 already shows the right window or pane, as another client can have switched since.
+If a session closes, `SessionView` leaves its place through Back so the
+previous page keeps its history entry and scroll position.
 A session or window renamed meanwhile keeps what is wanted, as both go by ID: the
 address gets the new name first, and the switch follows.
 `SessionView` changes the address only while the browser is still at the entry it

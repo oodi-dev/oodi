@@ -111,7 +111,6 @@ function NewItems({ terminals, start }: { terminals: boolean; start: (sessionId?
   return (
     <>
       {terminals && newSession}
-      {terminals && windows}
       <MenuItem onClick={() => setNewRequested({ kind: 'task' })}>New task</MenuItem>
       <MenuItem onClick={() => setNewRequested({ kind: 'workspace' })}>New workspace</MenuItem>
       {!terminals && newSession}
@@ -124,7 +123,7 @@ function NewItems({ terminals, start }: { terminals: boolean; start: (sessionId?
           ))}
         </MenuGroup>
       )}
-      {!terminals && windows}
+      {windows}
     </>
   );
 }

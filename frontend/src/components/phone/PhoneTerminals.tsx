@@ -12,6 +12,7 @@ import { sessionsByLastUse } from '../../state/sessionMru';
 import { useStore } from '../../state/store';
 import { Card } from '../../ui/Card';
 import { Collapsible } from '../../ui/Collapsible';
+import { EmptyState } from '../../ui/EmptyState';
 import { List, ListRow } from '../../ui/ListRow';
 import { PaneLayout } from '../../ui/Screen';
 import { StateDot } from '../../ui/StateDot';
@@ -30,11 +31,19 @@ export function PhoneTerminals({ send }: { send: (message: ClientMessage) => voi
   const navigate = useNavigate();
   const [expanded, setExpanded] = useKept('owned', false);
   const live = useLadderState();
-  const { state, sessions, shell } = useStill({
+  const { state, sessions, loaded } = useStill({
     state: live,
     sessions: sessionsByLastUse(live.allSessions),
-    shell: useStore((s) => s.config?.shell ?? s.config?.default_shell),
+    loaded: useStore((s) => s.workspacesLoaded),
   });
+  const bar = <PhoneTabs current="Terminals" />;
+  // The first session snapshot precedes the window owners.
+  if (!loaded)
+    return (
+      <PhonePage place={{ title: 'Loading terminals…' }} bar={bar}>
+        {null}
+      </PhonePage>
+    );
   const ladder = ladderOf(state);
   const plain: Group[] = [];
   const owned: Group[] = [];
@@ -53,7 +62,7 @@ export function PhoneTerminals({ send }: { send: (message: ClientMessage) => voi
     const step = current.step({ kind: 'window', id });
     if (step) openPlace(current, step, send, navigate);
   };
-  const row = (session: SessionSnapshot, win: WindowSnapshot, title: string) => {
+  const row = (win: WindowSnapshot, title: string) => {
     const pane = shownPane(win);
     const split = win.panes.length > 1;
     const agents = groupAgents(
@@ -62,7 +71,6 @@ export function PhoneTerminals({ send }: { send: (message: ClientMessage) => voi
       (item) => item.agent_since,
     ).flatMap(([, panes]) => panes);
     const first = agents[0];
-    const defaultShell = session.runtime.type === 'multipass' ? session.runtime.shell : shell?.split('/').pop();
     const runs = agents.length
       ? agents
           .map(
@@ -70,7 +78,7 @@ export function PhoneTerminals({ send }: { send: (message: ClientMessage) => voi
               `${agent ? cliLabel(agent) : 'Agent'}, ${state === 'blocked' ? 'needs you' : agentGroup(state)}`,
           )
           .join(' · ')
-      : pane?.title?.trim() || defaultShell || 'Shell';
+      : pane?.title?.trim() || 'Shell';
     return (
       <ListRow
         key={win.id}
@@ -100,7 +108,7 @@ export function PhoneTerminals({ send }: { send: (message: ClientMessage) => voi
         {groups.map(({ session, windows }) => {
           if (windows.length === 1) {
             const win = windows[0];
-            return row(session, win, owned ? `${session.name} › ${win.name}` : session.name);
+            return row(win, owned ? `${session.name} › ${win.name}` : session.name);
           }
           return (
             <li key={session.id}>
@@ -113,7 +121,7 @@ export function PhoneTerminals({ send }: { send: (message: ClientMessage) => voi
                 </Text>
               </div>
               <List aria-label={session.name} className="ms-5">
-                {windows.map((win) => row(session, win, win.name))}
+                {windows.map((win) => row(win, win.name))}
               </List>
             </li>
           );
@@ -126,15 +134,19 @@ export function PhoneTerminals({ send }: { send: (message: ClientMessage) => voi
       place={{
         title: 'Terminals',
         actions: <NewSheet terminals />,
-        children: (
+        children: plain.length > 0 && (
           <Text variant="supporting">
-            {plain.length} {plain.length === 1 ? 'session' : 'sessions'}, last used first
+            {plain.length === 1 ? '1 session' : `${plain.length} sessions, last used first`}
           </Text>
         ),
       }}
-      bar={<PhoneTabs current="Terminals" />}
+      bar={bar}
     >
-      {plain.length > 0 && list(plain, false)}
+      {plain.length ? (
+        list(plain, false)
+      ) : (
+        <EmptyState compact title={count ? 'No sessions outside tasks and workspaces' : 'No sessions'} />
+      )}
       {count > 0 && (
         <Collapsible
           className="mx-1"
