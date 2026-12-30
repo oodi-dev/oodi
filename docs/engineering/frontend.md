@@ -511,13 +511,18 @@ Tests: `phone-find-more-browser-test.ts` for tabs, Terminals, Find, More, what t
 and `phone-answers-browser-test.ts` for what changes under the finger. Tablets and narrow
 windows keep the wide pages.
 
-**Switching inside a window.** The window strip uses `TabStrip` with the
-session's `Ladder.plainWindows` in session order. Show it only when ownership
-has loaded, the current window is one of at least two plain windows and the
-keyboard is closed. A press replaces the entry through `openPlace`.
+**Switching inside a window.** The phone strip and desktop tabs share
+`useWindowOrder`. Number all windows in the configured display order before
+filtering to `Ladder.plainWindows`. Gaps preserve the numbers used by
+`prefix 0`–`9`. Show the strip when the current window is one of at least
+two plain windows and the keyboard is closed. Keep the session's last
+complete strip during reconnect and wait for `workspacesLoaded` before
+accepting presses. A press replaces the entry through `openPlace`. Mark
+the pending window so a second press can undo the first before its reply.
 
-A split's header and its Terminals row open the same `PaneMap` sheet. The
-header counts from one. Pane labels use the computer's zero-based
+A split's header and its Terminals row open the same `PaneMap` sheet.
+Use the full width even when the phone's height caps the map on its side.
+The header counts from one. Pane labels use the computer's zero-based
 `paneIdsInOrder`. Highlight `shownPane`, including a server zoom. A change
 of window closes the header sheet. Within a window, update it in place as
 panes change. Check live IDs on release. In the header send `select_pane`

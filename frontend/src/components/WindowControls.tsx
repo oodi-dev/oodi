@@ -1,10 +1,8 @@
-import { useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Activity, Cast, Ellipsis, FolderOpen, GitBranch, Globe, MessagesSquare } from 'lucide-react';
 import { levelShape } from '../lib/notifications';
 import { paneEditor, paneSurface, useStore, type FileBrowserMode } from '../state/store';
-import { sortWindows, WINDOW_MRU_EVENT } from '../state/windowMru';
-import { getWindowSort } from '../state/configDefaults';
+import { useWindowOrder } from '../hooks/useWindowOrder';
 import { openFileBrowserFiles } from '../lib/openFileBrowserFiles';
 import { hideLabel, hideSurface } from '../lib/hideSurface';
 import { confirmShutDownVscode } from '../lib/shutDownVscode';
@@ -31,9 +29,6 @@ const AGENT_ORDER: readonly AgentState[] = ['blocked', 'working', 'done', 'waiti
 
 const LEVEL_ORDER = ['error', 'attention', 'success', 'info'];
 
-let mruVersion = 0;
-window.addEventListener(WINDOW_MRU_EVENT, () => mruVersion++);
-
 const closeModals = () => {
   const state = useStore.getState();
   state.setOverlay(null);
@@ -57,15 +52,8 @@ export function WindowTabs({
   /** Narrower, the tabs scroll. */
   maxWidth?: number;
 }) {
-  const config = useStore((state) => state.config);
+  const ordered = useWindowOrder(session);
   const navigate = useNavigate();
-  useSyncExternalStore(
-    (callback) => {
-      window.addEventListener(WINDOW_MRU_EVENT, callback);
-      return () => window.removeEventListener(WINDOW_MRU_EVENT, callback);
-    },
-    () => mruVersion,
-  );
   const activeWindow = session.windows[session.active_window];
   return (
     <TabStrip
@@ -84,7 +72,7 @@ export function WindowTabs({
       maxWidth={maxWidth}
       className={className}
     >
-      {sortWindows(session.windows, getWindowSort(config)).map(({ win }, displayIndex) => {
+      {ordered.map(({ win }, displayIndex) => {
         const notification = win.panes
           .map((pane) => pane.unread)
           .filter((item) => item != null)

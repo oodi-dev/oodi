@@ -784,6 +784,45 @@ try {
       await linked.close();
     });
 
+    await step(`${name}: reconnect keeps the window strip until its new owners arrive`, async () => {
+      const linked = await context.newPage();
+      linked.on('pageerror', (error) => errors.push(error.message));
+      const owners = Promise.withResolvers<void>();
+      let disconnect: (() => Promise<void>) | undefined;
+      await linked.routeWebSocket(/\/ws\/control/, (socket) => {
+        const reconnect = !!disconnect;
+        disconnect = () => socket.close();
+        const server = socket.connectToServer();
+        server.onMessage(async (message) => {
+          if (reconnect && message.toString().startsWith('{"type":"workspaces"')) await owners.promise;
+          socket.send(message);
+        });
+      });
+      await linked.goto(url + '/s/homelab/w/logs');
+      const strip = place(linked).getByRole('group', { name: 'Windows of homelab' });
+      await strip.waitFor();
+      await settled(linked);
+      const before = await strip.boundingBox();
+      const labels = await strip.getByRole('button').allInnerTexts();
+      await disconnect!();
+      await waitForAsync(linked, async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        return !useStore.getState().workspacesLoaded;
+      });
+      await settled(linked);
+      assert.deepEqual(await strip.getByRole('button').allInnerTexts(), labels);
+      assert.deepEqual(await strip.boundingBox(), before);
+      await strip.getByRole('button').first().tap();
+      await at(linked, '/s/homelab/w/logs');
+      owners.resolve();
+      await waitForAsync(linked, async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        return useStore.getState().workspacesLoaded;
+      });
+      assert.deepEqual(await strip.boundingBox(), before);
+      await linked.close();
+    });
+
     await step(`${name}: tabs replace one root and reload without seeding Back`, async () => {
       await page.goto(url + '/terminals');
       await sessions.waitFor();

@@ -240,6 +240,60 @@ try {
     await page.close();
     assert.deepEqual(errors, []);
 
+    await step(`${name}: the strip keeps desktop numbers and accepts a correction before the reply`, async () => {
+      // The session's first shell, its task window, then another plain window.
+      const extra = await post<{ pane: { window_id: string } }>(`/sessions/${names.session.id}/windows`, {
+        name: 'archive',
+      });
+      const phone = await context.newPage();
+      phone.on('pageerror', (error) => errors.push(error.message));
+      let hold = false;
+      const release = Promise.withResolvers<void>();
+      await phone.routeWebSocket(/\/ws\/control/, (socket) => {
+        const server = socket.connectToServer();
+        server.onMessage(async (message) => {
+          if (hold) await release.promise;
+          socket.send(message);
+        });
+      });
+      const base = `/s/${encodeURIComponent(names.session.name)}/w/`;
+      await phone.goto(url + base + 'archive');
+      const strip = place(phone).getByRole('group', { name: `Windows of ${names.session.name}` });
+      const tabs = strip.getByRole('button');
+      const archive = strip.getByRole('button', { name: '2 archive' });
+      await archive.waitFor();
+      await settled(phone);
+      assert.equal(await tabs.count(), 2);
+      assert.match(await tabs.first().innerText(), /^0 /);
+      const shell = (await tabs.first().innerText()).slice(2);
+      hold = true;
+      await tabs.first().tap();
+      await phone.waitForURL(url + base + encodeURIComponent(shell));
+      assert.equal(await tabs.first().getAttribute('aria-current'), 'true');
+      await archive.tap();
+      await phone.waitForURL(url + base + 'archive');
+      hold = false;
+      release.resolve();
+      await settled(phone);
+      assert.equal(await archive.getAttribute('aria-current'), 'true');
+      await title(phone).getByText(/window archive$/).waitFor();
+
+      const sort = (window_sort: string) => phone.evaluate(async (window_sort) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.setState({ config: { ...useStore.getState().config, window_sort } });
+      }, window_sort);
+      await sort('alphabetical');
+      await strip.getByRole('button', { name: '0 archive' }).waitFor();
+      assert.equal(await tabs.first().innerText(), '0 archive');
+      await sort('mru');
+      await tabs.last().tap();
+      await at(phone, base + encodeURIComponent(shell));
+      await poll(async () => (await tabs.first().innerText()) === `0 ${shell}`);
+      await phone.close();
+      const removed = await fetch(`${url}/api/windows/${extra.pane.window_id}`, { method: 'DELETE', headers });
+      assert(removed.ok);
+    });
+
     await step(`${name}: choose a split from Terminals, then follow changes on another client`, async () => {
       const lab = await post<{ id: string; pane_id: string }>('/sessions', { name: 'studio', window_name: 'build' });
       const split = async (pane: string, direction: string) =>
@@ -278,6 +332,8 @@ try {
         assert(a.x < b.x && b.x === c.x && b.y < c.y);
         assert(Math.abs(a.height - b.height - c.height) < 1);
         assert(Math.abs(a.width - b.width) < 1);
+        const sheet = (await map.boundingBox())!;
+        assert(a.width + b.width >= sheet.width - 26, `split uses the sheet at ${size.width}px`);
         if (shots) await phone.screenshot({ path: `${shots}map-${name}-${size.width}.png` });
       }
       assert.deepEqual(sockets, []);
@@ -372,6 +428,24 @@ try {
       await item(0).tap();
       await at(phone, '/s/studio/w/build');
       await phone.locator(visible(top)).waitFor();
+
+      // Eight equal columns fit on the phone's side, but not upright.
+      const columns = await post<{ pane_id: string }>(`/sessions/${lab.id}/windows`, { name: 'columns', select: false });
+      const ids = [columns.pane_id];
+      for (let depth = 0; depth < 3; depth++)
+        for (const id of [...ids]) ids.push(await split(id, 'right'));
+      await back(phone).tap();
+      await at(phone, '/terminals');
+      await phone.getByRole('button', { name: '8 panes in columns' }).tap();
+      const sheet = phone.getByRole('menu', { name: 'Panes in columns' });
+      await settled(phone);
+      const boxes = await sheet.getByRole('menuitem').evaluateAll((all) =>
+        all.map((el) => el.getBoundingClientRect().toJSON()),
+      );
+      assert.equal(boxes.length, 8);
+      assert(boxes.every((box) => box.y === boxes[0].y && box.width >= 44));
+      await phone.setViewportSize(SMALL);
+      await sheet.getByText('Panes in this window').waitFor();
       await phone.close();
       await desktop.close();
       const removed = await fetch(`${url}/api/sessions/${lab.id}`, { method: 'DELETE', headers });

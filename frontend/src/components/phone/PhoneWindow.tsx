@@ -3,6 +3,7 @@ import { ChevronDown, Sigma } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useLadderState } from '../../hooks/useLadderState';
 import { usePlaceEntry } from '../../hooks/useLevel';
+import { useWindowOrder } from '../../hooks/useWindowOrder';
 import { hideSurface } from '../../lib/hideSurface';
 import { ladderOf } from '../../lib/ladder';
 import { openPlace } from '../../lib/openPlace';
@@ -105,7 +106,7 @@ export function PhoneWindowPlace({ session, window, send }: Props) {
         )}
       </div>
       {pane?.editor.shown && !keyboard && <Text variant="supporting">Its editor is open on a computer.</Text>}
-      {!keyboard && <WindowStrip session={session} window={window} send={send} />}
+      {!keyboard && <WindowStrip key={session.id} session={session} window={window} send={send} />}
     </Place>
   );
 }
@@ -113,28 +114,41 @@ export function PhoneWindowPlace({ session, window, send }: Props) {
 function WindowStrip({ session, window, send }: Props) {
   const state = useLadderState();
   const loaded = useStore((s) => s.workspacesLoaded);
+  const pending = useStore((s) => s.pendingWindowSwitches.get(session.id)?.windowId);
   const navigate = useNavigate();
-  if (!loaded) return null;
+  const ordered = useWindowOrder(session);
   const plain = new Set(
     ladderOf(state)
       .plainWindows(session.id)
       .map(({ place }) => place.id),
   );
-  if (plain.size < 2 || !plain.has(window.id)) return null;
+  const tabs = ordered.flatMap(({ win }, number) =>
+    plain.has(win.id) ? [{ id: win.id, label: `${number} ${win.name}` }] : [],
+  );
+  // Keep this session's last complete strip until the new workspace owners arrive.
+  const previous = useRef<typeof tabs>([]);
+  useLayoutEffect(() => {
+    if (loaded) previous.current = tabs;
+  }, [loaded, tabs]);
+  const ready = loaded ? tabs : previous.current;
+  if (ready.length < 2 || !ready.some((tab) => tab.id === window.id)) return null;
   const choose = (id: string) => {
     const live = useStore.getState();
+    if (!live.workspacesLoaded || id === (live.pendingWindowSwitches.get(session.id)?.windowId ?? window.id)) return;
     const ladder = ladderOf(live);
     const step = ladder.plainWindows(session.id).find(({ place }) => place.id === id);
-    if (live.workspacesLoaded && step && id !== window.id)
-      openPlace(ladder, step, send, (path) => navigate(path, { replace: true }));
+    if (step) openPlace(ladder, step, send, (path) => navigate(path, { replace: true }));
   };
   return (
-    <TabStrip label={`Windows of ${session.name}`} value={window.id} onChange={choose} className="-mx-3 -mb-2.5">
-      {session.windows
-        .filter((win) => plain.has(win.id))
-        .map((win, index) => (
-          <StripTab key={win.id} value={win.id} label={`${index} ${win.name}`} />
-        ))}
+    <TabStrip
+      label={`Windows of ${session.name}`}
+      value={pending ?? window.id}
+      onChange={choose}
+      className="-mx-3 -mb-2.5"
+    >
+      {ready.map(({ id, label }) => (
+        <StripTab key={id} value={id} label={label} />
+      ))}
     </TabStrip>
   );
 }

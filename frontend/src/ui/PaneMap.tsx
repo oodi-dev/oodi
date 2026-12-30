@@ -89,8 +89,8 @@ function MapItems({ layout, ...choices }: Split) {
   return (
     <>
       {/* Keep measuring the available map as the phone turns, even while showing the list. */}
-      <div className={list ? 'h-0 overflow-hidden' : 'my-1'}>
-        <div ref={map} className="relative mx-2 aspect-[16/10] max-h-[55dvh]">
+      <div className={list ? 'h-0 overflow-hidden px-2' : 'my-1 px-2'}>
+        <div ref={map} className="relative aspect-[16/10] w-full max-h-[55dvh]">
           {!list &&
             rects.map(({ paneId, left, top, width, height }, number) => {
               const { title, shape, label } = panes[number];
