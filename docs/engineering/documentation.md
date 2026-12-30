@@ -25,7 +25,12 @@ in the runner needs to be faster for a demo.
 A recording holds the whole DOM, not just what shows, so it rewrites text
 naming the home directory and fails if the home, the user's name, or the token
 remain; it keeps the fonts and images the page loaded beside it, under content
-hashes, and points other stack URLs nowhere. Pages embed one as
+hashes, and points other stack URLs nowhere. rrweb leaves canvases blank. For
+those of dots, such as the top bar, `frontend/demo-dots.ts` shows an SVG of the
+same dots while it records. Dots can't be searched for names, so it checks their
+text first, and the recording fails if that names a private path or the user.
+At the end the top bar of a replay must look like the page's, so the recipe
+installs the docs' packages for their player. Pages embed one as
 `<oodi-demo name="…" label="…">` (`docs/src/scripts/demo-player.ts`), which
 hides itself without a recording. Recordings live in the `media` prerelease, not
 Git: `just docs-demos-upload` publishes `docs/public/demos`, and the docs
