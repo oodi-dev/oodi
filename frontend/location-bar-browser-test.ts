@@ -198,6 +198,8 @@ try {
     assert.equal(await page.locator('[data-status-bar]').count(), 0);
     await expectFits(page, 'on a window');
     await shot(page, 'plain');
+    // It takes the focus once it has loaded.
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Terminal');
     await checkFocusRing(trigger(page), 'session-focus');
     await checkFocusRing(tabs.first(), 'tab-focus');
   });
