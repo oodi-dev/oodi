@@ -26,6 +26,9 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Chevrons fill the whole running segment in task and epic progress and move
+  without a pause, so long segments no longer look mostly still
+  ([T561](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A561-repeat-progress-chevrons)).
 - Key hints use plain text. Press `?` in Files, Git or Processes to see all
   keys above the single row of hints. Press the prefix to see shortcuts in
   the expanded sidebar

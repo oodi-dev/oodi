@@ -39,7 +39,7 @@ function moveChevrons(group: SVGGElement) {
   const paint = (step: number | null) => {
     for (const { children } of group.children) {
       for (let i = 0; i < children.length; i++) {
-        const opacity = String(step === null ? 1 : chevronOpacity(step, i, children.length - 1));
+        const opacity = String(step === null ? 1 : chevronOpacity(step, i));
         if (children[i].getAttribute('stroke-opacity') !== opacity) children[i].setAttribute('stroke-opacity', opacity);
       }
     }

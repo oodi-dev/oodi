@@ -95,20 +95,25 @@ test('large totals keep small groups distinct with work bounded by the available
   }
 });
 
-test('two chevrons cross each segment on fixed dots, then rest', () => {
+test('chevrons cover each segment once, one column further right in the middle row', () => {
   for (const width of [1, 2, 7, 53]) {
     const chevrons = chevronDots([10, 10 + width]);
-    expect(new Set(chevrons.flat().map(String)).size).toBe(3 * width);
-    expect(chevrons.flat()).toHaveLength(3 * width);
-    for (let step = 0; step < 2 * (width + 9); step++) {
-      chevrons.forEach((dots, i) => {
-        for (const [x, y] of dots) {
-          expect(x >= 10 && x < 10 + width).toBe(true);
-          const d = (step % (width + 9)) - (x - 10) - Math.abs(y - 1);
-          expect(chevronOpacity(step, i, width)).toBe(d === 0 || d === 4 ? 0.3 : d === 1 || d === 5 ? 0.62 : 1);
-        }
-      });
-    }
-    expect(chevrons.every((_, i) => chevronOpacity(width + 8, i, width) === 1)).toBe(true);
+    const dots = chevrons.flat();
+    expect(new Set(dots.map(String)).size).toBe(3 * width);
+    expect(dots).toHaveLength(3 * width);
+    expect(dots.every(([x]) => x >= 10 && x < 10 + width)).toBe(true);
+    chevrons.forEach((group, i) => {
+      for (const [x, y] of group) expect(x - 10 + Math.abs(y - 1)).toBe(i);
+    });
+  }
+});
+
+test('chevrons repeat every eight columns and move right without a pause', () => {
+  const frame = (step: number) => Array.from({ length: 54 }, (_, chevron) => chevronOpacity(step, chevron));
+  // The wake follows on the left, also where the step is behind the chevron.
+  expect(frame(0).slice(0, 17)).toEqual([0.3, 1, 1, 1, 1, 1, 1, 0.62, 0.3, 1, 1, 1, 1, 1, 1, 0.62, 0.3]);
+  for (let step = 0; step < 130; step++) {
+    expect(frame(step + 1).slice(1)).toEqual(frame(step).slice(0, -1));
+    expect(frame(step + 8)).toEqual(frame(step));
   }
 });
