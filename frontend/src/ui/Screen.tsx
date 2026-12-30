@@ -1,5 +1,7 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronLeft } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronLeft, Inbox, Search, SquareTerminal } from 'lucide-react';
 import type { ComponentProps, ReactNode, Ref } from 'react';
+import { computeRectsAndDividers } from '../state/layout';
+import type { LayoutNode } from '../state/types';
 import { Button } from './Button';
 import { cn } from './cn';
 import { useKeyboardOpen } from './keyboard';
@@ -9,7 +11,7 @@ import { Heading, Text } from './Text';
 export interface ScreenProps extends Omit<ComponentProps<'div'>, 'content'> {
   /** Always in view at the top: a `Place`. Without one it frames nothing, such as on wider screens. */
   place: ReactNode;
-  /** Always in the thumb's reach: a `ScreenBar` or `KeyRow`. */
+  /** Always in the thumb's reach: `ScreenTabs`, a `ScreenBar` or `KeyRow`. */
   bar?: ReactNode;
   /** Over the content's top, taking no room: a reconnect. */
   status?: ReactNode;
@@ -83,6 +85,7 @@ export interface PlaceProps {
   title: string;
   /** Include the place name when the visible title only describes its state. */
   headingLabel?: string;
+  actions?: ReactNode;
   state?: PlaceState;
   /** Below the title, such as the window's name. */
   children?: ReactNode;
@@ -90,7 +93,7 @@ export interface PlaceProps {
 }
 
 /** Where this is, and in what state. Nothing in it is cut off. Beside a keyboard, only number, title, and state stay. */
-export function Place({ id, context, title, headingLabel, state, children, headingRef }: PlaceProps) {
+export function Place({ id, context, title, headingLabel, actions, state, children, headingRef }: PlaceProps) {
   const keyboard = useKeyboardOpen();
   const above = !keyboard && !!(id || context);
   const shown = state && (
@@ -128,9 +131,53 @@ export function Place({ id, context, title, headingLabel, state, children, headi
           {title}
         </Heading>
         {!above && shown}
+        {!keyboard && actions && <div className="-my-2 -me-3 flex shrink-0">{actions}</div>}
       </div>
       {children}
     </div>
+  );
+}
+
+const tabs = { Now: Inbox, Terminals: SquareTerminal, Find: Search };
+export type ScreenTab = keyof typeof tabs;
+
+interface ScreenTabsProps {
+  current: ScreenTab;
+  needs: number;
+  onChoose: (tab: ScreenTab) => void;
+}
+
+/** Peer pages share the bar, including in the place column on a phone's side. */
+export function ScreenTabs({ current, needs, onChoose }: ScreenTabsProps) {
+  return (
+    <nav aria-label="Pages" className="flex px-1 pt-1 pb-0.5">
+      {(Object.keys(tabs) as ScreenTab[]).map((tab) => {
+        const Icon = tabs[tab];
+        const counted = tab === 'Now' && needs > 0;
+        return (
+          <button
+            key={tab}
+            type="button"
+            aria-current={tab === current ? 'page' : undefined}
+            aria-label={counted ? `Now, ${needs} ${needs === 1 ? 'thing needs' : 'things need'} you` : undefined}
+            className="focus-ring-inset relative flex min-h-13 min-w-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-xs text-secondary hover:veil-hover active:veil-pressed aria-[current=page]:font-semibold aria-[current=page]:text-primary"
+            onClick={() => onChoose(tab)}
+          >
+            {tab === current && <span className="absolute -top-1 inset-x-1/4 h-0.5 bg-current" />}
+            <Icon aria-hidden className="size-5" />
+            {tab}
+            {counted && (
+              <span
+                aria-hidden
+                className="absolute top-0.5 start-1/2 ms-1.5 min-w-4 rounded-full bg-warning px-1 text-2xs leading-4 font-bold text-on-warning"
+              >
+                {needs}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </nav>
   );
 }
 
@@ -140,7 +187,7 @@ export function ScreenBar({ children }: { children: ReactNode }) {
 }
 
 export interface BackButtonProps extends Pick<ComponentProps<'button'>, 'onClick'> {
-  /** What it goes back to, such as `Overview` or `E44`. */
+  /** What it goes back to, such as `Now` or `E44`. */
   to: string;
 }
 
@@ -224,5 +271,25 @@ export function KeyRow({ ctrl, onCtrlChange, onKey }: KeyRowProps) {
           )
         : ARROWS.map(([name, label, Icon]) => key(name, label, <Icon />))}
     </div>
+  );
+}
+
+/** The split at a glance. The row names the number of panes. */
+export function PaneLayout({ layout, active }: { layout: LayoutNode; active?: string }) {
+  const { rects } = computeRectsAndDividers(layout, { left: 0, top: 0, width: 28, height: 18 }, new Map());
+  return (
+    <svg aria-hidden viewBox="-0.5 -0.5 29 19" className="h-5 w-8 text-secondary">
+      {rects.map(({ paneId, left, top, width, height }) => (
+        <rect
+          key={paneId}
+          x={left}
+          y={top}
+          width={width}
+          height={height}
+          fill={paneId === active ? 'currentColor' : 'none'}
+          stroke="currentColor"
+        />
+      ))}
+    </svg>
   );
 }

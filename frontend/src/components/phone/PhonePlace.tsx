@@ -1,5 +1,5 @@
 import { useLocation } from 'react-router-dom';
-import { FIND_PATH, MORE_PATH } from '../../lib/phonePlaces';
+import { FIND_PATH, MORE_PATH, TERMINALS_PATH } from '../../lib/phonePlaces';
 import type { PageRoute } from '../../lib/views';
 import type { ClientMessage, ControlRequest } from '../../protocol/messages';
 import { PhoneEpic } from './PhoneEpic';
@@ -8,6 +8,7 @@ import { PhoneLive } from './PhoneLive';
 import { PhoneMore } from './PhoneMore';
 import { PhoneOverview } from './PhoneOverview';
 import { PhoneTask } from './PhoneTask';
+import { PhoneTerminals } from './PhoneTerminals';
 import { PhoneUsage } from './PhoneUsage';
 import { PhoneWorkspace } from './PhoneWorkspace';
 import type { Visit } from './useOverview';
@@ -23,6 +24,7 @@ interface Props {
 export function PhonePlace({ route, visit, send, request }: Props) {
   const { pathname } = useLocation();
   if (pathname === '/') return visit && <PhoneOverview visit={visit} send={send} request={request} />;
+  if (pathname === TERMINALS_PATH) return <PhoneTerminals send={send} />;
   if (pathname === FIND_PATH) return <PhoneFind send={send} />;
   if (pathname === MORE_PATH) return <PhoneMore />;
   if (!route) return null;

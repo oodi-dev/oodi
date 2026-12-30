@@ -1,13 +1,91 @@
+import { Ellipsis, Plus } from 'lucide-react';
 import { useState } from 'react';
-import { Button } from '../Button';
+import { Button, IconButton } from '../Button';
 import { Heading, Text } from '../Text';
-import { BackButton, DoneButton, KeyRow, Place, Screen, ScreenBar } from '../Screen';
+import {
+  BackButton,
+  DoneButton,
+  KeyRow,
+  Place,
+  Screen,
+  ScreenBar,
+  ScreenTabs,
+  PaneLayout,
+  type ScreenTab,
+} from '../Screen';
+
+function Tabs({ start, needs }: { start: ScreenTab; needs: number }) {
+  const [current, setCurrent] = useState(start);
+  return <ScreenTabs current={current} needs={needs} onChoose={setCurrent} />;
+}
 
 export default function Screens() {
   const [ctrl, setCtrl] = useState(false);
   const [last, setLast] = useState('None yet');
   return (
     <>
+      <Heading level={3}>Root pages at 320px</Heading>
+      {(['Now', 'Terminals', 'Find'] as const).map((start) => (
+        <div key={start} className="w-80 max-w-full divide-y divide-border rounded-lg border border-border bg-surface">
+          <Tabs start={start} needs={0} />
+          <Tabs start={start} needs={12} />
+        </div>
+      ))}
+      <Heading level={3}>On its side</Heading>
+      <div data-preview="sideways" className="max-w-full overflow-x-auto">
+        <div className="h-64 w-160 overflow-hidden rounded-lg border border-border">
+          <Screen
+            place={
+              <Place
+                title="3 things need you"
+                actions={
+                  <>
+                    <IconButton label="New" icon={<Plus />} className="min-h-11 min-w-11" />
+                    <IconButton label="More" icon={<Ellipsis />} className="min-h-11 min-w-11" />
+                  </>
+                }
+              >
+                <Text variant="supporting">2 tasks running</Text>
+              </Place>
+            }
+            bar={<Tabs start="Now" needs={3} />}
+          >
+            <Heading level={4} className="p-4">
+              Needs you
+            </Heading>
+          </Screen>
+        </div>
+      </div>
+      <Heading level={3}>Split windows</Heading>
+      <div className="flex gap-4">
+        <PaneLayout
+          layout={{
+            type: 'h_split',
+            id: 'a',
+            ratio: 0.65,
+            top: { type: 'leaf', pane_id: '1' },
+            bottom: { type: 'leaf', pane_id: '2' },
+          }}
+          active="2"
+        />
+        <PaneLayout
+          layout={{
+            type: 'v_split',
+            id: 'b',
+            ratio: 0.5,
+            left: { type: 'leaf', pane_id: '1' },
+            right: {
+              type: 'h_split',
+              id: 'c',
+              ratio: 0.5,
+              top: { type: 'leaf', pane_id: '2' },
+              bottom: { type: 'leaf', pane_id: '3' },
+            },
+          }}
+          active="1"
+        />
+      </div>
+      <Heading level={3}>Inside a place</Heading>
       <div className="h-120 max-w-sm overflow-hidden rounded-lg border border-border">
         <Screen
           place={

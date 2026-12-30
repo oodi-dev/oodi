@@ -16,7 +16,8 @@ import { EmptyState } from '../../ui/EmptyState';
 import { TextInput } from '../../ui/Field';
 import { ScreenBar } from '../../ui/Screen';
 import { useNow } from '../tasks/TasksView';
-import { PhoneBack } from './PhoneBar';
+import { PhoneTabs } from './PhoneBar';
+import { NewSheet } from './PhoneNew';
 import { PhonePage, PhoneSection } from './PhonePage';
 import { EpicRow, SessionRow, WindowRow, WorkspaceRow } from './PlaceRows';
 import { TaskRow } from './TaskRow';
@@ -71,39 +72,41 @@ export function PhoneFind({ send }: { send: (message: ClientMessage) => void }) 
   };
   return (
     <PhonePage
-      place={{ title: 'Find' }}
+      place={{ title: 'Find', actions: <NewSheet /> }}
       bar={
-        <ScreenBar>
-          <PhoneBack compact />
-          <form
-            role="search"
-            className="min-w-0 flex-1"
-            onSubmit={(event) => {
-              event.preventDefault();
-              hideKeyboard();
-            }}
-          >
-            <TextInput
-              label="Find by number, title, or name"
-              hideLabel
-              placeholder="Number, title, or name"
-              icon={<Search aria-hidden className="size-4" />}
-              size="lg"
-              clearable
-              enterKeyHint="search"
-              autoComplete="off"
-              autoCapitalize="off"
-              autoCorrect="off"
-              spellCheck={false}
-              value={words}
-              onChange={(value) => {
-                setWords(value);
-                setLimit(SHOWN);
-                results.current?.closest('[data-keep-scroll]')?.scrollTo({ top: 0 });
+        <>
+          <ScreenBar>
+            <form
+              role="search"
+              className="min-w-0 flex-1"
+              onSubmit={(event) => {
+                event.preventDefault();
+                hideKeyboard();
               }}
-            />
-          </form>
-        </ScreenBar>
+            >
+              <TextInput
+                label="Find by number, title, or name"
+                hideLabel
+                placeholder="Number, title, or name"
+                icon={<Search aria-hidden className="size-4" />}
+                size="lg"
+                clearable
+                enterKeyHint="search"
+                autoComplete="off"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                value={words}
+                onChange={(value) => {
+                  setWords(value);
+                  setLimit(SHOWN);
+                  results.current?.closest('[data-keep-scroll]')?.scrollTo({ top: 0 });
+                }}
+              />
+            </form>
+          </ScreenBar>
+          <PhoneTabs current="Find" />
+        </>
       }
     >
       <div ref={results} className="flex flex-col gap-1" data-phone-find>

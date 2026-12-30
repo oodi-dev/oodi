@@ -201,6 +201,7 @@ try {
           ['/', 'overview'],
           ['/more', 'more'],
           ['/find', 'find'],
+          ['/terminals', 'terminals'],
           ['/usage', 'usage'],
           ['/live', 'live'],
           [`/epics/${epic}`, 'epic'],
@@ -261,7 +262,7 @@ try {
       const page = await open(context, '/');
       await page.getByRole('button', { name: EPIC }).tap();
       await at(page, `/epics/${epic}`);
-      assert.equal(await back(page).getAttribute('aria-label'), 'Back to Overview');
+      assert.equal(await back(page).getAttribute('aria-label'), 'Back to Now');
       await page.locator(`[data-phone-task="${running}"]`).tap();
       await at(page, `/tasks/${running}`);
       assert.equal(await back(page).getAttribute('aria-label'), `Back to E${epic}`);
@@ -298,7 +299,7 @@ try {
       assert.equal(await back(page).count(), 0);
       await page.close();
       const swiped = await open(context, plainWindow);
-      assert.equal(await back(swiped).getAttribute('aria-label'), 'Back to Overview');
+      assert.equal(await back(swiped).getAttribute('aria-label'), 'Back to Now');
       await swiped.goBack();
       await at(swiped, '/');
       // A notification pressed while the app is open.
@@ -853,14 +854,14 @@ try {
         await page.evaluate(async () => {
           const { useStore } = await import('/src/state/store.tsx' as string);
           useStore.setState({ overlay: null });
-          useStore.getState().navigateFn('/find');
+          useStore.getState().navigateFn('/live');
         });
-        await at(page, '/find');
+        await at(page, '/live');
         assert.equal(await index(), 4);
         await leave(() => back(page).tap());
         await back(page).tap();
         await release();
-        await more('Back from Find and Usage');
+        await more('Back from Live and Usage');
       });
 
       await step(`${name}: a dialog opened after other steps`, async () => {
@@ -1180,7 +1181,7 @@ try {
       assert(await row.isVisible());
       assert.equal(await list.evaluate((el) => el.scrollTop), top);
       // A place opened anew starts at its top.
-      await bar(page).getByRole('button', { name: 'More' }).tap();
+      await place(page).getByRole('button', { name: 'More' }).tap();
       await at(page, '/more');
       assert.equal(await list.evaluate((el) => el.scrollTop), 0);
       await page.goBack();
@@ -1245,6 +1246,8 @@ try {
         () => (window as unknown as { seen: { mounted: number; within: boolean } }).seen,
       );
       assert(seen.within && seen.mounted > 0, JSON.stringify(seen));
+      // The textarea can take focus before the shell is ready for input.
+      await page.locator('[data-pane-terminal]:visible').getByText('$').first().waitFor();
       // Each key as the terminal gets it.
       await page.keyboard.type('stty raw -echo; echo ready; cat -vt');
       await page.keyboard.press('Enter');
@@ -1481,7 +1484,7 @@ try {
       await sheet.getByRole('menuitem', { name: new RegExp(TASK) }).tap();
       await poll(() => page.url().includes(taskWindow));
       await settled(page);
-      assert.equal(await back(page).getAttribute('aria-label'), 'Back to Overview');
+      assert.equal(await back(page).getAttribute('aria-label'), 'Back to Now');
       // Its panes too.
       await goToPane(page, homelab.pane_id);
       await at(page, plainWindow);

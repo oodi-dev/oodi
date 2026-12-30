@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { useArmedKeys } from '../../hooks/useArmedKeys';
+import { usePlaceEntry } from '../../hooks/useLevel';
 import { useLadderState } from '../../hooks/useLadderState';
-import { placeAbove, placeName, placesAbove } from '../../lib/phonePlaces';
-import { leavePlace, noteStep } from '../../lib/steps';
+import { needsYouItems } from '../../lib/needsYou';
+import { PHONE_TABS, placeAbove, placeName, placesAbove } from '../../lib/phonePlaces';
+import { leavePlace, levelNow, noteStep, placeNow, steps, type Entry } from '../../lib/steps';
 import { pressKey, takesKeys } from '../../lib/touchKeys';
 import { tabTrail } from '../../lib/trail';
 import { useStore } from '../../state/store';
@@ -11,7 +13,7 @@ import { DialogOver } from '../../ui/Dialog';
 import { useKeyboardOpen } from '../../ui/keyboard';
 import { ChevronLeft } from 'lucide-react';
 import { IconButton } from '../../ui/Button';
-import { BackButton, KeyRow, ScreenBar } from '../../ui/Screen';
+import { BackButton, KeyRow, ScreenBar, ScreenTabs, type ScreenTab } from '../../ui/Screen';
 
 /** Notes where this tab goes, and puts the levels above a page it opened with under it. */
 export function usePhoneTrail(phone: boolean) {
@@ -30,6 +32,29 @@ export function usePhoneTrail(phone: boolean) {
     seeded.current = true;
     tabTrail().seed(placesAbove(path, state), path);
   }, [phone, loaded, path, state]);
+}
+
+/** One browser entry for all the roots. Its path names Back from a place opened there. */
+export function PhoneTabs({ current, needs }: { current: ScreenTab; needs?: number }) {
+  const navigate = useNavigate();
+  const { key } = usePlaceEntry();
+  const { pathname, search, state } = useLocation();
+  const count = useStore((s) => needs ?? needsYouItems(s.tasks, s.allSessions).count);
+  if (useKeyboardOpen()) return null;
+  const choose = (tab: ScreenTab) => {
+    const to = PHONE_TABS[tab];
+    if (pathname === to && !search) return;
+    const tabKeys = { ...(state as Entry['usr'])?.tabKeys };
+    tabKeys[pathname] ??= key;
+    steps.after(() => {
+      // A dialog may just have closed, with its entry still on top.
+      if (levelNow()?.place === key) navigate(-1);
+      steps.after(() => {
+        if (placeNow() === key) navigate(to, { replace: true, state: { tabKeys } });
+      });
+    });
+  };
+  return <ScreenTabs current={current} needs={count} onChoose={choose} />;
 }
 
 /** Goes where a swipe and Android's Back go. A tab that knows of no place before goes up a level. */

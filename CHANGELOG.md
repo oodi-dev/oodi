@@ -8,6 +8,13 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- Switch between Now, Terminals and Find on phones. Terminals lists sessions
+  and their windows, shows splits and agent states, and lets you start a
+  session or window
+  ([#739](https://github.com/oodi-dev/oodi/pull/739)).
+
 ### Changed
 
 - Fold any group in Workspaces by clicking its heading or pressing `Space`.

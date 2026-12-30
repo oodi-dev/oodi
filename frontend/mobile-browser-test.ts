@@ -252,7 +252,7 @@ try {
   await paired.getByRole('heading', { name: 'Sign in to oodi' }).waitFor();
   assert(await paired.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await paired.getByRole('button', { name: 'Sign in' }).click();
-  await paired.getByRole('heading', { name: 'Overview' }).waitFor();
+  await paired.getByRole('heading', { name: /^Now\./ }).waitFor();
   assert.equal((await paired.goto(link))!.status(), 401);
   await paired.getByRole('alert').waitFor();
   await paired.getByText(/Open Tailnet in oodi/).waitFor();
@@ -1773,10 +1773,10 @@ try {
   const retired = await context.newPage();
   await retired.goto(`${url}/agents/tasks/1`);
   await retired.waitForURL((u) => u.pathname === '/');
-  await retired.getByRole('heading', { name: 'Overview' }).waitFor();
+  await retired.getByRole('heading', { name: /^Now\./ }).waitFor();
   await retired.goto(`${url}/tasks/x`);
   await retired.waitForURL((u) => u.pathname === '/');
-  await retired.getByRole('heading', { name: 'Overview' }).waitFor();
+  await retired.getByRole('heading', { name: /^Now\./ }).waitFor();
   await retired.close();
 
   assert.deepEqual(errors, []);

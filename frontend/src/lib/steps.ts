@@ -18,7 +18,7 @@ export interface Level {
 export interface Entry {
   key?: string;
   idx?: number;
-  usr?: { level?: Level } | null;
+  usr?: { level?: Level; tabKeys?: Record<string, string> } | null;
 }
 
 /** From the browser, as the router's state can be a render behind. */

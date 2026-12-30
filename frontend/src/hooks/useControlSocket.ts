@@ -270,6 +270,8 @@ export function useControlSocket() {
           useStore.getState().setConnect(null);
           reportFocus();
         } else if (msg.type === 'state') {
+          // The owners of this connection's windows follow in the workspace snapshot.
+          if (!established) useStore.setState({ workspacesLoaded: false });
           setSessions(msg.sessions);
           // Before anything renders the new names.
           followRenames(msg.all_sessions);

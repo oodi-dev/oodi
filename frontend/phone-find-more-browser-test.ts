@@ -351,6 +351,10 @@ try {
       // As a shared link may have it.
       await go(page, '/find/?words=alpha', '/find?words=alpha');
       assert.equal(await field(page).inputValue(), 'alpha');
+      await bar(page).getByRole('button', { name: 'Terminals' }).tap();
+      await bar(page).getByRole('button', { name: 'Find' }).tap();
+      await at(page, '/find');
+      assert.equal(await field(page).inputValue(), 'alpha');
       await go(page, '/more/', '/more');
       await titled(page, 'More');
       await go(page, '/');
@@ -375,16 +379,16 @@ try {
       assert.equal(await field(page).inputValue(), 'draft');
       assert.equal(await rows.count(), 25);
       await poll(async () => Math.abs((await last.boundingBox())!.y - top) < 2);
-      await back(page).tap();
+      await bar(page).getByRole('button', { name: /^Now/ }).tap();
       await at(page, '/');
       await bar(page).getByRole('button', { name: 'Find' }).tap();
       await at(page, '/find');
-      assert.equal(await field(page).inputValue(), '', 'a new search starts empty');
+      assert.equal(await field(page).inputValue(), 'draft', 'Find keeps its words between tabs');
       await go(page, '/');
     });
 
     await step(`${name}: More starts work, and says what is on a computer`, async () => {
-      await bar(page).getByRole('button', { name: 'More' }).tap();
+      await place(page).getByRole('button', { name: 'More' }).tap();
       await at(page, '/more');
       await titled(page, 'More');
       await page
@@ -718,6 +722,237 @@ try {
       await page.locator('[data-toast-id]').filter({ hasText: 'The editor is on a computer' }).waitFor();
       await settled(page);
       await at(page, `/tasks/${running}`);
+    });
+
+    const tabs = bar(page).getByRole('navigation', { name: 'Pages' });
+    const tab = (name: RegExp) => tabs.getByRole('button', { name });
+    const sessions = page.getByRole('list', { name: 'Sessions', exact: true });
+    const owned = page.getByRole('list', { name: 'Of tasks and workspaces' });
+    const toggle = row(page, /^Of tasks and workspaces \d+$/);
+    const scroll = page.locator('[data-phone-page] [data-keep-scroll="page"]');
+    const top = () => scroll.evaluate((el) => el.scrollTop);
+    const terminalBack = bar(page).getByRole('button', { name: 'Back to Terminals' });
+
+    await step(`${name}: Terminals waits for window ownership on load and reconnect`, async () => {
+      const linked = await context.newPage();
+      linked.on('pageerror', (error) => errors.push(error.message));
+      const first = Promise.withResolvers<void>();
+      const next = Promise.withResolvers<void>();
+      let disconnect: (() => Promise<void>) | undefined;
+      await linked.routeWebSocket(/\/ws\/control/, (socket) => {
+        // A plain session at first. Only a task's session when the phone reconnects.
+        const reconnect = !!disconnect;
+        disconnect = () => socket.close();
+        const server = socket.connectToServer();
+        server.onMessage(async (message) => {
+          if (message.toString().startsWith('{"type":"workspaces"')) {
+            await (reconnect ? next : first).promise;
+            if (!reconnect) return socket.send(JSON.stringify({ ...JSON.parse(message.toString()), workspaces: [] }));
+          }
+          if (message.toString().startsWith('{"type":"state"')) {
+            const state = JSON.parse(message.toString());
+            const include = (session: { name: string }) => session.name === (reconnect ? 'alpha' : 'homelab');
+            state.sessions = state.sessions.filter(include);
+            state.all_sessions = state.all_sessions.filter(include);
+            return socket.send(JSON.stringify(state));
+          }
+          socket.send(message);
+        });
+      });
+      await linked.goto(url + '/terminals');
+      await settled(linked);
+      await titled(linked, 'Loading terminals…');
+      assert.equal(await linked.getByRole('list').count(), 0);
+      first.resolve();
+      const plain = linked.getByRole('heading', { name: 'homelab' });
+      await plain.waitFor();
+      await disconnect!();
+      await waitForAsync(linked, async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        return useStore.getState().allSessions[0]?.name === 'alpha';
+      });
+      await settled(linked);
+      assert(await plain.isVisible(), 'keep the last complete list while waiting for the new window owners');
+      assert.equal(await row(linked, /^alpha/).count(), 0);
+      next.resolve();
+      await linked.getByRole('heading', { name: 'No sessions outside tasks and workspaces' }).waitFor();
+      assert.doesNotMatch(await place(linked).innerText(), /last used first/);
+      const section = row(linked, /^Of tasks and workspaces 1$/);
+      assert.equal(await section.getAttribute('aria-expanded'), 'false');
+      await section.tap();
+      await row(linked, /^alpha ›/).waitFor();
+      await linked.close();
+    });
+
+    await step(`${name}: tabs replace one root and reload without seeding Back`, async () => {
+      await page.goto(url + '/terminals');
+      await sessions.waitFor();
+      const length = await page.evaluate(() => history.length);
+      for (const [label, route] of [
+        [/^Find$/, '/find'],
+        [/^Now/, '/'],
+        [/^Terminals$/, '/terminals'],
+      ] as const) {
+        await tab(label).tap();
+        await at(page, route);
+        await page.reload();
+        await tab(label).waitFor();
+        await settled(page);
+        assert.equal(await tab(label).getAttribute('aria-current'), 'page');
+        assert.equal(await tabs.getByRole('button').count(), 3);
+        assert.equal(await back(page).count(), 0);
+        assert.equal(await page.evaluate(() => history.state.idx), 0);
+        assert.equal(await page.evaluate(() => history.length), length);
+        assert.equal(page.url(), url + route);
+      }
+      await sessions.getByRole('heading', { name: 'homelab' }).waitFor();
+      await sessions.getByRole('button', { name: /^logs/ }).tap();
+      await at(page, '/s/homelab/w/logs');
+      await terminalBack.waitFor();
+      await page.reload();
+      await terminalBack.waitFor();
+      await page.goBack();
+      await at(page, '/terminals');
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+      assert.equal(await owned.count(), 0);
+      await toggle.tap();
+      await owned.getByRole('button', { name: /^alpha ›/ }).waitFor();
+      assert.equal(await sessions.getByText('alpha', { exact: true }).count(), 0);
+      assert.equal(await toggle.textContent(), `Of tasks and workspaces ${await owned.getByRole('button').count()}`);
+      await tab(/^Now/).tap();
+      await tab(/^Terminals/).tap();
+      await owned.waitFor();
+      await toggle.tap();
+    });
+
+    const many: { id: string; pane_id: string }[] = [];
+    const longName = 'lab-' + 'development'.repeat(5);
+    for (let i = 1; i <= 30; i++) {
+      const name = i === 2 ? longName : `lab-${i}`;
+      many.push(await post<{ id: string; pane_id: string }>('/sessions', { name, window_name: 'main' }));
+    }
+    await step(`${name}: a long list, a split, and live changes during a press`, async () => {
+      await post(`/panes/${many[0].pane_id}/split`, { direction: 'right' });
+      const labs = sessions.getByRole('button', { name: /^lab-/ });
+      await poll(async () => (await labs.count()) === 30);
+      const first = sessions.getByRole('button', { name: /^lab-1 .*2 panes/ });
+      await first.waitFor();
+      assert.equal(await first.locator('svg rect').count(), 2);
+      await sessions.getByRole('button', { name: `${longName} Shell`, exact: true }).waitFor();
+      await toggle.tap();
+      await owned.waitFor();
+      await look(page, 'terminals', name);
+      await toggle.tap();
+      await owned.waitFor({ state: 'hidden' });
+      await first.dispatchEvent('pointerdown');
+      await post(`/sessions/${many[0].id}/rename`, { name: 'renamed' });
+      await settled(page);
+      assert(await first.isVisible(), 'the row holds its name through the press');
+      await first.dispatchEvent('pointerup');
+      await first.dispatchEvent('click');
+      await at(page, '/s/renamed/w/main');
+      await terminalBack.tap();
+      await at(page, '/terminals');
+      const renamed = sessions.getByRole('button', { name: /^renamed / });
+      await renamed.waitFor();
+      assert.match(await sessions.getByRole('button').first().innerText(), /^renamed/);
+      const closed = await fetch(`${url}/api/sessions/${many[0].id}`, { method: 'DELETE', headers });
+      assert(closed.ok, await closed.text());
+      await renamed.waitFor({ state: 'detached' });
+
+      const last = sessions.getByRole('button', { name: /^lab-29 / });
+      await last.scrollIntoViewIfNeeded();
+      const before = await top();
+      assert(before > 0);
+      await last.tap();
+      await at(page, '/s/lab-29/w/main');
+      await terminalBack.tap();
+      await at(page, '/terminals');
+      assert.equal(await top(), before);
+      for (const size of SIZES) {
+        await page.setViewportSize(size);
+        await settled(page);
+        const position = await top();
+        assert(position > 0);
+        await tab(/^Find/).tap();
+        await tab(/^Terminals/).tap();
+        await at(page, '/terminals');
+        assert.equal(await top(), position);
+      }
+      await page.setViewportSize(PORTRAIT);
+    });
+
+    await step(`${name}: a session closing returns to the same spot in Terminals`, async () => {
+      const middle = sessions.getByRole('button', { name: 'lab-15 Shell', exact: true });
+      await middle.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      const before = await top();
+      assert(before > 0);
+      await middle.tap();
+      await at(page, '/s/lab-15/w/main');
+      const [session] = many.splice(14, 1);
+      const closed = await fetch(`${url}/api/sessions/${session.id}`, { method: 'DELETE', headers });
+      assert(closed.ok, await closed.text());
+      await at(page, '/terminals');
+      await sessions.waitFor();
+      assert.equal(await middle.count(), 0);
+      assert.equal(await page.evaluate(() => history.state.idx), 0);
+      assert.equal(await top(), before);
+    });
+
+    await step(`${name}: New opens a window in the chosen session`, async () => {
+      const menu = page.getByRole('menu', { name: 'New' });
+      const add = place(page).getByRole('button', { name: 'New' });
+      await add.tap();
+      await menu.waitFor();
+      assert.deepEqual((await menu.getByRole('menuitem').allInnerTexts()).slice(0, 3), [
+        'New session',
+        'New task',
+        'New workspace',
+      ]);
+      const groups = menu.getByRole('group');
+      await groups.first().getByText('New chat', { exact: true }).waitFor();
+      await groups.last().getByText('New window in', { exact: true }).waitFor();
+      await menu.getByRole('menuitem', { name: 'lab-29', exact: true }).tap();
+      await poll(() => page.url().startsWith(url + '/s/lab-29/w/') && !page.url().endsWith('/main'));
+      await terminalBack.tap();
+      await at(page, '/terminals');
+      await sessions.getByRole('heading', { name: 'lab-29' }).waitFor();
+      for (const { id } of many.slice(1)) {
+        const closed = await fetch(`${url}/api/sessions/${id}`, { method: 'DELETE', headers });
+        assert(closed.ok, await closed.text());
+      }
+    });
+
+    await step(`${name}: New stays busy until the session appears`, async () => {
+      const linked = await context.newPage();
+      linked.on('pageerror', (error) => errors.push(error.message));
+      let hold = false;
+      let release = () => {};
+      const snapshots = new Promise<void>((resolve) => (release = resolve));
+      await linked.routeWebSocket(/\/ws\/control/, (socket) => {
+        const server = socket.connectToServer();
+        server.onMessage(async (message) => {
+          if (hold && message.toString().startsWith('{"type":"state"')) await snapshots;
+          socket.send(message);
+        });
+      });
+      await linked.goto(url + '/terminals');
+      const add = place(linked).getByRole('button', { name: 'New' });
+      await add.tap();
+      hold = true;
+      const created = linked.waitForResponse((r) => r.request().method() === 'POST' && r.url() === url + '/api/sessions');
+      await linked.getByRole('menuitem', { name: 'New session' }).tap();
+      const session = await (await created).json();
+      await settled(linked);
+      assert.equal(await add.getAttribute('aria-busy'), 'true');
+      assert.equal(await add.getAttribute('aria-disabled'), 'true');
+      release();
+      await poll(() => linked.url().startsWith(`${url}/s/${session.name}/w/`));
+      await bar(linked).getByRole('button', { name: 'Back to Terminals' }).tap();
+      await at(linked, '/terminals');
+      const closed = await fetch(`${url}/api/sessions/${session.id}`, { method: 'DELETE', headers });
+      assert(closed.ok, await closed.text());
+      await linked.close();
     });
 
     assert.deepEqual(errors, []);

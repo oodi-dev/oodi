@@ -4,6 +4,14 @@
 @custom-variant dark (&:is([data-theme="dark"] *));
 
 /* Pin the same utilities as real interaction, only in the gallery. */
+@custom-variant sideways {
+  @media (max-height: 500px) and (min-width: 560px) {
+    @slot;
+  }
+  &:is([data-preview='sideways'] *) {
+    @slot;
+  }
+}
 @custom-variant hover {
   @media (hover: hover) {
     &:hover {
