@@ -974,7 +974,7 @@ function GitPopupDialog({
             </Button>
           </>
         ) : !running && !prompt && isListKind(kind) ? (
-          <div className="flex w-full gap-4 items-center flex-wrap gap-y-1">
+          <div className="flex w-full gap-x-4.5 items-center flex-wrap gap-y-1">
             {actions.map((action) => (
               <div key={action.key} className="flex flex-none">
                 <KeyHint
@@ -992,7 +992,7 @@ function GitPopupDialog({
             <KeyHint keys={['esc', 'q']} label="close" onPress={pressHint} />
           </div>
         ) : hints.length > 0 ? (
-          <div className="flex w-full gap-4 flex-wrap">
+          <div className="flex w-full gap-x-4.5 gap-y-1 flex-wrap">
             {hints.map((hint) => (
               <KeyHint key={hint.keys.join()} keys={hint.keys} label={hint.label} onPress={pressHint} />
             ))}

@@ -1832,7 +1832,7 @@ function MemberPages({ route, send, request }: Props) {
           {/* Hints wrap in tight rows; with the nav a drawer, one row scrolls, its scrollbar thin for mice. */}
           <div
             className={clsx(
-              'flex gap-x-4 p-2',
+              'flex gap-x-4.5 px-2 py-1.5',
               isNarrow ? 'overflow-x-auto overscroll-x-contain [scrollbar-width:thin]' : 'flex-wrap gap-y-1',
               // A task's terminal or chat, or the page's editor, takes every key but the prefix: no page key
               // works there. Hidden, not removed, so the footer keeps its height and the terminal its size.

@@ -136,6 +136,15 @@ try {
       );
     }
   };
+  await step('a question mark types into the filter', async () => {
+    await page.keyboard.press('/');
+    await page.keyboard.press('?');
+    await page.getByText('Filter: ?', { exact: true }).waitFor();
+    await expectHints('esc: close filter');
+    await page.keyboard.press('Escape');
+    await previewShows('beta body');
+  });
+
   const navigation = ['up: navigate', 'down: navigate'];
   const insert = 'ctrl+enter: insert path';
   const closeFilter = 'esc: close filter';
@@ -410,6 +419,9 @@ try {
     await expectCentered(matches.getByText('Type to search'));
     await page.locator('[data-field]').filter({ has: files }).locator('svg').click();
     assert(await files.evaluate((el) => el === document.activeElement), 'search icon focuses the input');
+    await page.keyboard.press('?');
+    assert.equal(await files.inputValue(), '?');
+    await page.keyboard.press('Backspace');
     await page.keyboard.type('nonexistent');
     await page.getByText('No files match “nonexistent”.').waitFor();
     await neutral();

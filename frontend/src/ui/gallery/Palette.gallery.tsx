@@ -57,7 +57,7 @@ export default function Palettes() {
             <div className="flex flex-wrap items-center gap-4">
               <KeyHint keys={['up', 'down']} label="navigate" />
               <KeyHint keys={['enter']} label="run" />
-              <KeyHint keys={['esc']} label="close" />
+              <KeyHint className="ms-auto" keys={['esc']} label="close" />
             </div>
           }
         />

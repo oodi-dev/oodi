@@ -182,6 +182,7 @@ try {
       (await preview.getByText(/^ctx\d\s*$/).allInnerTexts()).map((line) => line.trim()).join(' ');
     await poll(async () => (await shown()) === expected, { message: `context ${expected}` });
   };
+  await page.keyboard.press('?');
   await page.keyboard.press('+');
   await assertContext('context: 4', 'ctx2 ctx3 ctx4 ctx5');
   await page.keyboard.press('-');
@@ -189,6 +190,7 @@ try {
   await assertContext('context: 2', 'ctx4 ctx5');
   await page.keyboard.press('0');
   await assertContext('context: 3', 'ctx3 ctx4 ctx5');
+  await page.keyboard.press('?');
   console.log('PASS diff context keys');
 
   await page.setViewportSize({ width: 1440, height: 480 });
@@ -501,7 +503,9 @@ try {
   await page.getByRole('button', { name: 'Close file browser' }).evaluate((button) => {
     (button.closest('[tabindex="-1"]') as HTMLElement).focus();
   });
+  await page.getByRole('button', { name: '?: all keys', expanded: false }).click();
   await page.getByRole('button', { name: 'm: maximize', exact: true }).waitFor();
+  await page.keyboard.press('?');
   await page.keyboard.press('m');
   await fileRow.waitFor({ state: 'hidden' });
   await page.keyboard.press('j');
@@ -568,6 +572,11 @@ try {
   await compareButton.click();
   await dialog.getByText(/default branch for origin is unknown/).waitFor();
   await dialog.getByText('git remote set-head origin --auto', { exact: true }).waitFor();
+  await page.keyboard.press('?');
+  const keys = dialog.getByRole('group', { name: 'All keys', exact: true });
+  assert.deepEqual(await keys.getByRole('heading').allTextContents(), ['Move', 'Changes', 'Repository', 'View']);
+  assert(await keys.getByRole('button', { name: 'ctrl+d: scroll diff' }).isDisabled());
+  await dialog.getByRole('button', { name: '?: all keys', expanded: true }).click();
   assert.equal(git('for-each-ref', 'refs/remotes/origin/HEAD').toString().trim(), '');
   git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');

@@ -191,6 +191,13 @@ try {
     await input.fill('settingsz');
     await dialog.getByText('No commands match “settingsz”.', { exact: true }).waitFor();
     assert.deepEqual(await hints(), ['esc: close']);
+    const close = dialog.getByRole('button', { name: 'esc: close' });
+    const atEnd = () => close.evaluate((el) => {
+      const footer = el.closest('footer')!;
+      const end = footer.getBoundingClientRect().right - parseFloat(getComputedStyle(footer).paddingRight);
+      return Math.abs(el.getBoundingClientRect().right - end) < 1;
+    });
+    assert(await atEnd());
 
     await page.keyboard.press('Backspace');
     await dialog.getByRole('option').waitFor();
@@ -203,6 +210,7 @@ try {
       'esc: close',
     ]);
 
+    assert(await atEnd());
     await input.fill('zzznonexistent');
     await dialog.getByText('No commands match “zzznonexistent”.', { exact: true }).waitFor();
     assert.deepEqual(await hints(), ['esc: close']);

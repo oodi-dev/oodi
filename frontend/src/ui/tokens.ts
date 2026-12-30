@@ -93,6 +93,8 @@ function baseColors(palette: Theme) {
   const rows = [...states(surfaces), selected];
 
   const foreground = readableColor(veil, [...rows, ...states(neutral)]);
+  // The bars at toolbar opacity 0 and 1.
+  const bars = [background, surface].map((fill) => mix(fill, foreground, FRAME_SHIFT));
   return {
     background,
     surface,
@@ -106,12 +108,8 @@ function baseColors(palette: Theme) {
     selected,
     rows,
     foreground,
+    bars,
   };
-}
-
-/** The bars' fill (`.btm-toolbar-glass`) at toolbar opacity 0 and 1, at rest, hovered, and pressed. */
-function frameFills({ background, surface, foreground, states }: ReturnType<typeof baseColors>): string[] {
-  return states([background, surface].map((fill) => mix(fill, foreground, FRAME_SHIFT)));
 }
 
 const activeLines = new WeakMap<Theme, string>();
@@ -132,7 +130,7 @@ export function activeLineColor(palette: Theme): string {
     const base = baseColors(safePalette(palette));
     line = readableColor(
       mix(base.foreground, base.background, 0.35),
-      [base.background, base.surface, ...frameFills(base)],
+      [base.background, base.surface, ...base.states(base.bars)],
       3,
     );
     activeLines.set(palette, line);
@@ -160,6 +158,7 @@ export function colorTokens(source: Theme, scheme?: BaseTheme | null): Tokens {
     selected,
     rows,
     foreground,
+    bars,
   } = baseColors(palette);
   // Passes on a neutral fill only at rest. Passing hovered and pressed would make it
   // almost the primary color, which controls with that fill use instead.
@@ -167,7 +166,7 @@ export function colorTokens(source: Theme, scheme?: BaseTheme | null): Tokens {
   const disabled = mix(foreground, background, 0.5);
   const ink = (fill: string) => readableColor(background, states([fill]));
   const accent = readableColor(palette.blue, surfaces, 3);
-  const accentText = readableColor(palette.blue, rows);
+  const accentText = readableColor(palette.blue, [...rows, ...neutral, ...states(bars), ...over(bars, NEUTRAL)]);
   // Fainter until a slider's thumb stands out, but still visible.
   const track =
     [0.3, 0.28, 0.26, 0.24, 0.22, 0.2]

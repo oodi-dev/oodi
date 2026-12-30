@@ -26,6 +26,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Key hints use plain text. Press `?` in Files, Git or Processes to see all
+  keys above the single row of hints. Press the prefix to see shortcuts in
+  the expanded sidebar
+  ([#746](https://github.com/oodi-dev/oodi/pull/746)).
 - Live agents tiles show recent chat messages and pending requests. Select
   a tile and press `i` to reply in the full chat
   ([#742](https://github.com/oodi-dev/oodi/pull/742)).

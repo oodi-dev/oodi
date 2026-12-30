@@ -36,9 +36,10 @@ import {
 } from './files/GitStatus';
 import { FileSearch } from './files/FileSearch';
 import { KeyHint, type Hint } from '@/ui/KeyHint';
+import { scrollViewerHints, ViewerHints, type ViewerKeys } from '@/ui/ViewerHints';
 import { LoadingText } from '@/ui/LoadingText';
 import { useMediaQuery } from '@/ui/useMediaQuery';
-import { NARROW_QUERY, SHORT_QUERY, TOUCH_QUERY } from '@/lib/touch';
+import { NARROW_QUERY, TOUCH_QUERY } from '@/lib/touch';
 import { clsx } from 'clsx';
 import { getParent, joinPath, stepIndex } from '@/lib/utils';
 import { getSmoothScrollDuration, getTerminalFontSize } from '@/state/configDefaults';
@@ -225,7 +226,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
   const touch = useMediaQuery(TOUCH_QUERY);
   // Narrow screens show the list or, after a tap on an entry, its preview.
   const narrow = useMediaQuery(NARROW_QUERY);
-  const short = useMediaQuery(SHORT_QUERY);
+  const [keysOpen, setKeysOpen] = useState(false);
   const [previewShown, setPreviewShown] = useState(false);
   const showPreview = useCallback(() => setPreviewShown(true), []);
   const previewFullscreen = useFileStore((s) => s.previewFullscreen);
@@ -1170,6 +1171,13 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         return;
       }
 
+      if (scrollViewerHints(e, rootRef.current)) return;
+      if (!touch && !isFilterActive && searchMode === 'off' && e.key === '?' && !isChord(e)) {
+        e.preventDefault();
+        if (!e.repeat) setKeysOpen((open) => !open);
+        return;
+      }
+
       // Git mode keybindings
       if (isGitMode) {
         if (!isFilterActive && !isChord(e) && e.key === 'B' && (stepRange || gitStatus?.is_repo)) {
@@ -1758,91 +1766,145 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
       );
       if (searchMode === 'off') hints.push({ keys: ['ctrl+d', 'ctrl+u'], label: 'scroll' });
     }
-    if (searchMode === 'off') {
-      hints.push({ keys: ['esc'], label: 'close filter' });
-    } else {
+    if (searchMode !== 'off') {
       const targets =
         narrow && !queryRows.length
           ? { files: 'content', content: 'files' }
           : { files: 'content search', content: 'file search' };
-      hints.push({ keys: ['tab'], label: targets[searchMode] }, { keys: ['esc'], label: 'exit search' });
+      hints.push({ keys: ['tab'], label: targets[searchMode] });
     }
     return hints;
   }
 
-  function gitHints(): Hint[] {
-    if (gitStatus && !gitStatus.is_repo) return GIT_EXIT_HINTS;
-    if (isFilterActive) return GIT_FILTER_HINTS;
+  function gitKeys(): ViewerKeys | Hint[] {
+    if (gitStatus && !gitStatus.is_repo) return [];
+    if (isFilterActive) return [{ keys: ['up', 'down'], label: 'navigate' }];
+    const scroll = { keys: ['ctrl+d', 'ctrl+u'], label: 'scroll diff' };
+    const branch = { keys: ['B'], label: 'Branch changes', disabled: !gitStatus?.is_repo };
+    const status = { keys: ['s'], label: 'status' };
+    const log = { keys: ['o'], label: 'log' };
     if (branchChanges) {
-      return [
-        ...(stepRange ? [{ keys: ['B'], label: 'Branch changes' }] : []),
-        { keys: ['s'], label: 'status' },
-        { keys: ['o'], label: 'log' },
-        ...(missingDefault ? [] : [{ keys: ['ctrl+d', 'ctrl+u'], label: 'scroll diff' }, diffContextHint]),
-        ...GIT_EXIT_HINTS,
-      ];
+      return {
+        shortcuts: ['s', 'o', 'ctrl+d', '+', 'B'],
+        groups: {
+          Move: [{ ...scroll, disabled: missingDefault }],
+          Changes: [{ ...diffContextHint, disabled: missingDefault }],
+          Repository: [{ ...branch, disabled: !stepRange }],
+          View: [status, log],
+        },
+      };
     }
-    const popups = Object.entries(GIT_POPUP_KEYS).flatMap(([key, kind]) =>
-      gitStatus && kind && popupAvailable(kind, gitStatus) ? [{ keys: [key], label: kind }] : [],
+    const repository = Object.entries(GIT_POPUP_KEYS).flatMap(([key, kind]) =>
+      kind ? [{ keys: [key], label: kind, disabled: !gitStatus || !popupAvailable(kind, gitStatus) }] : [],
     );
-    if (gitView === 'log') return [...GIT_LOG_HINTS, diffContextHint, ...popups, ...GIT_EXIT_HINTS];
-    if (!gitStatus) return GIT_EXIT_HINTS;
-
-    const hints: Hint[] = [{ keys: ['B'], label: 'Branch changes' }];
+    const maximize = { keys: ['m'], label: 'maximize', disabled: narrow };
+    const filter = { keys: ['/'], label: 'filter' };
+    const ends = { keys: ['g', 'G'], label: 'top/bottom' };
+    if (gitView === 'log') {
+      const empty = !gitLog?.commits.length;
+      return {
+        shortcuts: ['j', 'ctrl+d', '/', 's', 'B', 'b'],
+        groups: {
+          Move: [
+            { keys: ['j', 'k'], label: 'navigate commits', disabled: empty },
+            { ...ends, disabled: empty },
+            { ...scroll, disabled: empty },
+          ],
+          Changes: [{ ...diffContextHint, disabled: empty }],
+          Repository: repository,
+          View: [filter, status, branch, maximize],
+        },
+      };
+    }
     const header = gitItem?.kind === 'section-header';
-    if (gitItem) {
-      hints.push({ keys: ['j', 'k'], label: 'navigate' }, { keys: ['g', 'G'], label: 'top/bottom' });
-      if (header) hints.push({ keys: ['tab'], label: 'toggle section' });
-      hints.push(
-        gitExpandedSections.has(gitItem.section) ? { keys: ['h'], label: 'fold' } : { keys: ['l'], label: 'unfold' },
-      );
-      if (!header) hints.push({ keys: ['ctrl+d', 'ctrl+u'], label: 'scroll diff' });
-    }
-    hints.push(
-      MAXIMIZE_HINT,
-      { keys: ['enter'], label: opensOnServer ? SERVER_OPEN : 'open', disabled: !actions.open },
-      { keys: ['s'], label: header ? 'stage section' : 'stage', disabled: !actions.stage },
-      { keys: ['S'], label: 'stage tracked', disabled: !actions.tracked },
-      { keys: ['u'], label: 'unstage', disabled: !actions.unstage },
-      { keys: ['U'], label: 'unstage all', disabled: !actions.commit },
-      { keys: ['d'], label: actions.untracked && actions.discard ? 'delete' : 'discard', disabled: !actions.discard },
-      { keys: ['D'], label: 'discard all', disabled: !actions.tracked },
-      { keys: ['c'], label: 'commit', disabled: !actions.commit },
-    );
-    if (gitItem?.kind === 'file') {
-      hints.push(
-        { keys: ['w'], label: ignoreAllSpace ? 'ignore whitespace: on' : 'ignore whitespace: off' },
-        diffContextHint,
-      );
-    }
-    return [...hints, ...popups, { keys: ['/'], label: 'filter' }, { keys: ['o'], label: 'log' }, ...GIT_EXIT_HINTS];
+    const file = gitItem?.kind === 'file';
+    const unfolded = gitItem && gitExpandedSections.has(gitItem.section);
+    return {
+      shortcuts: gitItem ? ['s', 'u', 'd', 'c', 'enter', 'b', 'P', '/'] : ['b', 'f', 'F', 'P', '/', 'o'],
+      groups: {
+        Move: [
+          { keys: ['j', 'k'], label: 'navigate', disabled: !gitItem },
+          { ...ends, disabled: !gitItem },
+          { keys: ['tab'], label: 'toggle section', disabled: !header },
+          { keys: ['h'], label: 'fold', disabled: !unfolded },
+          { keys: ['l'], label: 'unfold', disabled: !header || unfolded },
+          { ...scroll, disabled: !file },
+        ],
+        Changes: [
+          { keys: ['enter'], label: opensOnServer ? SERVER_OPEN : 'open', disabled: !actions.open },
+          { keys: ['s'], label: header ? 'stage section' : 'stage', disabled: !actions.stage },
+          { keys: ['S'], label: 'stage tracked', disabled: !actions.tracked },
+          { keys: ['u'], label: 'unstage', disabled: !actions.unstage },
+          { keys: ['U'], label: 'unstage all', disabled: !actions.commit },
+          {
+            keys: ['d'],
+            label: actions.untracked && actions.discard ? 'delete' : 'discard',
+            disabled: !actions.discard,
+          },
+          { keys: ['D'], label: 'discard all', disabled: !actions.tracked },
+          { keys: ['c'], label: 'commit', disabled: !actions.commit },
+        ],
+        Repository: repository,
+        View: [
+          filter,
+          log,
+          branch,
+          maximize,
+          { keys: ['w'], label: ignoreAllSpace ? 'ignore whitespace: on' : 'ignore whitespace: off', disabled: !file },
+          { ...diffContextHint, disabled: !file },
+        ],
+      },
+    };
   }
 
-  const allHints: Hint[] = isGitMode
-    ? gitHints()
-    : searchMode !== 'off' || isFilterActive
-      ? queryHints()
-      : [
-          { keys: ['j', 'k'], label: 'navigate' },
-          { keys: ['space'], label: 'select' },
-          { keys: ['ctrl+n', 'ctrl+p'], label: visible[focusedIndex]?.is_dir ? `depth (${treeDepth})` : 'navigate' },
-          ...BROWSE_HINTS.slice(0, -1).map((hint) =>
-            opensOnServer && hint === OPEN_HINT ? { ...hint, label: SERVER_OPEN } : hint,
-          ),
+  function fileKeys(): ViewerKeys {
+    const entry = visible[focusedIndex];
+    const empty = !entry && !selectedPaths.size;
+    const kind = renderedKind(selectedFile, fileContent);
+    return {
+      shortcuts: ['enter', 'space', '/', 'f', 'y', 'r', 'a'],
+      groups: {
+        Move: [
+          { keys: ['j', 'k'], label: 'navigate', disabled: !entry },
+          { keys: ['g', 'G'], label: 'top/bottom', disabled: !entry },
+          { keys: ['l'], label: 'into', disabled: !entry },
+          { keys: ['h'], label: 'up' },
+          { keys: ['~'], label: 'home' },
+          { keys: ['ctrl+n', 'ctrl+p'], label: entry?.is_dir ? `depth (${treeDepth})` : 'navigate', disabled: !entry },
+          { keys: ['ctrl+d', 'ctrl+u'], label: 'scroll', disabled: !entry },
+        ],
+        File: [
+          { keys: ['enter'], label: opensOnServer ? SERVER_OPEN : 'open/cd', disabled: !entry },
+          { keys: ['space'], label: 'select', disabled: !entry },
+          { keys: ['ctrl+enter'], label: 'insert path', disabled: !entry },
+          { keys: ['y'], label: 'copy', disabled: empty },
+          { keys: ['x'], label: 'cut', disabled: empty },
+          { keys: ['p'], label: 'paste', disabled: !yankRegister },
+          { keys: ['a'], label: 'add' },
+          { keys: ['r'], label: 'rename', disabled: !entry },
+          { keys: ['d'], label: 'trash', disabled: empty },
+          { keys: ['D'], label: 'delete', disabled: empty },
+        ],
+        Find: [
+          { keys: ['/'], label: 'filter' },
+          { keys: ['f', 's'], label: 'search' },
+        ],
+        View: [
+          { keys: ['.'], label: 'dotfiles' },
+          { keys: ['i'], label: 'gitignored' },
+          { keys: ['m'], label: 'maximize', disabled: narrow },
           { keys: ['w'], label: wrapLines ? 'wrap: on' : 'wrap: off' },
-          ...(renderedKind(selectedFile, fileContent)
-            ? [
-                {
-                  keys: ['v'],
-                  label: `${renderedKind(selectedFile, fileContent)}: ${previewSource ? 'source' : 'rendered'}`,
-                },
-              ]
-            : []),
-          ...BROWSE_HINTS.slice(-1),
-        ];
-  // Narrow screens already fill the screen.
-  const hints = narrow ? allHints.filter((hint) => hint !== MAXIMIZE_HINT) : allHints;
-  const oneRow = (narrow || short) && !prompting;
+          {
+            keys: ['v'],
+            label: kind ? `${kind}: ${previewSource ? 'source' : 'rendered'}` : 'source',
+            disabled: !kind,
+          },
+        ],
+      },
+    };
+  }
+
+  const querying = isFilterActive || searchMode !== 'off';
   const permanent =
     pendingDelete?.permanent || (pendingDiscard && 'untracked' in pendingDiscard && pendingDiscard.untracked);
   const confirmLabel = permanent ? 'Delete' : pendingDiscard ? 'Discard' : 'Move to trash';
@@ -2114,15 +2176,9 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           restoreFocus={() => rootRef.current?.focus({ preventScroll: true })}
           onBrowse={browseFolder}
         />
-      ) : (
+      ) : prompting ? (
         <ViewerPanel
-          className={clsx(
-            'flex gap-4 items-center',
-            !oneRow && 'flex-wrap',
-            'flex-none gap-y-1 px-3 py-1',
-            prompting && 'max-h-[70%] overflow-y-auto',
-            oneRow && 'overflow-x-auto overscroll-x-contain [scrollbar-width:thin]',
-          )}
+          className="flex flex-none flex-wrap items-center gap-x-4.5 gap-y-1 px-3 py-1 max-h-[70%] overflow-y-auto"
           data-file-hints
           edge="top"
         >
@@ -2155,7 +2211,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
                 </>
               )}
             </div>
-          ) : pendingDiscard || pendingDelete ? (
+          ) : (
             <>
               <Text variant="supporting" color="primary">
                 {pendingDiscard
@@ -2194,10 +2250,23 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
                 </>
               )}
             </>
-          ) : (
-            hints.map((hint) => <KeyHint key={hint.keys.join()} {...hint} onPress={pressHint} />)
           )}
         </ViewerPanel>
+      ) : (
+        <ViewerHints
+          data-file-hints
+          hints={isGitMode ? gitKeys() : querying ? queryHints() : fileKeys()}
+          close={
+            querying
+              ? {
+                  keys: isGitMode ? ['enter', 'esc'] : ['esc'],
+                  label: searchMode === 'off' ? 'close filter' : 'exit search',
+                }
+              : { keys: ['esc', 'q'], label: isGitMode ? 'exit git' : 'close' }
+          }
+          expanded={keysOpen}
+          onPress={pressHint}
+        />
       )}
 
       {/* Modals keep the regular UI scale, not the terminal-sized one. */}
@@ -2251,47 +2320,4 @@ function nextDiffContext(key: string, lines: number): number {
   return DEFAULT_DIFF_CONTEXT;
 }
 
-const MAXIMIZE_HINT: Hint = { keys: ['m'], label: 'maximize' };
-
-const GIT_EXIT_HINTS: Hint[] = [{ keys: ['esc', 'q'], label: 'exit git' }];
-
-const GIT_FILTER_HINTS: Hint[] = [
-  { keys: ['up', 'down'], label: 'navigate' },
-  { keys: ['enter', 'esc'], label: 'close filter' },
-];
-
-const GIT_LOG_HINTS: Hint[] = [
-  { keys: ['B'], label: 'Branch changes' },
-  { keys: ['j', 'k'], label: 'navigate commits' },
-  { keys: ['g', 'G'], label: 'top/bottom' },
-  { keys: ['ctrl+d', 'ctrl+u'], label: 'scroll diff' },
-  MAXIMIZE_HINT,
-  { keys: ['/'], label: 'filter' },
-  { keys: ['s'], label: 'status' },
-];
-
 const SERVER_OPEN = 'open on server';
-const OPEN_HINT: Hint = { keys: ['enter'], label: 'open/cd' };
-
-const BROWSE_HINTS: Hint[] = [
-  { keys: ['g', 'G'], label: 'top/bottom' },
-  { keys: ['y'], label: 'copy' },
-  { keys: ['x'], label: 'cut' },
-  { keys: ['p'], label: 'paste' },
-  { keys: ['a'], label: 'add' },
-  { keys: ['r'], label: 'rename' },
-  OPEN_HINT,
-  { keys: ['ctrl+enter'], label: 'insert path' },
-  { keys: ['l'], label: 'into' },
-  { keys: ['h'], label: 'up' },
-  { keys: ['~'], label: 'home' },
-  { keys: ['ctrl+d', 'ctrl+u'], label: 'scroll' },
-  MAXIMIZE_HINT,
-  { keys: ['/'], label: 'filter' },
-  { keys: ['f', 's'], label: 'search' },
-  { keys: ['.'], label: 'dotfiles' },
-  { keys: ['i'], label: 'gitignored' },
-  { keys: ['d'], label: 'trash' },
-  { keys: ['D'], label: 'delete' },
-  { keys: ['esc', 'q'], label: 'close' },
-];

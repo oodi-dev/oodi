@@ -93,11 +93,16 @@ try {
       assert(viewBox.width > 100 && viewBox.height > 100, `viewBox-only SVG is ${viewBox.width}×${viewBox.height}`);
 
       // `v` shows the source and back.
-      await page.getByText('svg: rendered').waitFor();
+      await page.keyboard.press('?');
+      const keys = page.getByRole('group', { name: 'All keys', exact: true });
+      const rendered = keys.getByRole('button', { name: 'v: svg: rendered', exact: true });
+      assert(await rendered.isEnabled());
       await page.keyboard.press('v');
+      await keys.getByRole('button', { name: 'v: svg: source', exact: true }).waitFor();
       await page.locator('[data-preview-viewport]').getByText('viewBox').first().waitFor();
       await page.keyboard.press('v');
       await shownImage(page, 'a-viewbox.svg');
+      await rendered.waitFor();
 
       await page.keyboard.press('j');
       const sized = await shownImage(page, 'b-sized.svg');
@@ -120,12 +125,13 @@ try {
       await page.keyboard.press('j');
       await shownImage(page, 'e-large.svg');
 
-      // No source toggle without UTF-8 source.
+      // The source toggle is disabled without UTF-8 source.
       await page.keyboard.press('j');
       await shownImage(page, 'f-utf16.svg');
-      assert.equal(await page.getByText('svg: rendered').count(), 0);
+      assert(await keys.getByRole('button', { name: 'v: source', exact: true }).isDisabled());
       await page.keyboard.press('v');
       await shownImage(page, 'f-utf16.svg');
+      await page.keyboard.press('?');
 
       // A broken SVG says so.
       await page.keyboard.press('j');

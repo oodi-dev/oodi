@@ -10,6 +10,11 @@ where you are, a window's or a page's, with the others in the next tab. The
 command palette and the [key overlay](../features/key-overlay.md) also name
 the keys where you are.
 
+In key hints, `^` means Ctrl. For example, `^d` means `Ctrl+D`.
+After you press the prefix, the bar shows it in the accent color. The
+expanded sidebar shows the keys you can press next in place of counts.
+The counts return when you press a key or cancel with Esc.
+
 Keys differ between windows and [pages](../agents/index.md#side-nav-and-pages)
 (Tasks, Epics, and the rest). Each has its own table, and some actions
 are shared: they mean the same in both.

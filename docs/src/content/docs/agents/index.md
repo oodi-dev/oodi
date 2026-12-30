@@ -170,6 +170,11 @@ page. **Go to** finds any epic, task, workspace, session, window, or pane
 Below them are the pages, then [Sessions](#sessions) and **Recent**, which
 shows up to seven places, including the current one.
 
+Press the prefix to see the shortcuts in the expanded side nav. On a page,
+`a` takes you back to **Sessions**. In a window, it returns to your last
+page. If you [bind a key](../configuration/keybindings.md) directly to
+that page, the sidebar shows its own key instead.
+
 **Sessions** shows the session count and takes you back to the active
 window of the last session you used in this tab. It stays selected in
 every window, including a task's or workspace's window. A window keeps its

@@ -32,7 +32,7 @@ for (const [path, component] of Object.entries(examples)) {
 
 const groups = new Map<string, string[]>([
   ['Tokens', [...scales.keys()]],
-  ['Typography', ['Text', 'Heading', 'Link', 'Code', 'KeyCap', 'KeyHint', 'Timestamp']],
+  ['Typography', ['Text', 'Heading', 'Link', 'Code', 'KeyCap', 'KeyHint', 'ViewerHints', 'Timestamp']],
   ['Actions', ['Button', 'IconButton', 'CopyButton', 'SegmentedControl', 'JumpToLatest']],
   [
     'Forms',

@@ -284,6 +284,16 @@ try {
     const at = `at ${size.width}px`;
     await page.setViewportSize(size);
 
+    await step(`the status bar shows the armed prefix ${at}`, async () => {
+      const toolbar = page.getByRole('toolbar', { name: 'Terminal controls' });
+      await toolbar.waitFor();
+      await page.keyboard.press('Control+a');
+      const mark = toolbar.getByRole('img', { name: /^(Ctrl|Control)\+a$/ });
+      assert.equal(await mark.innerText(), '^a');
+      await page.keyboard.press('Escape');
+      await mark.waitFor({ state: 'hidden' });
+    });
+
     await step(`the process viewer's header cuts nothing ${at}`, async () => {
       held = true;
       await openBrowser('process');

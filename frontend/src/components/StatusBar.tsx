@@ -6,7 +6,7 @@ import { useStore } from '../state/store';
 import type { ClientMessage } from '../protocol/messages';
 import { useTerminalPalette } from './OodiTheme';
 import { Button } from '../ui/Button';
-import { KeyCap } from '../ui/KeyCap';
+import { ArmedKey } from '../ui/KeyHint';
 import { Token } from '../ui/Token';
 import { activeLineColor } from '../ui/tokens';
 import { Tooltip } from '../ui/Tooltip';
@@ -55,7 +55,7 @@ export function StatusBar({ sessionId, send }: { sessionId: string; send: (messa
         </Tooltip>
       )}
       <WindowTabs session={session} send={send} className="min-w-28 flex-1" />
-      {prefixActive && <KeyCap keys={getPrefix(config)} />}
+      {prefixActive && <ArmedKey keys={getPrefix(config)} />}
       <MultipassButton />
       <WindowTools session={session} send={send} compact />
     </div>

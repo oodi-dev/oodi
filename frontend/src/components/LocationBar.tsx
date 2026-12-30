@@ -14,7 +14,7 @@ import { SYSTEM_SESSION_TIP } from '../state/sessionNavigation';
 import { PAGE_TITLES, sessionPath, type PageRoute } from '../lib/views';
 import { Button, ButtonLink } from '../ui/Button';
 import { cn } from '../ui/cn';
-import { KeyCap } from '../ui/KeyCap';
+import { ArmedKey } from '../ui/KeyHint';
 import { Menu, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../ui/Menu';
 import { Heading, Text } from '../ui/Text';
 import { Token } from '../ui/Token';
@@ -92,7 +92,7 @@ export function LocationBar({
           className={cn('flex flex-none items-center', !prefixActive && 'invisible')}
           aria-hidden={!prefixActive || undefined}
         >
-          <KeyCap keys={prefix} />
+          <ArmedKey keys={prefix} />
         </span>
         {links.length > 0 && (
           <div className="flex flex-none gap-1">

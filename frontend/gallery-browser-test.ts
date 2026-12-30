@@ -492,6 +492,24 @@ try {
         const heading = main.getByRole('heading', { name, exact: true }).first();
         const link = await heading.getByRole('link').getAttribute('href');
         assert.equal(new URL(link!, url).searchParams.get('entry'), name);
+        if (name === 'KeyHint') {
+          const down = main.getByRole('button', { name: 'ctrl+d: scroll' });
+          assert.equal(await down.textContent(), '^d');
+          assert(await down.locator('kbd').evaluate((key) => {
+            const style = getComputedStyle(key);
+            return style.fontWeight === '500' && style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.borderBottomWidth === '0px';
+          }));
+          const prefix = main.getByRole('img', { name: /^(Ctrl|Control)\+a$/ });
+          assert.equal(await prefix.innerText(), '^a');
+          assert.equal(await prefix.evaluate((key) => getComputedStyle(key).fontWeight), '600');
+        }
+        if (name === 'ViewerHints') {
+          const toggle = main.getByRole('button', { name: '?: all keys' });
+          await toggle.click();
+          assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+          assert(await main.getByRole('button', { name: 'p: paste' }).isDisabled());
+          await toggle.click();
+        }
         if (name === 'Timeline' && process.env.OODI_TEST_SHOTS) {
           await main.screenshot({ path: `${process.env.OODI_TEST_SHOTS}/timeline-${mode}.png` });
         }

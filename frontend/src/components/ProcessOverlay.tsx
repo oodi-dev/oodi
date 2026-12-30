@@ -16,11 +16,12 @@ import { stepIndex } from '@/lib/utils';
 import { useSelectedRowInView } from '@/hooks/useSelectedRowInView';
 import { activatesViewerButton, useViewerFocus } from '@/hooks/useViewerFocus';
 import { usePressHint } from '@/hooks/usePressHint';
-import { NARROW_QUERY, SHORT_QUERY, TOUCH_QUERY } from '@/lib/touch';
+import { NARROW_QUERY, TOUCH_QUERY } from '@/lib/touch';
 import { buildUsageRows, isUsageFolded, usageParentIndex, usageScope, type UsageRow } from '@/lib/paneUsage';
 import { buildPortRows, portKey } from '@/lib/portRows';
 import { buildProcessRows } from '@/lib/processTree';
-import { KeyHint, type Hint } from '@/ui/KeyHint';
+import { KeyHint } from '@/ui/KeyHint';
+import { scrollViewerHints, ViewerHints, type ViewerKeys } from '@/ui/ViewerHints';
 import { PaneUsageTable } from './processes/PaneUsageTable';
 import { ProcessDetails } from './processes/ProcessDetails';
 import { ProcessModeHeader, ProcessSummaryLine, ScopeToken } from './processes/ProcessModeHeader';
@@ -92,7 +93,7 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
   const touch = useMediaQuery(TOUCH_QUERY);
   // Narrow screens show the list or, after a tap on a row, its details.
   const narrow = useMediaQuery(NARROW_QUERY);
-  const short = useMediaQuery(SHORT_QUERY);
+  const [keysOpen, setKeysOpen] = useState(false);
   const [detailsShown, setDetailsShown] = useState(false);
   const showDetails = useCallback(() => setDetailsShown(true), []);
   // Touch screens type the filter into an input, which opens the keyboard.
@@ -314,8 +315,13 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (scrollViewerHints(e, rootRef.current)) return;
 
       switch (e.key) {
+        case '?':
+          e.preventDefault();
+          if (!e.repeat) setKeysOpen((open) => !open);
+          break;
         case 'j':
         case 'ArrowDown':
           e.preventDefault();
@@ -406,35 +412,40 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
     return () => window.removeEventListener('keydown', handler, true);
   }, [onClose, pendingKill, sendKill, narrow, detailsShown, fontSize, revealRow]);
 
-  const hints: Hint[] = filterActive
-    ? FILTER_HINTS
-    : panel === 'usage'
-      ? USAGE_HINTS
-      : [
-          { keys: ['j', 'k'], label: 'navigate' },
-          { keys: ['ctrl+d', 'ctrl+u'], label: 'half page' },
-          { keys: ['tab'], label: 'panes' },
-          ...(viewMode === 'ports' || treeMode
-            ? [
-                { keys: ['h', 'l'], label: 'fold/unfold' },
-                { keys: ['enter'], label: viewMode === 'ports' ? 'connections' : 'toggle' },
-              ]
-            : []),
-          { keys: ['x', 'X'], label: 'term/kill' },
-          { keys: ['F'], label: 'follow' },
-          { keys: ['s'], label: 'sort' },
-          ...(viewMode === 'processes' ? [{ keys: ['V'], label: treeMode ? 'flat' : 'tree' }] : []),
-          { keys: ['p'], label: viewMode === 'ports' ? 'processes' : 'ports' },
-          { keys: ['/'], label: 'filter' },
-          { keys: ['g', 'G'], label: 'top/bottom' },
-          ...(scoped && !(narrow && detailsShown)
-            ? [
-                { keys: ['esc'], label: 'show all' },
-                { keys: ['q'], label: 'close' },
-              ]
-            : [{ keys: ['esc', 'q'], label: 'close' }]),
-        ];
-  const oneRow = (touch || narrow || short) && !pendingKill;
+  const usage = panel === 'usage';
+  const showingPorts = viewMode === 'ports';
+  const showAll = scoped && !usage && !(narrow && detailsShown);
+  const focusedPort = useProcessStore((s) => s.focusedPort);
+  const focusedPid = useProcessStore((s) => s.focusedPid);
+  const focusedKey = usage ? focusedUsage : showingPorts ? focusedPort : String(focusedPid);
+  const row = navigationRows.find((row) => row.key === focusedKey) ?? navigationRows[0];
+  const foldable = row && ('port' in row || row.hasChildren);
+  const keys: ViewerKeys = {
+    shortcuts: usage
+      ? ['enter', 'h', 'tab', '/']
+      : [...(showAll ? ['esc'] : []), ...(showingPorts ? ['enter'] : []), 'x', 'F', 's', 'p', '/'],
+    groups: {
+      Move: [
+        { keys: ['j', 'k'], label: 'navigate', disabled: !row },
+        { keys: ['ctrl+d', 'ctrl+u'], label: 'half page', disabled: !row },
+        { keys: ['g', 'G'], label: 'top/bottom', disabled: !row },
+        { keys: ['h', 'l'], label: 'fold/unfold', disabled: !row || (!foldable && !usage) },
+        { keys: ['enter'], label: !usage && showingPorts ? 'connections' : 'toggle', disabled: !foldable },
+      ],
+      Process: [
+        { keys: ['x', 'X'], label: 'term/kill', disabled: !row || !('process' in row) || !row.process },
+        { keys: ['F'], label: 'follow', disabled: usage },
+        { keys: ['s'], label: 'sort', disabled: usage },
+        { keys: ['/'], label: usage ? `filter ${viewMode}` : 'filter' },
+      ],
+      View: [
+        { keys: ['tab'], label: usage ? viewMode : 'panes' },
+        { keys: ['V'], label: treeMode ? 'flat' : 'tree', disabled: usage || showingPorts },
+        { keys: ['p'], label: showingPorts ? 'processes' : 'ports', disabled: usage },
+        ...(showAll ? [{ keys: ['esc'], label: 'show all' }] : []),
+      ],
+    },
+  };
 
   return (
     <ViewerPanel
@@ -566,56 +577,38 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
         </ViewerPanel>
       )}
 
-      {/* Hints wrap; on touch, narrow or short screens, one row scrolls, its scrollbar thin for mice. Prompts wrap. */}
-      <ViewerPanel
-        className={clsx(
-          'flex gap-4 items-center',
-          !oneRow && 'flex-wrap',
-          'flex-none gap-y-1 px-3 py-1',
-          oneRow && 'overflow-x-auto overscroll-x-contain [scrollbar-width:thin]',
-        )}
-        data-process-hints
-        edge="top"
-      >
-        {pendingKill ? (
-          <>
-            <Text ref={questionRef} variant="compact" color="primary" className="min-w-0 max-h-[40dvh] overflow-y-auto">
-              {pendingKill.signal === 'kill' ? 'Kill (SIGKILL) ' : 'Terminate '}
-              <Text variant="inherit" color="yellow" className="wrap-anywhere">
-                {pendingKill.name}
-              </Text>{' '}
-              <Text variant="inherit" color="secondary">
-                (PID {pendingKill.pid})
-              </Text>
-              ?
+      {pendingKill ? (
+        <ViewerPanel
+          className="flex flex-none flex-wrap items-center gap-x-4.5 gap-y-1 px-3 py-1"
+          data-process-hints
+          edge="top"
+        >
+          <Text ref={questionRef} variant="compact" color="primary" className="min-w-0 max-h-[40dvh] overflow-y-auto">
+            {pendingKill.signal === 'kill' ? 'Kill (SIGKILL) ' : 'Terminate '}
+            <Text variant="inherit" color="yellow" className="wrap-anywhere">
+              {pendingKill.name}
+            </Text>{' '}
+            <Text variant="inherit" color="secondary">
+              (PID {pendingKill.pid})
             </Text>
-            <KeyHint keys={['y']} label="confirm" onPress={pressHint} />
-            <KeyHint keys={['n']} label="cancel" onPress={pressHint} />
-          </>
-        ) : (
-          <>
-            {hints.map((hint) => (
-              <KeyHint key={hint.keys.join()} keys={hint.keys} label={hint.label} onPress={pressHint} />
-            ))}
-          </>
-        )}
-      </ViewerPanel>
+            ?
+          </Text>
+          <KeyHint keys={['y']} label="confirm" onPress={pressHint} />
+          <KeyHint keys={['n']} label="cancel" onPress={pressHint} />
+        </ViewerPanel>
+      ) : (
+        <ViewerHints
+          data-process-hints
+          hints={filterActive ? [{ keys: ['up', 'down'], label: 'navigate' }] : keys}
+          close={
+            filterActive
+              ? { keys: ['enter', 'esc'], label: 'close filter' }
+              : { keys: showAll ? ['q'] : ['esc', 'q'], label: 'close' }
+          }
+          expanded={keysOpen}
+          onPress={pressHint}
+        />
+      )}
     </ViewerPanel>
   );
 }
-
-const USAGE_HINTS: Hint[] = [
-  { keys: ['j', 'k'], label: 'navigate' },
-  { keys: ['ctrl+d', 'ctrl+u'], label: 'half page' },
-  { keys: ['tab'], label: 'processes' },
-  { keys: ['h', 'l'], label: 'fold/unfold' },
-  { keys: ['enter'], label: 'toggle' },
-  { keys: ['/'], label: 'filter processes' },
-  { keys: ['g', 'G'], label: 'top/bottom' },
-  { keys: ['esc', 'q'], label: 'close' },
-];
-
-const FILTER_HINTS: Hint[] = [
-  { keys: ['up', 'down'], label: 'navigate' },
-  { keys: ['enter', 'esc'], label: 'close filter' },
-];

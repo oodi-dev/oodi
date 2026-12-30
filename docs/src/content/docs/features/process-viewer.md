@@ -12,6 +12,11 @@ port or check CPU, memory, and disk usage by session, window, or pane.
 
 Processes and usage refresh every second, ports every 3 seconds.
 
+The footer shows common keys for the active panel. Press `?` or tap
+**all keys** to show or hide the full list. Use Page Up and Page Down
+to scroll it. Dimmed keys are unavailable. In the filter, `?` types a
+question mark.
+
 | Key                     | Action                                              |
 | ----------------------- | --------------------------------------------------- |
 | `Tab`                   | Switch between the list and per-pane usage          |

@@ -198,7 +198,7 @@ export function CommandPalette({ overlay, sessionId, send, config }: Props) {
       }}
       onClose={close}
       footer={
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pointer-coarse:gap-y-0">
+        <div className="flex flex-wrap items-center gap-x-4.5 gap-y-1 pointer-coarse:gap-y-0">
           {found.length > 0 && (
             <>
               <KeyHint keys={['up', 'down']} label="navigate" onPress={pressHint} />
@@ -206,7 +206,7 @@ export function CommandPalette({ overlay, sessionId, send, config }: Props) {
               <KeyHint keys={['enter']} label="run" onPress={pressHint} />
             </>
           )}
-          <KeyHint keys={['esc']} label="close" onPress={pressHint} />
+          <KeyHint className="ms-auto" keys={['esc']} label="close" onPress={pressHint} />
         </div>
       }
     />

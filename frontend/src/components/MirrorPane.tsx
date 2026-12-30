@@ -183,6 +183,8 @@ export function MirrorPane({ paneId, tileOrder, config: configOverride, visible,
 
       const observer = new ResizeObserver(() => {
         refit();
+        // Repacking the tiles can change the bottom after the order effect.
+        if (visibleRef.current && replayReadyRef.current) term.scrollToBottom();
         reportLastSize();
       });
       if (cellRef.current) observer.observe(cellRef.current);

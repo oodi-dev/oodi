@@ -96,7 +96,6 @@ const layout = (page: Page, row: string) =>
       viewport: box(viewport),
       footer: box(footer),
       wrap: style.flexWrap,
-      overflowX: style.overflowX,
       scrollable: footer.scrollWidth > footer.clientWidth,
       bottom: window.innerHeight,
     };
@@ -116,8 +115,10 @@ async function expectListVisible(label: string, row: string, text: string, minRo
   assert(footer.height < 48, `${label}: footer ${footer.height}px`);
   assert(footer.bottom <= l.bottom + 0.5, `${label}: footer off screen`);
   assert.equal(l.wrap, 'nowrap', label);
-  assert.equal(l.overflowX, 'auto', `${label}: hints scroll`);
-  assert(l.scrollable, `${label}: hints overflow into a scroll`);
+  assert(!l.scrollable, `${label}: hints fit`);
+  const bar = page.locator('[data-file-hints]');
+  assert(await bar.getByRole('button', { name: '?: all keys' }).isVisible());
+  assert(await bar.getByRole('button', { name: /^q: (close|exit git)$/ }).isVisible());
 }
 
 /** The selected row lies within its list's scroll viewport. */
@@ -171,12 +172,25 @@ try {
     return !!useStore.getState().config;
   });
 
-  await step('desktop hints wrap', async () => {
+  await step('desktop hints stay in one row and unfold above it', async () => {
     await open('git');
     const l = await layout(page, '[data-git-index]');
     assert(l.row && l.row.height < 40, 'desktop rows stay compact');
-    assert.equal(l.wrap, 'wrap');
-    assert.notEqual(l.overflowX, 'auto');
+    assert.equal(l.wrap, 'nowrap');
+    assert(!l.scrollable && l.footer && l.footer.height < 48);
+    const toggle = page.getByRole('button', { name: '?: all keys' });
+    const help = page.locator(`[id="${await toggle.getAttribute('aria-controls')}"]`);
+    const before = await toggle.boundingBox();
+    await page.keyboard.press('?');
+    await settled(page);
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+    assert.deepEqual(await help.getByRole('heading').allTextContents(), ['Move', 'Changes', 'Repository', 'View']);
+    assert.deepEqual(await toggle.boundingBox(), before);
+    assert((await layout(page, '[data-git-index]')).viewport!.height < l.viewport!.height);
+    await toggle.click();
+    await settled(page);
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    assert.deepEqual(await toggle.boundingBox(), before);
   });
 
   for (const viewport of [
@@ -217,9 +231,32 @@ try {
       await page.keyboard.press('G');
       await settled(page);
       await expectListVisible(`${size} files`, '[data-index]', `zz-${LONG}`);
+      const visible = await page.locator('[data-file-hints]').getByRole('button').evaluateAll((buttons) =>
+        buttons.map((button) => button.getAttribute('aria-label')),
+      );
+      const priority = ['enter: open/cd', 'space: select', '/: filter', 'f: search', 's: search', 'y: copy', 'r: rename', 'a: add'];
+      assert.deepEqual(visible.slice(-3), ['?: all keys', 'esc: close', 'q: close']);
+      const left = visible.slice(0, -3);
+      assert(left.length && left.length < priority.length);
+      assert.deepEqual(left, priority.slice(0, left.length));
+      const toggle = page.getByRole('button', { name: '?: all keys' });
+      const before = await toggle.boundingBox();
+      await toggle.click();
+      const help = page.locator(`[id="${await toggle.getAttribute('aria-controls')}"]`);
+      await page.keyboard.press('PageDown');
+      await poll(() => help.evaluate((el) => el.scrollTop > 0));
+      await page.keyboard.press('PageUp');
+      await poll(() => help.evaluate((el) => el.scrollTop === 0));
+      await expectRowInView('paging through help', '[data-index]', `zz-${LONG}`);
+      assert.deepEqual(await help.getByRole('heading').allTextContents(), ['Move', 'File', 'Find', 'View']);
+      assert(await help.evaluate((el) => el.scrollHeight > el.clientHeight && el.scrollWidth <= el.clientWidth));
+      assert.deepEqual(await toggle.boundingBox(), before);
+      await page.keyboard.press('?');
       await page.keyboard.press('r');
       const input = page.getByRole('textbox', { name: 'Rename' });
       await input.waitFor();
+      await page.keyboard.press('?');
+      assert((await input.inputValue()).includes('?'));
       const box = (await input.boundingBox())!;
       assert(
         box.width >= 180 && box.y + box.height <= viewport.height,
@@ -422,6 +459,7 @@ try {
         await action('Unstage all').waitFor();
         await action('Less').tap();
       } else {
+        await page.getByRole('button', { name: '?: all keys' }).click();
         assert(await page.getByRole('button', { name: 'u: unstage', exact: true }).isDisabled());
       }
       await client.keyboard.press('u');
@@ -454,8 +492,10 @@ try {
         await action('Pull').tap();
       } else {
         const hints = page.locator('[data-file-hints]');
-        await hints.getByRole('button', { name: 'F: pull', exact: true }).waitFor();
-        assert.equal(await hints.getByRole('button', { name: /: (fetch|push)$/ }).count(), 0);
+        await hints.getByRole('button', { name: '?: all keys' }).click();
+        const repository = page.getByRole('region', { name: 'Repository', exact: true });
+        assert(await repository.getByRole('button', { name: 'F: pull' }).isEnabled());
+        for (const name of ['f: fetch', 'P: push']) assert(await repository.getByRole('button', { name }).isDisabled());
         await page.keyboard.press('F');
       }
       const pull = client.getByRole('dialog', { name: 'Pull', exact: true });
@@ -1181,7 +1221,11 @@ try {
       await client.keyboard.press('j');
       await client.getByRole('button', { name: client === page ? 'u: unstage' : 'Unstage', exact: true }).waitFor();
       await settled(client);
-      if (client === page) assert(await hint('enter: open').isDisabled());
+      if (client === page) {
+        assert.equal(await hint('enter: open').count(), 0);
+        await hint('?: all keys').click();
+        assert(await page.getByRole('button', { name: 'enter: open' }).isDisabled());
+      }
       else assert.equal(await action('Open').count(), 0);
       assert.equal(await client.getByText(/open on server/i).count(), 0);
       await client.keyboard.press('Enter');

@@ -6,7 +6,7 @@ import { Button, IconButton } from '../Button';
 import { NavDivider, NavItem, NavSection, NavStatusLink, SideNav, useRail } from '../SideNav';
 import { Text } from '../Text';
 
-function Items() {
+function Items({ armed }: { armed: boolean }) {
   const rail = useRail();
   return (
     <>
@@ -14,6 +14,7 @@ function Items() {
         <NavItem
           to="/needs-you"
           label="Needs you"
+          armedKey={armed ? 'n' : undefined}
           details="2 waiting"
           icon={
             <CornerCount count={rail ? 2 : 0}>
@@ -30,7 +31,7 @@ function Items() {
           icon={<Layers />}
           meta={<Text color="secondary">4</Text>}
         />
-        <NavItem to="/s" label="Sessions" icon={<Terminal />} selected />
+        <NavItem to="/s" label="Sessions" armedKey={armed ? 'a' : undefined} icon={<Terminal />} selected />
       </NavSection>
       <NavDivider className="mt-2 mb-1" />
       {!rail && (
@@ -45,6 +46,7 @@ function Items() {
 
 export default function SideNavs() {
   const [collapsed, setCollapsed] = useState([false, true]);
+  const [armed, setArmed] = useState(false);
   const [open, setOpen] = useState(false);
   const shared = {
     header: <Text weight="semibold">oodi</Text>,
@@ -54,7 +56,7 @@ export default function SideNavs() {
       </NavStatusLink>
     ),
     actions: <IconButton size="sm" label="Settings" icon={<Settings />} />,
-    children: <Items />,
+    children: <Items armed={armed} />,
   };
   return (
     <MemoryRouter>
@@ -70,6 +72,9 @@ export default function SideNavs() {
           />
         ))}
       </div>
+      <Button className="self-start" aria-pressed={armed} onClick={() => setArmed(!armed)}>
+        Arm prefix
+      </Button>
       <Button className="self-start" onClick={() => setOpen(true)}>
         In a drawer
       </Button>
