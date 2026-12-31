@@ -1429,10 +1429,10 @@ try {
   const secondRow = wideLayout.tiles.filter((t) => t.top > wideLayout.tiles[0].top + 1 || t.w < 1000);
   assert(new Set(secondRow.map((t) => Math.round(t.h))).size > 1, JSON.stringify(wideLayout));
   // Small panes stay at their own size, in cards wide enough for the header.
-  for (const agent of mixed) agent.ws.send(JSON.stringify({ type: 'resize', cols: 20, rows: 10 }));
+  for (const agent of mixed) agent.ws.send(JSON.stringify({ type: 'resize', cols: 16, rows: 10 }));
   await waitForAsync(page, () => {
     const terms = [...document.querySelectorAll<HTMLElement>('[data-agent-mirror] .btm-wterm')];
-    return terms.length === 4 && terms.every((term) => term.offsetHeight < 300 && term.offsetWidth < 300);
+    return terms.length === 4 && terms.every((term) => term.offsetHeight < 300 && term.offsetWidth < 200);
   });
   await resizeTo({ width: 1400, height: 900 });
   const roomy = await tileLayout();
