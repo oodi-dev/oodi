@@ -573,15 +573,15 @@ try {
     await step('opening the drawer under the mouse keeps footer tooltips closed', async () => {
       const mouse = await browser.newPage({
         // Tall enough to show the drawer whole.
-        viewport: { width: 700, height: 840 }, storageState: await narrow.context().storageState(),
+        viewport: { width: 700, height: 710 }, storageState: await narrow.context().storageState(),
       });
       await mouse.goto(url + '/s/many');
       const sessionButton = mouse.getByRole('toolbar', { name: 'Terminal controls' })
         .getByRole('button', { name: 'many', exact: true });
       const nav = mouse.locator('dialog.btm-side-nav');
-      const cpu = nav.getByRole('img', { name: /^CPU:/ });
+      const settings = nav.getByRole('button', { name: 'Settings' });
       const quiet = async () => {
-        await cpu.waitFor();
+        await settings.waitFor();
         await settled(mouse);
         await mouse.waitForTimeout(hoverDelay + 100); // absence: past the hover delay
         assert.deepEqual(await mouse.getByRole('tooltip').allTextContents(), []);
@@ -596,8 +596,7 @@ try {
       const animations = nav.getByRole('button', { name: /animations/ });
       assert(await animations.evaluate((el) => el.matches(':hover')), 'the drawer opened over the pointer');
       for (const control of [
-        cpu, nav.getByRole('meter', { name: 'Memory' }), nav.getByRole('img', { name: /^Network:/ }),
-        nav.getByRole('button', { name: 'Tailnet: not serving' }), nav.getByRole('button', { name: 'Settings' }),
+        nav.getByRole('button', { name: 'Tailnet: not serving' }), settings,
         nav.getByRole('button', { name: 'Key bindings' }), nav.getByRole('button', { name: 'About oodi' }),
       ]) {
         const box = (await control.boundingBox())!;
@@ -611,8 +610,8 @@ try {
           `pointer over ${control} at ${point.x}, ${point.y}`);
       }
       await mouse.mouse.move(600, 100);
-      await cpu.hover();
-      await mouse.getByRole('tooltip').filter({ hasText: /^CPU:/ }).waitFor();
+      await settings.hover();
+      await mouse.getByRole('tooltip').filter({ hasText: /^Settings/ }).waitFor();
       await mouse.close();
     });
     const menu = narrow.locator('[data-pages-view]').getByRole('button', { name: 'Menu', exact: true });
@@ -644,8 +643,6 @@ try {
     await drawer.waitFor();
     await settled(narrow);
     assert(await drawer.evaluate((el) => el.contains(document.activeElement)));
-    // Its meters come with the first reading, and move the buttons.
-    await drawer.getByRole('img', { name: /^CPU:/ }).waitFor();
     const appearance = drawer.getByRole('button', { name: /^Appearance:/ });
     const tooltip = narrow.getByRole('tooltip').filter({ hasText: 'Appearance' });
     assert.equal(await tooltip.count(), 0);
@@ -715,25 +712,25 @@ try {
     const tablet = await browser.newPage({
       hasTouch: true, viewport: { width: 820, height: 1180 }, storageState: await context.storageState(),
     });
-    await tablet.goto(url + '/usage');
+    await tablet.goto(url + '/resources');
     // A tap with no prior pointer movement must still reveal the reading.
-    const cpu = tablet.locator('nav').getByRole('img', { name: /^CPU:/ });
-    const reading = tablet.getByRole('tooltip').filter({ hasText: /^CPU:/ });
-    await cpu.waitFor();
+    const cores = tablet.getByRole('img', { name: /^Load of each core: \d/ });
+    const reading = tablet.getByRole('tooltip').filter({ hasText: /^Load of each core/ });
+    await cores.waitFor();
     await settled(tablet);
-    await cpu.tap();
+    await cores.tap();
     await reading.waitFor();
     // The mouse that browsers emulate can leave it. Only a press closes it.
-    await tablet.mouse.move(500, 300);
+    await tablet.mouse.move(500, 700);
     await settled(tablet);
     assert.equal(await reading.count(), 1);
-    await cpu.tap();
+    await cores.tap();
     await reading.waitFor({ state: 'hidden' });
     // A real mouse opens and closes it as before the taps.
-    await tablet.mouse.move(500, 300);
-    await cpu.hover();
+    await tablet.mouse.move(500, 700);
+    await cores.hover();
     await reading.waitFor();
-    await tablet.mouse.move(500, 300);
+    await tablet.mouse.move(500, 700);
     await reading.waitFor({ state: 'hidden' });
     await tablet.close();
   });

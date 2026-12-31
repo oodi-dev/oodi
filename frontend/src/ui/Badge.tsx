@@ -1,4 +1,5 @@
 import { cva, type VariantProps } from 'class-variance-authority';
+import { OctagonAlert, TriangleAlert } from 'lucide-react';
 import type { ComponentProps, ReactNode } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { cn } from './cn';
@@ -113,14 +114,22 @@ export function CornerCount({ count, children, className, ...props }: CornerCoun
   );
 }
 
-/** A sign on the corner of a sidebar icon. The meter describes it. */
-export function CornerSign({ children }: { children: ReactNode }) {
+export type Alert = 'warning' | 'error';
+
+/** The sign of a level, in the color around it. Its shape tells them apart too. The text beside it says the level. */
+export function AlertSign({ alert, className }: { alert: Alert; className?: string }) {
+  const Icon = alert === 'warning' ? TriangleAlert : OctagonAlert;
+  return <Icon aria-hidden className={cn('size-3 shrink-0', className)} />;
+}
+
+/** An `AlertSign` on the corner of a sidebar icon. The name of its link or meter says the level. */
+export function CornerSign({ alert }: { alert: Alert }) {
   return (
     <span
       aria-hidden
       className="pointer-events-none absolute -top-1.5 -end-1.5 rounded-full bg-[var(--btm-frame,var(--color-background-surface))] ring-1 ring-[var(--btm-frame,var(--color-background-surface))]"
     >
-      {children}
+      <AlertSign alert={alert} className="size-2.5" />
     </span>
   );
 }

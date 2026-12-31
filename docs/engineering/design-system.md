@@ -189,6 +189,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Button`, `IconButton`, `ButtonLink` | Actions, and a link that looks like one: `to` is a page of oodi, `href` another site |
 | `Spinner` | Loading, fetching, and submitting |
 | `Badge`, `BadgeLink` | What the user should notice or act on, category tags, and counts. `BadgeLink` opens what it names, such as a row's epic |
+| `AlertSign`, `CornerSign` | A triangle for a warning and an octagon for an error, beside the text that says it or on the corner of an icon whose control says it |
 | `CornerCount` | What needs the user, as a count on the corner of an icon without room for a `Badge` beside it |
 | `KeyCap`, `Cap` | A key or chord, such as `esc` or `C-p`, and a cap with any text, large in the key overlay |
 | `KeyHint` | Plain monospace chords with a sans serif label. Each alternative takes taps through `onPress` without moving focus. Use `disabled` to dim the whole hint and `expanded` and `controls` for one that shows more |
@@ -219,7 +220,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `NumberInput` | A number you can type or step through |
 | `Collapsible` | A button that shows or hides a section |
 | `Stepper`, `Step` | The steps in a process, with details, times, and actions |
-| `MeterRow`, `MeterPlot`, `DotPlot` | An icon and reading with a dot-matrix level or custom plot. Put the accessible name and value on the enclosing meter, image or link |
+| `MeterIcon`, `MeterPlot`, `DotPlot` | An icon, which an alert colors and signs, a dot-matrix level, and a plot of any dots. Put the accessible name and value on the enclosing meter, image or link |
 | `ProgressBar` | A percentage of work completed or capacity used |
 | `EpicProgress` | An epic's finished, running, undecided and remaining tasks as shares of its total |
 | `TaskProgress` | One equal segment per workflow step, in order |
@@ -244,6 +245,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `CenteredPage` | A page of its own with one thing in its middle, such as signing in |
 | `Link`, `ActionLink` | A link in or beside text, or a button on a name that opens in place |
 | `UsageBar` | What there is of something, split into the selected part, the rest of its kind, everything else and what is free, with a legend |
+| `StatPlot` | One reading of a machine as a small dot plot below its title and value, dimmer once stale |
 | `HistoryPlot` | The last readings of one value, as a line of dots over a dimmer area |
 | `RunningTotalChart`, `LineKey` | Cumulative values over time and the matching line sample in a table |
 | `Token` | A short fact in a toolbar or beside a name: a mode, a scope, a branch, a state with its dot |
@@ -521,7 +523,9 @@ their states at any width.
 `UsageBar` splits capacity instead of work. Its segments are still: only the
 dots that change turn over, with new readings or another selection. Anything
 in use gets a column. If the parts add up to more than `total`, the bar fills
-and shows their proportions. `ui/usageDots.ts` places its dots and those of
+and shows their proportions. `aside` goes at the end of the title's line, and
+`note` after the legend, where it can come and go without moving the bar.
+`ui/usageDots.ts` places its dots and those of
 `HistoryPlot`.
 
 Only running segments in `EpicProgress` and `TaskProgress` move. Chevrons fill each

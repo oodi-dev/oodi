@@ -267,8 +267,8 @@ try {
     await links.nth(6).waitFor();
     // Growing past 799px used to widen the gaps and hide the last full row.
     for (const [height, minimum] of [
-      [600, 3], [700, 6], [720, 7], [768, 4],
-      [799, 5], [800, 5], [830, 6], [860, 6],
+      [600, 4], [700, 7], [720, 7], [768, 7],
+      [799, 7], [800, 7], [830, 7], [860, 7],
     ]) {
       await bob.setViewportSize({ width: 1280, height });
       await settled(bob);

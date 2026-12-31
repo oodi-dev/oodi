@@ -1,6 +1,6 @@
-/** Columns of the expanded plots. */
+/** Columns of the sidebar's meters and of small plots. */
 export const COLS = 53;
-/** Rows of the CPU, memory, and disk plots. */
+/** Rows of a meter and of the plot of the cores. */
 export const ROWS = 7;
 /** Columns of the rail's meters. */
 export const RAIL_COLS = 8;
@@ -45,14 +45,12 @@ export function meterDots(fraction: number): Dots {
   return dots;
 }
 
-/** The rail's meters, a dot high with an empty row between them, in half-dot steps of at least `least`. */
-export function railDots(fractions: number[], least = 0): Dots {
+/** The rail's meter, a dot high, in half-dot steps. */
+export function railDots(fraction: number): Dots {
   const dots: Dots = { lit: [], half: [], unlit: [] };
-  fractions.forEach((fraction, i) => {
-    const filled = Math.max(least, Math.round(clamp(fraction) * RAIL_COLS * 2) / 2);
-    for (let col = 0; col < RAIL_COLS; col++)
-      (col + 1 <= filled ? dots.lit : col < filled ? dots.half : dots.unlit).push([col, i * 2]);
-  });
+  const filled = Math.round(clamp(fraction) * RAIL_COLS * 2) / 2;
+  for (let col = 0; col < RAIL_COLS; col++)
+    (col + 1 <= filled ? dots.lit : col < filled ? dots.half : dots.unlit).push([col, 0]);
   return dots;
 }
 

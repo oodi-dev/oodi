@@ -9,7 +9,6 @@ import { isPagePath, parsePagePath } from '../lib/views';
 import { AccountMenu } from './AccountMenu';
 import { AppNav } from './AppNav';
 import { SidebarLimits } from './SidebarLimits';
-import { SysStatBar } from './SysStatBar';
 import { TailscaleButton } from './TailscaleButton';
 import { ReconnectingIndicator } from './ConnectionBanner';
 import { APPEARANCES } from '../lib/appearance';
@@ -24,13 +23,14 @@ import { useMediaQuery } from '../ui/useMediaQuery';
 /** Least room the nav list keeps below the pinned account menu, else it scrolls with it. */
 const MIN_NAV_LIST_HEIGHT = 120;
 /**
- * Windows too short for the global status to stay pinned above the footer icons, which
- * would leave the nav body no room: there it scrolls with the body. The rail stacks the
- * stats and icons, so it needs more height, most on touchscreens.
+ * Windows too short for the plan limits to stay pinned above the rail's footer icons:
+ * both stack there, most of all on touchscreens, which would leave the nav body no
+ * room. There the limits scroll with the body.
  */
-const SHORT_RAIL_QUERY = '(max-height: 731px), (pointer: coarse) and (max-height: 859px)';
+const SHORT_RAIL_QUERY = '(max-height: 603px), (pointer: coarse) and (max-height: 731px)';
+/** Where the sidebar has the plan limits in one row, to keep room for Recent. */
 const COMPACT_NAV_QUERY = '(max-height: 759px)';
-const SHORT_NAV_QUERY = '(max-height: 479px)';
+const SHORT_DRAWER_QUERY = '(max-height: 479px)';
 /** Extra room needed to pin again, so the section doesn't flip at the threshold. */
 const PIN_HYSTERESIS = 24;
 
@@ -54,7 +54,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const phone = useMediaQuery(PHONE_QUERY);
   const shortRail = useMediaQuery(SHORT_RAIL_QUERY);
   const compactNav = useMediaQuery(COMPACT_NAV_QUERY);
-  const shortNav = useMediaQuery(SHORT_NAV_QUERY);
+  const shortDrawer = useMediaQuery(SHORT_DRAWER_QUERY);
   const drawer = useMediaQuery(NARROW_QUERY);
   const setMobileNavOpen = useStore((state) => state.setMobileNavOpen);
   const location = useLocation();
@@ -87,8 +87,8 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   // The drawer is expanded whatever the saved setting.
   const rail = collapsed && !drawer;
-  const statusScrolls = rail ? shortRail : shortNav;
-  const compact = !rail && compactNav && !shortNav;
+  const statusScrolls = rail && shortRail;
+  const compact = !rail && !drawer && compactNav;
   // Opening under a stationary pointer fires mouseenter on the footer.
   const [drawerInteracted, setDrawerInteracted] = useState(false);
   useEffect(() => {
@@ -266,7 +266,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
             <div ref={bodyRef} className="btm-nav-body contents">
               <AppNav
                 route={shownPage}
-                compact={drawer ? shortNav : compact}
+                compact={drawer ? shortDrawer : compact}
                 closeSurfaces={closeSurfaces}
                 onGoTo={() => {
                   closeSurfaces();
@@ -288,10 +288,10 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   );
 }
 
-/** Global status above the footer icons: a reconnect in progress and the server's stats. */
+/** Global status above the footer icons: a reconnect in progress and the plan limits. */
 function FrameStatus({
   scrolls,
-  compact,
+  compact = false,
   tooltips,
   drawer,
 }: {
@@ -304,7 +304,8 @@ function FrameStatus({
   return (
     <div
       className={cn(
-        'flex flex-col gap-2 pb-1',
+        // With neither, not even the divider shows.
+        'flex flex-col gap-2 pb-1 not-has-[>:not(.btm-nav-divider)]:hidden',
         (rail || drawer) && 'pt-1',
         scrolls || drawer ? 'shrink-0' : 'min-h-0',
         rail && 'items-center',
@@ -312,16 +313,15 @@ function FrameStatus({
       )}
       data-frame-status
     >
-      <NavDivider className={scrolls ? 'mt-2' : undefined} />
+      <NavDivider />
       <ReconnectingIndicator compact={rail} />
       <SidebarLimits
         rail={rail}
-        compact={!!compact && !drawer}
+        compact={compact}
         pinned={!drawer && !scrolls}
         tooltips={tooltips}
         onOpen={closeSurfaces}
       />
-      <SysStatBar tooltips={tooltips} collapsed={rail} compact={compact} />
     </div>
   );
 }

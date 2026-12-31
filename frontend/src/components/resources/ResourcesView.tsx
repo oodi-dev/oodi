@@ -2,6 +2,7 @@ import { Search } from 'lucide-react';
 import { useCallback, useLayoutEffect, useMemo, useRef, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { usePageFocus, usePageKeys, usePageKeysHost } from '../../hooks/usePageKeys';
+import { useMemoryPressure } from '../../hooks/useSysStats';
 import { useSelectedRowInView } from '../../hooks/useSelectedRowInView';
 import { CONNECTION_STATE_LABEL } from '../../lib/connectionState';
 import { ladderOf } from '../../lib/ladder';
@@ -20,6 +21,7 @@ import { sessionPath } from '../../lib/views';
 import type { ClientMessage } from '../../protocol/messages';
 import type { ProcessSignal, ProcessSnapshot } from '../../protocol/process-messages';
 import { useStore } from '../../state/store';
+import { AlertSign } from '../../ui/Badge';
 import { Divider } from '../../ui/Divider';
 import { TextInput } from '../../ui/Field';
 import { InfoTip } from '../../ui/InfoTip';
@@ -29,6 +31,7 @@ import { StateDot } from '../../ui/StateDot';
 import { Text } from '../../ui/Text';
 import { UsageBar, type UsagePart } from '../../ui/UsageBar';
 import { FilterMiss } from '../tasks/FilterMiss';
+import { MachinePlots, SwapInUse } from './MachinePlots';
 import { goKind, ResourceDetails } from './ResourceDetails';
 import { ResourceTable } from './ResourceTable';
 import { useResources } from './useResources';
@@ -38,8 +41,8 @@ const NOTHING = { processes: [], ports: null, uncounted_panes: [] };
 const formatCores = (cpu: number) => (cpu / 100).toFixed(1);
 const formatMemory = (bytes: number) => formatBytes(Math.round(bytes));
 
-/** What the server has of CPU and memory, split by the selected row, other panes and the rest. */
-function UsageBars({
+/** What the server has of CPU and memory, split by the selected row, other panes and the rest, and its other readings. */
+function MachineStrip({
   snapshot,
   resources: { panes, outside },
   selected,
@@ -48,6 +51,8 @@ function UsageBars({
   resources: Resources;
   selected: ResourceNode | undefined;
 }) {
+  const pressure = useMemoryPressure();
+  const alert = pressure === 'critical' ? 'error' : 'warning';
   const own = selected && selected.kind !== 'idle' && selected.kind !== 'outside' ? selected : undefined;
   const parts = (of: 'cpu' | 'memory'): UsagePart[] => [
     ...(own ? [{ kind: 'selected' as const, label: own.label, value: own.usage[of] }] : []),
@@ -59,29 +64,41 @@ function UsageBars({
     { kind: 'outside', label: 'Outside panes', value: outside.usage[of] },
   ];
   return (
-    <div className="grid shrink-0 grid-cols-1 gap-x-8 gap-y-4 p-4 @3xl:grid-cols-2">
-      <UsageBar
-        title="CPU"
-        used={formatCores(panes.cpu + outside.usage.cpu)}
-        of={count(snapshot.cpu_count, 'core')}
-        total={snapshot.cpu_count * 100}
-        parts={parts('cpu')}
-        format={formatCores}
-      />
-      <UsageBar
-        title="Memory"
-        used={formatMemory(panes.memory + outside.usage.memory)}
-        of={formatMemory(snapshot.mem_total)}
-        total={snapshot.mem_total}
-        parts={parts('memory')}
-        format={formatMemory}
-        tip={
-          <InfoTip label="About memory">
-            The resident memory of all processes. Memory that several share counts once for each, so the sum can be more
-            than is really in use.
-          </InfoTip>
-        }
-      />
+    <div className="flex shrink-0 flex-col gap-x-8 gap-y-4 p-4 @7xl:flex-row">
+      <div className="grid min-w-0 flex-1 grid-cols-1 gap-x-8 gap-y-4 @3xl:grid-cols-2">
+        <UsageBar
+          title="CPU"
+          used={formatCores(panes.cpu + outside.usage.cpu)}
+          of={count(snapshot.cpu_count, 'core')}
+          total={snapshot.cpu_count * 100}
+          parts={parts('cpu')}
+          format={formatCores}
+        />
+        <UsageBar
+          title="Memory"
+          used={formatMemory(panes.memory + outside.usage.memory)}
+          of={formatMemory(snapshot.mem_total)}
+          total={snapshot.mem_total}
+          parts={parts('memory')}
+          format={formatMemory}
+          tip={
+            <InfoTip label="About memory">
+              The resident memory of all processes. Memory that several share counts once for each, so the sum can be
+              more than is really in use.
+            </InfoTip>
+          }
+          aside={<SwapInUse />}
+          note={
+            pressure && (
+              <Text variant="supporting" color={alert} className="flex items-center gap-1 whitespace-nowrap">
+                <AlertSign alert={alert} />
+                Pressure: {pressure}
+              </Text>
+            )
+          }
+        />
+      </div>
+      <MachinePlots />
     </div>
   );
 }
@@ -411,9 +428,9 @@ export function ResourcesView({
           </LoadingText>
         </div>
       ) : (
-        // Below the tree, the details need more height than a short window has.
-        <div className="flex h-full flex-col @max-4xl:min-h-140">
-          <UsageBars snapshot={snapshot} resources={resources} selected={node} />
+        // The strip, the tree and the details below it need more height than a short window has.
+        <div className="flex h-full min-h-105 flex-col @max-4xl:min-h-165 @max-xl:min-h-185">
+          <MachineStrip snapshot={snapshot} resources={resources} selected={node} />
           <Divider />
           <div className="flex min-h-0 flex-1 @max-4xl:flex-col">
             <div className="flex min-h-0 min-w-0 flex-1 flex-col">

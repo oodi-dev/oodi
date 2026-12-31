@@ -66,7 +66,7 @@ The page takes these keys without the prefix, as the footer lists them:
 
 ## Plan limits
 
-The sidebar shows plan limits above the system stats. Hover over an agent
+The sidebar shows plan limits at the bottom. Hover over an agent
 to see when each limit resets, or select it to open **Usage**. The sidebar
 shows a limit as soon as you use any of it. If rounding would show 0% or
 100% for a partially used limit, the label says `<1%` or `>99%` instead.

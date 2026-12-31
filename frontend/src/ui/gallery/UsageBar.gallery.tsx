@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { AlertSign } from '../Badge';
 import { Button } from '../Button';
 import { InfoTip } from '../InfoTip';
+import { Text } from '../Text';
 import { UsageBar } from '../UsageBar';
 
 const cores = (value: number) => value.toFixed(1);
@@ -20,6 +22,13 @@ export default function UsageBars() {
           { kind: 'outside', label: 'Outside panes', value: 0.8 },
         ]}
         format={cores}
+        aside={<Text variant="supporting">Aside</Text>}
+        note={
+          <Text variant="supporting" color="warning" className="flex items-center gap-1">
+            <AlertSign alert="warning" />
+            Note
+          </Text>
+        }
         tip={<InfoTip label="About CPU">Dots that change turn over.</InfoTip>}
       />
       <Button className="w-fit" onClick={() => setSelected((was) => (was === 3.4 ? 7.2 : 3.4))}>

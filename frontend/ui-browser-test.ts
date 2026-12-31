@@ -165,27 +165,6 @@ try {
   await page.getByRole('button', { name: 'Go to', exact: true }).hover();
   await page.getByRole('tooltip').filter({ hasText: 'Go to' }).waitFor();
   await page.mouse.move(0, 0);
-  for (const [name, text] of [
-    ['Memory', / used, (?:Pressure: (?:normal|warning|critical), )?Swap: [\d.]+[BKMG]$/],
-    ['Server home volume', / free of /],
-  ] as const) {
-    const meter = page.getByRole('meter', { name, exact: true });
-    await meter.waitFor();
-    const now = Number(await meter.getAttribute('aria-valuenow'));
-    assert(now >= 0 && now <= 100, `${name} meter value ${now}`);
-    assert.match((await meter.getAttribute('aria-valuetext')) ?? '', text);
-  }
-  console.log('PASS status bar memory and disk meters');
-  for (const [target, tooltip] of [
-    [page.getByRole('meter', { name: 'Memory', exact: true }), /^Memory: \d+%, .* used.*Swap: /],
-    [page.getByRole('meter', { name: 'Server home volume', exact: true }), /^Server home volume: \d+%, .* free of /],
-    [page.getByRole('img', { name: /^CPU: \d+%/ }), /^CPU: \d+%/],
-    [page.getByRole('img', { name: /^Network: / }), /^Network: ↓ .*\/s received, ↑ .*\/s sent$/],
-  ] as const) {
-    await target.hover();
-    await page.getByRole('tooltip').filter({ hasText: tooltip }).waitFor();
-  }
-  await page.mouse.move(0, 0);
 
   // Stacks set OODI_NO_UPDATE_CHECK, so the server pushes `disabled`.
   await waitForAsync(page, async () => {

@@ -93,6 +93,17 @@ const base = () => ({
   uncounted_panes: [] as string[],
 });
 
+const READINGS = {
+  cpu: [100, 20, 0, 0, 40, 0, 0, 0],
+  mem_used: 8000 * MB,
+  mem_total: 16_384 * MB,
+  pressure: 'normal',
+  swap_used: 1.2 * 1024 * MB,
+  net_rx: 3e6,
+  net_tx: 3e3,
+  disk: { total: 994e9, available: 189e9 },
+};
+
 /** A page whose readings the test sends. */
 async function open(page: Page, { data = base(), held = false } = {}) {
   const server = {
@@ -135,8 +146,21 @@ async function open(page: Page, { data = base(), held = false } = {}) {
     socket.onClose(() => void server.open--);
     if (!server.held) server.send();
   });
+  const machine = {
+    socket: null as WebSocketRoute | null,
+    opened: 0,
+    held: false,
+    send(over = {}) {
+      this.socket?.send(JSON.stringify({ ...READINGS, ...over }));
+    },
+  };
+  await page.routeWebSocket(/\/ws\/sysstat$/, (socket) => {
+    machine.opened++;
+    machine.socket = socket;
+    if (!machine.held) machine.send();
+  });
   await signIn(page, `${url}/resources`);
-  return server;
+  return Object.assign(server, { machine });
 }
 
 const tree = (page: Page) => page.getByRole('treegrid', { name: 'Resources by session' });
@@ -222,6 +246,46 @@ try {
     await settled(page);
     assert.deepEqual(await parts(), before);
     assert.equal(await page.evaluate(() => document.getAnimations().filter((a) => a.effect?.getTiming().iterations === Infinity).length), 0);
+  });
+
+  await step('cores, network, disk, swap and memory pressure', async () => {
+    const region = (name: string) => page.getByRole('region', { name, exact: true });
+    const tip = page.getByRole('tooltip');
+    for (const [name, value, spoken] of [
+      ['Cores', 'max 100%', 'Load of each core: 20% average across 8, busiest 100%'],
+      ['Network', '↑  3K ↓  3M', 'Network: ↑ 3K/s sent, ↓ 3M/s received'],
+      ['Disk', '81%', 'Server home volume: 81% used, 189G free of 994G'],
+    ]) {
+      await region(name).getByText(value, { exact: true }).waitFor();
+      await region(name).getByRole('img', { name: spoken, exact: true }).hover();
+      await tip.filter({ hasText: spoken }).waitFor();
+    }
+    await region('Disk').getByText('189G free of 994G').waitFor();
+    const memory = region('Memory');
+    await memory.getByText('Swap 1.2G').waitFor();
+    const bar = await memory.locator('[data-plot]').boundingBox();
+    for (const [pressure, sign] of [['warning', 'triangle'], ['critical', 'octagon'], ['normal', null], [undefined, null]] as const) {
+      server.machine.send({ pressure });
+      if (sign) await memory.getByText(`Pressure: ${pressure}`, { exact: true }).locator(`svg.lucide-${sign}-alert`).waitFor();
+      else await memory.getByText(/^Pressure/).waitFor({ state: 'detached' });
+      assert.deepEqual(await memory.locator('[data-plot]').boundingBox(), bar, 'the bar stays in place');
+      await checkContrast(memory, `pressure ${pressure}`);
+    }
+    server.machine.send({ disk: null });
+    await region('Disk').getByText('Unknown', { exact: true }).waitFor();
+    // What was last read stays, without numbers or alarm.
+    server.machine.send({ pressure: 'critical' });
+    await memory.getByText('Pressure: critical').waitFor();
+    const { opened } = server.machine;
+    server.machine.held = true;
+    await server.machine.socket!.close();
+    await memory.getByText('Swap –').waitFor();
+    assert.equal(await memory.getByText(/^Pressure/).count(), 0);
+    await region('Disk').getByRole('img', { name: 'Server home volume: Reconnecting…' }).waitFor();
+    await poll(() => server.machine.opened > opened);
+    server.machine.held = false;
+    server.machine.send();
+    await memory.getByText('Swap 1.2G').waitFor();
   });
 
   await step('keys move, fold and unfold', async () => {
@@ -540,6 +604,15 @@ try {
   await step('narrow windows and tablets', async () => {
     const scrolls = (selector: string) =>
       page.locator(selector).evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+    const top = async (name: string) => (await page.getByRole('region', { name, exact: true }).boundingBox())!.y;
+    // One row beside a rail, two beside the sidebar.
+    for (const [width, rows] of [[1440, 1], [1300, 2]]) {
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      assert.equal((await top('CPU')) === (await top('Memory')), true);
+      for (const name of ['Cores', 'Network', 'Disk'])
+        assert.equal(await top(name) > (await top('CPU')) + 20, rows === 2, `${name} at ${width}`);
+    }
     for (const width of [1100, 820, 640, 480]) {
       await page.setViewportSize({ width, height: 900 });
       await capture(page, `w${width}`);
@@ -759,6 +832,10 @@ try {
     await tree(page).waitFor();
     await row(page, 'Outside panes').waitFor();
     await poll(async () => /[1-9]\d* processes · /.test(await page.locator('#page-resources').innerText()));
+    await page.getByRole('img', { name: /^Load of each core: \d+%/ }).waitFor();
+    await page.getByRole('img', { name: /^Network: ↑ \S+\/s sent, ↓ \S+\/s received$/ }).waitFor();
+    await page.getByRole('img', { name: /^Server home volume: \d+% used, \S+ free of / }).waitFor();
+    await page.getByRole('region', { name: 'Memory', exact: true }).getByText(/^Swap [\d.]+[BKMG]$/).waitFor();
     await real.close();
   });
 
@@ -766,7 +843,7 @@ try {
     const phone = await browser.newContext({ viewport: { width: 390, height: 760 }, isMobile: true, hasTouch: true });
     const page = await phone.newPage();
     let sockets = 0;
-    await page.routeWebSocket(/\/ws\/processes$/, () => void sockets++);
+    await page.routeWebSocket(/\/ws\/(processes|sysstat)$/, () => void sockets++);
     await signIn(page, `${url}/resources`);
     await poll(() => new URL(page.url()).pathname === '/');
     assert.equal(sockets, 0);

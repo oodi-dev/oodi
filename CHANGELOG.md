@@ -20,6 +20,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- The server's CPU, memory, disk and network use moved from the sidebar to
+  **Resources**, which leaves more room for Recent. While memory pressure is
+  warning or critical, the Resources icon shows a sign
+  ([T572](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A572-system-stats-on-resources)).
 - The top bar is a dot-matrix display. Windows roll through its middle, with
   their neighbors on both sides. Editors, browser, chat, files, Git and processes
   moved from the bar to the command palette and their keys, and **Show pressed keys**

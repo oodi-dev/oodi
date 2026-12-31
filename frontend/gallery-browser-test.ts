@@ -573,28 +573,27 @@ try {
           await main.getByRole('button', { name: 'New epic' }).waitFor();
           await main.getByRole('button', { name: 'Clear filter' }).waitFor();
         }
-        if (name === 'MeterRow') {
+        if (name === 'Meter') {
           const meter = (name: string) => main.getByRole('meter', { name, exact: true });
           const lit = (name: string) => meter(name).locator('[data-level="lit"]');
           assert.equal(await lit('Expanded · Empty').getAttribute('d'), '');
           assert.equal(await meter('Expanded · Error').getAttribute('aria-valuenow'), '100');
           assert.equal(await meter('Expanded · Error').locator('[data-level="unlit"]').getAttribute('d'), '');
-          for (const layout of ['Expanded', 'Collapsed (rail)']) {
-            const levels = (state: string) => meter(`${layout} · ${state}`).locator('[data-level]').evaluateAll((paths) =>
+          await meter('Collapsed (rail) · Warning').locator('[data-dot-plot][width="24"]').waitFor();
+          await meter('Collapsed (rail) · Warning').locator('svg.lucide-triangle-alert').waitFor();
+        }
+        if (name === 'StatPlot') {
+          const levels = (title: string) =>
+            main.getByRole('region', { name: title }).locator('[data-level]').evaluateAll((paths) =>
               paths.map((path) => ({ d: path.getAttribute('d'), opacity: path.getAttribute('stroke-opacity') })),
             );
-            const live = await levels('Normal');
-            const stale = await levels('Stale');
-            assert.deepEqual(stale.map((p) => p.d), live.map((p) => p.d), 'stale dots hold the last reading');
-            assert.deepEqual(live.map((p) => p.opacity), ['0.13', '0.35', '1']);
-            assert.deepEqual(stale.map((p) => p.opacity), ['0.13', '0.13', '0.35']);
-          }
-          const compact = meter('Compact · Stale');
-          assert.equal(await compact.getAttribute('aria-valuetext'), 'Stale');
-          assert.equal(await compact.locator('[data-dot-plot]').count(), 0);
-          await meter('Collapsed (rail) · Warning').locator('[data-dot-plot][width="24"]').waitFor();
-          await main.getByRole('img', { name: /^CPU load/ }).locator('[data-dot-plot="cpu"]').waitFor();
-          await main.getByRole('img', { name: /^Network upload/ }).locator('[data-dot-plot="network"]').waitFor();
+          const live = await levels('Cores');
+          const stale = await levels('Stale');
+          assert.deepEqual(stale.map((p) => p.d), live.map((p) => p.d), 'stale dots hold the last reading');
+          assert.deepEqual(live.map((p) => p.opacity), ['0.13', '0.35', '1']);
+          assert.deepEqual(stale.map((p) => p.opacity), ['0.13', '0.13', '0.35']);
+          await main.getByRole('img', { name: 'Network upload and download rates' }).hover();
+          await preview.getByRole('tooltip').filter({ hasText: 'Sent above the middle row' }).waitFor();
         }
         if (name === 'Spinner') {
           const layoutOf = (spinners: Locator) =>

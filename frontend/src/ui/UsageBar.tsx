@@ -36,6 +36,8 @@ export function UsageBar({
   parts,
   format,
   tip,
+  aside,
+  note,
 }: {
   title: string;
   /** Beside the title: what is in use, and `of` how much. */
@@ -46,6 +48,10 @@ export function UsageBar({
   format: (value: number) => string;
   /** An `InfoTip` after the title's line. */
   tip?: ReactNode;
+  /** At the end of the title's line. */
+  aside?: ReactNode;
+  /** At the end of the legend, where it can come and go without moving the bar. */
+  note?: ReactNode;
 }) {
   return (
     <section aria-label={title} className="flex min-w-0 flex-col gap-2">
@@ -58,6 +64,7 @@ export function UsageBar({
           of {of}
         </Text>
         {tip}
+        {aside && <span className="ms-auto">{aside}</span>}
       </div>
       <ProgressPlot rows={PROGRESS_ROWS} segmented off={progressOff}>
         {(cols) => {
@@ -88,6 +95,7 @@ export function UsageBar({
             </Text>
           </li>
         ))}
+        {note && <li className="ms-auto">{note}</li>}
       </ul>
     </section>
   );

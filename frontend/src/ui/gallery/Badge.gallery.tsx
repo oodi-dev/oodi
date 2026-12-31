@@ -1,6 +1,6 @@
-import { CircleAlert, MemoryStick, TriangleAlert, OctagonAlert } from 'lucide-react';
+import { CircleAlert, MemoryStick } from 'lucide-react';
 import { MemoryRouter } from 'react-router-dom';
-import { Badge, BadgeLink, CornerCount, CornerSign } from '../Badge';
+import { AlertSign, Badge, BadgeLink, CornerCount, CornerSign } from '../Badge';
 import { IconButton } from '../Button';
 import { StateDot } from '../StateDot';
 import { Text } from '../Text';
@@ -68,17 +68,10 @@ export default function Badges() {
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <Text>On an icon</Text>
-        {(
-          [
-            ['warning', TriangleAlert],
-            ['error', OctagonAlert],
-          ] as const
-        ).map(([color, Sign]) => (
-          <Text key={color} color={color} className="relative flex">
+        {(['warning', 'error'] as const).map((alert) => (
+          <Text key={alert} color={alert} className="relative flex">
             <MemoryStick className="size-3.5" />
-            <CornerSign>
-              <Sign className="size-2.5" />
-            </CornerSign>
+            <CornerSign alert={alert} />
           </Text>
         ))}
         {[0, 1, 12].map((count) => (
@@ -91,6 +84,15 @@ export default function Badges() {
               </CornerCount>
             }
           />
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Text>Beside its text</Text>
+        {(['warning', 'error'] as const).map((alert) => (
+          <Text key={alert} variant="supporting" color={alert} className="flex items-center gap-1">
+            <AlertSign alert={alert} />
+            Pressure: {alert}
+          </Text>
         ))}
       </div>
     </MemoryRouter>

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { ConnectionState } from '../lib/connectionState';
 import { onWake, watchSocket } from '../lib/liveness';
-import { addSample, type NetworkSample } from '../lib/sysStats';
+import { addSample, type NetworkHistory } from '../lib/sysStats';
 
 export interface SysStats {
   cpu: number[];
@@ -22,7 +22,7 @@ interface Snapshot {
   /** `stats` came over the current connection. */
   live: boolean;
   /** About a minute, one per frame, oldest first. */
-  network: NetworkSample[];
+  network: NetworkHistory;
 }
 
 const WS_URL = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/sysstat`;
@@ -30,9 +30,10 @@ const RECONNECT_MS = 2000;
 /** How long the socket outlives its last reader, so a remount keeps it. */
 const LINGER_MS = 1000;
 
-// Shared by every reader, so each frame is one sample and the history outlives
-// the nav's remounts.
+// Shared by every reader, so each frame is one sample. The nav reads it on every
+// page, so the history fills while Resources is closed.
 let snapshot: Snapshot = { stats: null, state: 'connecting', live: false, network: [] };
+let lastFrame = 0;
 const listeners = new Set<() => void>();
 let stop: (() => void) | null = null;
 let lingerTimer: ReturnType<typeof setTimeout> | undefined;
@@ -61,7 +62,12 @@ function start(): () => void {
       if (socket !== ws) return;
       try {
         const stats = JSON.parse(e.data) as SysStats;
-        update({ stats, live: true, network: addSample(snapshot.network, { rx: stats.net_rx, tx: stats.net_tx }) });
+        const now = Date.now();
+        // A late frame is no gap, but a new connection can follow one.
+        const lost = snapshot.live ? 0 : Math.round((now - lastFrame) / 1000) - 1;
+        lastFrame = now;
+        const network = addSample(snapshot.network, { rx: stats.net_rx, tx: stats.net_tx }, lost);
+        update({ stats, live: true, network });
       } catch {}
     };
 
@@ -116,4 +122,12 @@ function subscribe(listener: () => void): () => void {
 
 export function useSysStats(): Snapshot {
   return useSyncExternalStore(subscribe, () => snapshot);
+}
+
+const alarming = ({ stats, live }: Snapshot) =>
+  live && (stats?.pressure === 'warning' || stats?.pressure === 'critical') ? stats.pressure : undefined;
+
+/** Memory pressure that needs a sign. Renders its reader only when that changes, not with every frame. */
+export function useMemoryPressure(): 'warning' | 'critical' | undefined {
+  return useSyncExternalStore(subscribe, () => alarming(snapshot));
 }
