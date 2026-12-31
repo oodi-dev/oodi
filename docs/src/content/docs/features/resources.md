@@ -24,7 +24,8 @@ in use.
 ## Sessions, windows, panes, and processes
 
 The tree has one row per session. Unfold it for its windows, panes, and what
-runs in each pane. The numbers are sums over everything below a row.
+runs in each pane. Sessions, windows, and panes add up everything in them. A
+process shows only its own numbers, without the processes below it.
 
 - A session with a single window, or a window with a single pane, shows its
   name beside the parent's instead of in a row of its own.
