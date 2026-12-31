@@ -3195,17 +3195,6 @@
         "summary": "Subscription limits",
         "description": "How much of each subscription limit Claude Code, Codex, Antigravity, Grok Build, and GitHub Copilot accounts on the server have used, and when each resets. Agents using an API key, or not logged in, aren't listed. In team mode, a member gets the limits of their own logins, as the CLIs run in their home.",
         "operationId": "agent-limits",
-        "parameters": [
-          {
-            "name": "sidebar",
-            "in": "query",
-            "description": "Reuse reads for about five minutes.",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Each logged-in agent's limits",
@@ -3216,16 +3205,6 @@
                   "items": {
                     "$ref": "#/components/schemas/AgentLimits"
                   }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A malformed query parameter",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
                 }
               }
             }

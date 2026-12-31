@@ -1,4 +1,4 @@
-/** The dot-matrix display and progress plots in the gallery: hover, rolls, still motion, and first view. */
+/** The dot-matrix display and progress plots in the gallery: hover, rolls, still motion, and changes. */
 // browser-test-stack: animations
 import assert from 'node:assert/strict';
 import type { Browser, FrameLocator, Locator, Page } from 'playwright';
@@ -312,85 +312,109 @@ try {
   });
   await page.close();
 
-  await step('progress plots light up once they come into view, each segment from its own left edge', async () => {
-    const { page, preview, main } = await open(browser, 'Banner');
-    await page.clock.pauseAt(60_000);
-    const inBar = preview.locator('[data-entry="ProgressBar"]').getByRole('progressbar', { name: 'Disk', exact: true });
-    const inTask = preview.locator('[data-entry="TaskProgress"]').getByRole('img').last();
-    // The last task's plot has six finished steps, one running and one remaining.
-    for (const [root, segments, finished, most] of [
-      [inBar, 1, 1, 600],
-      [inTask, 8, 6, 320],
-    ] as const) {
-      const plot = root.locator('div:has(> svg > [data-plot])');
-      assert.equal(await plot.locator('[data-off]').count(), 1, 'one out of view is off');
-      await plot.scrollIntoViewIfNeeded();
-      const canvas = plot.locator('canvas');
-      await canvas.waitFor();
-      /** Whether the first and last column of each finished segment is lit. */
-      const ends = async () => {
-        const [row] = await readDots(plot);
-        const stride = (row.length + 1) / segments;
-        return Array.from({ length: finished }, (_, i) => [!!row[i * stride], !!row[(i + 1) * stride - 2]]);
-      };
-      assert(
-        (await ends()).flat().every((lit) => !lit),
-        'all dots start off',
-      );
-      const until = async (end: 0 | 1) => {
-        for (let time = 0; time < 1500; time += 20) {
-          const now = await ends();
-          if (now.every((segment) => segment[end])) return { time, now };
-          await page.clock.runFor(20);
+  await step('progress plots show their state from the first paint, and only a change turns dots', async () => {
+    const page = await browser.newPage();
+    page.on('pageerror', (error) => errors.push(error.message));
+    // Notes any plot whose canvas shows, or whose dots don't, from its first frame on.
+    await page.addInitScript(() => {
+      const seen = window as unknown as { plots: number; hidden: number };
+      seen.plots = seen.hidden = 0;
+      const check = () => {
+        for (const plot of document.querySelectorAll('svg > [data-plot]')) {
+          const svg = plot.parentElement!;
+          seen.plots++;
+          if (!svg.nextElementSibling!.hasAttribute('hidden') || getComputedStyle(plot).visibility !== 'visible')
+            seen.hidden++;
         }
-        throw new Error('the plot stays off');
+        requestAnimationFrame(check);
       };
-      const { now } = await until(0);
-      assert(
-        now.every(([, last]) => !last),
-        `segments start together: ${now}`,
-      );
-      const { time } = await until(1);
-      assert(time >= 100 && time <= most, `the sweep took ${time}ms`);
-      await page.clock.runFor(1500);
-      assert(await canvas.isHidden(), 'the plot rests as an SVG');
-      await main.scrollIntoViewIfNeeded();
-      await plot.scrollIntoViewIfNeeded();
-      await page.clock.runFor(100);
-      assert(await canvas.isHidden(), 'once only');
-    }
+      requestAnimationFrame(check);
+    });
+    await page.goto(`${url}/gallery.html?entry=UsageBar`);
+    const preview = page.getByTitle('Preview').contentFrame();
+    const change = preview.getByRole('button', { name: 'Change the reading' });
+    await change.waitFor();
+    for (const entry of ['ProgressBar', 'EpicProgress', 'TaskProgress'])
+      await preview.locator(`[data-entry="${entry}"] [data-plot]`).last().scrollIntoViewIfNeeded();
+    const seen = () =>
+      preview.locator('html').evaluate(() => {
+        const { plots, hidden } = window as unknown as { plots: number; hidden: number };
+        return { plots, hidden };
+      });
+    const { plots } = await seen();
+    await poll(async () => (await seen()).plots > plots + 100);
+    assert.equal((await seen()).hidden, 0);
+    await change.scrollIntoViewIfNeeded();
+    await change.click();
+    await poll(async () => (await seen()).hidden > 0);
+    await page.close();
+  });
+
+  await step('a plot shown again has its columns from the first paint', async () => {
+    const { page, main } = await open(browser, 'UsageBar');
+    const plot = main.locator('svg:has(> [data-plot])').first();
+    // As pages do, which stay mounted while a window shows.
+    const paints = await plot.evaluate(async (svg) => {
+      const main = svg.closest<HTMLElement>('[data-entry]')!;
+      const cols = () => (svg as SVGSVGElement).viewBox.baseVal.width / 3;
+      const before = cols();
+      const shown = async (width: string) => {
+        main.style.width = width;
+        main.style.display = '';
+        // Made after the plot's own observer, so it runs after it, right before the paint.
+        await new Promise<void>((resolve) => {
+          const observer = new ResizeObserver(() => {
+            observer.disconnect();
+            resolve();
+          });
+          observer.observe(svg);
+        });
+        return { cols: cols(), wanted: Math.round(svg.clientWidth / 3) };
+      };
+      const hide = async () => {
+        main.style.display = 'none';
+        for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+      };
+      await hide();
+      const same = await shown('');
+      await hide();
+      return { before, same, narrower: await shown('300px') };
+    });
+    const detail = JSON.stringify(paints);
+    assert(paints.before > 100 && paints.same.cols === paints.before, detail);
+    assert(Math.abs(paints.narrower.cols - paints.narrower.wanted) <= 1, detail);
     await page.close();
   });
 
   await step('progress plots stop turning at once when motion is turned off', async () => {
-    const { page, preview } = await open(browser, 'ProgressBar');
+    const { page, preview, main } = await open(browser, 'UsageBar');
     await page.clock.pauseAt(60_000);
-    const plots = preview.locator('[data-entry="TaskProgress"] div:has(> svg > [data-plot])');
+    const change = main.getByRole('button', { name: 'Change the reading' });
+    const plot = main.locator('div:has(> svg > [data-plot])').first();
+    const canvas = plot.locator('canvas');
+    // Left alone, it rests as an SVG again.
+    await change.click();
+    await canvas.waitFor();
+    await page.clock.runFor(400);
+    assert(await canvas.isHidden(), 'it rests');
     const stops: (() => Promise<void>)[] = [
       () => page.emulateMedia({ reducedMotion: 'reduce' }),
       () => preview.locator('html').evaluate((el) => el.setAttribute('data-no-animations', '')),
     ];
     for (const [i, stop] of stops.entries()) {
-      const plot = plots.nth(i ? -1 : 0);
-      await plot.scrollIntoViewIfNeeded();
-      await plot.locator('canvas').waitFor();
+      await change.click();
+      await canvas.waitFor();
       await page.clock.runFor(40);
-      assert(await plot.locator('canvas').isVisible(), 'it turns');
+      assert(await canvas.isVisible(), 'it turns');
       await stop();
       await page.clock.runFor(20);
-      assert(await plot.locator('canvas').isHidden(), 'the canvas is gone');
+      assert(await canvas.isHidden(), 'the canvas is gone');
       assert.equal(await plot.locator('svg').evaluate((el) => getComputedStyle(el).visibility), 'visible');
       if (!i) await page.emulateMedia({ reducedMotion: null });
     }
-    await page.close();
-  });
-
-  await step('progress plots are lit from the start with reduced motion', async () => {
-    const page = await browser.newPage({ reducedMotion: 'reduce' });
-    await page.goto(`${url}/gallery.html?entry=TaskProgress`);
-    const preview = page.getByTitle('Preview').contentFrame();
-    await preview.locator('[data-plot]').first().waitFor();
-    assert.equal(await preview.locator('[data-off]').count(), 0);
+    await change.click();
+    await page.clock.runFor(20);
+    assert(await canvas.isHidden(), 'nothing turns without motion');
     await page.close();
   });
   assert.deepEqual(errors, []);

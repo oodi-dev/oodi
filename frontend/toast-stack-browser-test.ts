@@ -14,7 +14,7 @@ assert(token, 'OODI_AUTH_TOKEN is required');
 
 const LONG = 'A long diagnostic that wraps onto several lines and scrolls within its card. '.repeat(12);
 
-/** Everything rendered on the page but the notifications and the side nav, whose plan limits update on their own: its box, scroll position and extent, and every terminal's grid. */
+/** Everything rendered on the page but the notifications and the side nav: its box, scroll position and extent, and every terminal's grid. */
 const contents = (page: Page) =>
   page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);

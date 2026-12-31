@@ -66,7 +66,7 @@ export function UsageBar({
         {tip}
         {aside && <span className="ms-auto">{aside}</span>}
       </div>
-      <ProgressPlot rows={PROGRESS_ROWS} segmented off={progressOff}>
+      <ProgressPlot rows={PROGRESS_ROWS}>
         {(cols) => {
           const { parts: placed, free } = usageSegments(
             parts.map(({ value }) => value),

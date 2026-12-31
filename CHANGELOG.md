@@ -34,8 +34,7 @@ actions, saved state, and API types can change in any release.
   moved from the bar to the command palette and their keys, and **Show pressed keys**
   to the sidebar
   ([T569](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A569-dot-matrix-top-bar)).
-- Progress bars light up when they first come into view, and the task timeline
-  shows unlit dots
+- The task timeline shows unlit dots
   ([T569](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A569-dot-matrix-top-bar)).
 - Inactive panes are dimmed, and the active one no longer has a gray line along its
   top. A zoomed pane keeps its magenta line. The `pane-switch-border` and
@@ -44,9 +43,12 @@ actions, saved state, and API types can change in any release.
 - The New dialog lists **Epic** first, then **Task** and **Workspace**. It opens on
   the same tab as before
   ([T570](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A570-small-ui-changes)).
-- Each segment of a task's or epic's progress lights up on its own, all at once
-  and faster
-  ([T570](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A570-small-ui-changes)).
+- Cards on **Live agents** end where their terminals do, with the spare space
+  around them
+  ([T578](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A578-small-ui-changes)).
+- The sidebar no longer shows plan limits. They stay on **Usage**. The server
+  now checks them itself before it starts a task step
+  ([T578](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A578-small-ui-changes)).
 - The loading spinner is a square dot-matrix display with light spreading from its
   center
   ([T570](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A570-small-ui-changes)).

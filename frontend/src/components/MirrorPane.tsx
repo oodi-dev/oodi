@@ -80,11 +80,14 @@ export function MirrorPane({ paneId, tileOrder, config: configOverride, visible,
         const cell = cellRef.current;
         const size = term.measureCell();
         if (!cell || !size) return;
+        // Unlike clientWidth, not rounded: on a long, thin pane a lost fraction leaves a wide gap.
+        const { width, height } = getComputedStyle(cell);
+        const fit = [parseFloat(width), parseFloat(height)];
         const naturalW = term.cols * size.width;
         const naturalH = term.rows * size.height;
         term.element.style.width = `${naturalW}px`;
         term.element.style.height = `${naturalH}px`;
-        scaler.style.transform = `scale(${Math.min(cell.clientWidth / naturalW, cell.clientHeight / naturalH)})`;
+        scaler.style.transform = `scale(${Math.min(fit[0] / naturalW, fit[1] / naturalH)})`;
       };
       // Not from the emulator's grid, which walks the replay's old sizes.
       let lastSize: { cols: number; rows: number } | null = null;

@@ -1,4 +1,4 @@
-/** `[tasks] max-active`. Run with `bun browser-test-stack.ts task-slots-browser-test.ts`. */
+/** `[tasks] max-active`, and steps held by plan limits. Run with `bun browser-test-stack.ts task-slots-browser-test.ts`. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -45,7 +45,7 @@ async function rest<T>(route: string, body?: object): Promise<T> {
   assert(response.ok, `${route}: ${response.status} ${text}`);
   return (text && text !== 'ok' ? JSON.parse(text) : null) as T;
 }
-type Listed = Pick<TaskView, 'id' | 'phase' | 'attention' | 'queued' | 'queue_position'> & {
+type Listed = Pick<TaskView, 'id' | 'phase' | 'attention' | 'queued' | 'queue_position' | 'limit_wait'> & {
   state: string;
   slots: { active: number; limit: number } | null;
 };
@@ -62,12 +62,12 @@ const reaches = (id: number, check: (task: Listed) => boolean) => {
     throw new Error(`${error.message}: ${JSON.stringify(last)}`);
   });
 };
-const create = async (title: string, epic?: number) => {
+const create = async (title: string, epic?: number, cli = 'claude') => {
   const { id } = await rest<{ id: number }>('/api/tasks', {
     title,
     body: 'Say hello.',
     repo,
-    implementer: { cli: 'claude' },
+    implementer: { cli },
     stages: [],
     outcome: { type: 'pull_request', merge: 'auto' },
     epic,
@@ -94,6 +94,10 @@ try {
     );
   };
   watch(page);
+  const limitReads: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/api/agent-limits')) limitReads.push(request.url());
+  });
   const shot = async (target: Page, name: string) => {
     if (shots) await target.screenshot({ path: path.join(shots, `${name}.png`) });
   };
@@ -246,6 +250,25 @@ try {
     await row(last).click();
     await page.locator(`[data-task-detail="${last}"]`).waitFor();
     assert.equal(await page.locator('[data-task-slots]').count(), 0);
+  });
+
+  await step('a step waits for used-up plan limits to reset, though no page reads them', async () => {
+    const resetsAt = Math.ceil(Date.now() / 1000) + 12;
+    writeFileSync(
+      path.join(agents, 'codex-limits'),
+      JSON.stringify({ planType: 'pro', primary: { windowDurationMins: 300, usedPercent: 100, resetsAt } }),
+    );
+    const held = await create('Wait for the reset', undefined, 'codex');
+    const waiting = await reaches(held, (task) => !!task.limit_wait);
+    assert.equal(waiting.limit_wait!.agent, 'codex');
+    assert(waiting.limit_wait!.until >= resetsAt);
+    assert.equal(waiting.attention, null);
+    const launched = async () => (await rest<TaskView>(`/api/tasks/${held}`)).steps[0].launched;
+    assert.equal(await launched(), false);
+    await poll(launched, { timeout: 30_000, interval: 100 });
+    assert(Date.now() / 1000 >= resetsAt, 'it started before the reset');
+    assert.equal((await reaches(held, () => true)).limit_wait, null);
+    assert.deepEqual(limitReads, []);
   });
 
   assert.deepEqual(

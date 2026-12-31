@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { dotStroke, PITCH } from './dots';
-import { PROGRESS_ROWS, progressKinds, progressOff, ProgressSegments, type Segment } from './progressPatterns';
+import { PROGRESS_ROWS, progressKinds, ProgressSegments, type Segment } from './progressPatterns';
 import { ProgressPlot } from './ProgressPlot';
 
 export interface EpicProgressProps {
@@ -46,7 +46,7 @@ export const EpicProgress = memo(function EpicProgress({
 }: EpicProgressProps & { legend?: boolean }) {
   if (!counts.total) return null;
   const plot = (
-    <ProgressPlot rows={PROGRESS_ROWS} segmented off={progressOff}>
+    <ProgressPlot rows={PROGRESS_ROWS}>
       {(cols) => epicSegments(counts, cols).map((group) => <ProgressSegments key={group.kind} live {...group} />)}
     </ProgressPlot>
   );

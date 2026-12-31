@@ -364,7 +364,7 @@ fn limit_held(mgr: &SessionManager, cli: AgentCli, owner: Option<Uuid>, now: u64
     if !mgr.chats.resumes_after_limit() {
         return None;
     }
-    let plan = crate::agent_limits::last_exhausted(cli, owner)
+    let plan = crate::agent_limits::last_exhausted(cli, crate::team::RunAs::key_for(owner))
         .map(|at| at + crate::chat::store::resume_delay());
     mgr.chats
         .exhausted(cli, now, |pane| {
@@ -372,6 +372,29 @@ fn limit_held(mgr: &SessionManager, cli: AgentCli, owner: Option<Uuid>, now: u64
                 .is_some_and(|p| p.owner == owner && !p.pty.is_guest())
         })
         .max(plan)
+}
+
+/// Reads the plan limits `limit_held` goes by if they're old, with no page
+/// open that would. Whether a launch should wait for them.
+async fn reads_limits(
+    state: &AppState,
+    cli: AgentCli,
+    owner: Option<Uuid>,
+) -> Result<bool, String> {
+    let wake = {
+        let mgr = state.read().await;
+        if !mgr.chats.resumes_after_limit() {
+            return Ok(false);
+        }
+        mgr.tasks.waker()
+    };
+    let run_as = crate::team::RunAs::member(owner).await?;
+    Ok(crate::agent_limits::read_before_launch(
+        state,
+        cli,
+        run_as,
+        move || wake.notify_one(),
+    ))
 }
 
 /// What the step waits for that isn't the user: its agent paused on a
@@ -814,6 +837,9 @@ resolved, or choose Clean up to discard the worktree's changes and stop programs
         {
             return Ok(());
         }
+        let reading = !step.launched
+            && step.report.is_none()
+            && reads_limits(state, step.agent.cli, task.owner).await?;
         // A usage limit: waited out, not the user's to answer.
         // Claim the launch by clearing the hold under the same lock as a switch.
         let waits = {
@@ -853,6 +879,10 @@ resolved, or choose Clean up to discard the worktree's changes and stop programs
                 })
             };
             attend(state, task, need).await;
+            return Ok(());
+        }
+        // The read wakes the runner, which then knows whether to hold it.
+        if reading {
             return Ok(());
         }
         // Unless the user marked it done meanwhile.
@@ -5331,6 +5361,11 @@ mod tests {
                 (wait.agent, wait.until),
                 (cli, plan_reset + crate::chat::store::resume_delay())
             );
+            // An owner without a home shares the server's logins, and so its limits.
+            let mut owned = task.task.clone();
+            owned.owner = Some(Uuid::new_v4());
+            let shared = limit_wait(&*state.read().await, &owned, 0);
+            assert_eq!(shared.map(|wait| wait.until), Some(wait.until));
             // Not once it reset.
             let mut reset = limits;
             reset.limits[0].resets_at = Some((now() - 1) as f64);

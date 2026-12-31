@@ -78,7 +78,6 @@ const groups = new Map<string, string[]>([
       'ColorSwatch',
       'Token',
       'MetadataList',
-      'Meter',
       'Timeline',
       'RunningTotalChart',
       'UsageBar',

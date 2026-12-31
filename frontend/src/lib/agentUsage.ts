@@ -158,9 +158,8 @@ export const formatCost = (value: number | null, digits = 4) =>
         value,
       );
 
-/** Allow two missed Usage polls, or a five-minute sidebar read plus time for polling and retries. */
-export const limitsAreStale = (updatedAt: number, now: number, view: 'usage' | 'sidebar' = 'usage') =>
-  now - updatedAt > (view === 'sidebar' ? 420 : 180);
+/** Allow two missed polls. */
+export const limitsAreStale = (updatedAt: number, now: number) => now - updatedAt > 180;
 
 export const LIMITS_POLL_MS = 60_000;
 /** Polls sooner after a reply sent while the server was still reading, so the read shows soon. */

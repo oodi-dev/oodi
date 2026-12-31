@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { COLS, PITCH, type Dots } from './dots';
-import { DotPlot } from './Meter';
+import { DotPlot } from './DotPlot';
 import { Heading, Text } from './Text';
 import { Tooltip } from './Tooltip';
 

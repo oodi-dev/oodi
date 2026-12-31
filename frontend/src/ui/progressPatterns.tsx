@@ -14,7 +14,7 @@ export type ProgressKind = keyof typeof progressColors;
 export const progressKinds = Object.keys(progressColors) as ProgressKind[];
 
 const colorOf = (kind: ProgressKind) => cn(progressColors[kind], 'forced-colors:text-inherit');
-/** Dots without progress, before the plot lights up too. */
+/** Dots without progress. */
 export const progressOff = colorOf('remaining');
 
 /** A segment's first column and the one after its last. */

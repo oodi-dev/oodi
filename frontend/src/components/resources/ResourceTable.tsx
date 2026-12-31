@@ -4,7 +4,7 @@ import { cliLabel } from '../../lib/agents';
 import { formatBytes, formatCpu } from '../../lib/processFormat';
 import { UNCOUNTED, type ResourceNode, type ResourceRow, type ResourceSort, type Usage } from '../../lib/resources';
 import { progressDots } from '../../ui/dots';
-import { DotPlot } from '../../ui/Meter';
+import { DotPlot } from '../../ui/DotPlot';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/Table';
 import { Text } from '../../ui/Text';
 import { Token } from '../../ui/Token';

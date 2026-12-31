@@ -208,6 +208,11 @@ const expectReadable = (geometry: Awaited<ReturnType<typeof tileGeometry>>) => {
     `actions: ${detail}`,
   );
   assert(geometry.mirror.inside, `mirror: ${detail}`);
+  // The card ends where its terminal or chat does. Only one up to 240 px may be wider.
+  const { left, right, bottom } = geometry.term;
+  assert(Math.abs(bottom - 8) <= 1.5, `blank below: ${detail}`);
+  if (geometry.width > 240.5) assert(left <= 9.5 && right <= 9.5, `blank beside: ${detail}`);
+  else assert(Math.abs(left - right) <= 1.5, `off center: ${detail}`);
 };
 
 const browser = await launchBrowser();

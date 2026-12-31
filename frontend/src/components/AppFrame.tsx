@@ -8,7 +8,6 @@ import { useSyncTeamMe, useTeamMe } from '../hooks/useTeamMe';
 import { isPagePath, parsePagePath } from '../lib/views';
 import { AccountMenu } from './AccountMenu';
 import { AppNav } from './AppNav';
-import { SidebarLimits } from './SidebarLimits';
 import { TailscaleButton } from './TailscaleButton';
 import { ReconnectingIndicator } from './ConnectionBanner';
 import { APPEARANCES } from '../lib/appearance';
@@ -22,13 +21,7 @@ import { useMediaQuery } from '../ui/useMediaQuery';
 
 /** Least room the nav list keeps below the pinned account menu, else it scrolls with it. */
 const MIN_NAV_LIST_HEIGHT = 120;
-/**
- * Windows too short for the plan limits to stay pinned above the rail's footer icons:
- * both stack there, most of all on touchscreens, which would leave the nav body no
- * room. There the limits scroll with the body.
- */
-const SHORT_RAIL_QUERY = '(max-height: 603px), (pointer: coarse) and (max-height: 731px)';
-/** Where the sidebar has the plan limits in one row, to keep room for Recent. */
+/** Where the sidebar's page links are small, to keep room for Recent. */
 const COMPACT_NAV_QUERY = '(max-height: 759px)';
 const SHORT_DRAWER_QUERY = '(max-height: 479px)';
 /** Extra room needed to pin again, so the section doesn't flip at the threshold. */
@@ -52,7 +45,6 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const setGoToOpen = useStore((state) => state.setGoToOpen);
   const mobileNavOpen = useStore((state) => state.mobileNavOpen);
   const phone = useMediaQuery(PHONE_QUERY);
-  const shortRail = useMediaQuery(SHORT_RAIL_QUERY);
   const compactNav = useMediaQuery(COMPACT_NAV_QUERY);
   const shortDrawer = useMediaQuery(SHORT_DRAWER_QUERY);
   const drawer = useMediaQuery(NARROW_QUERY);
@@ -87,7 +79,6 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   // The drawer is expanded whatever the saved setting.
   const rail = collapsed && !drawer;
-  const statusScrolls = rail && shortRail;
   const compact = !rail && !drawer && compactNav;
   // Opening under a stationary pointer fires mouseenter on the footer.
   const [drawerInteracted, setDrawerInteracted] = useState(false);
@@ -106,7 +97,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const followPage = useRef(true);
   useEffect(() => {
     followPage.current = true;
-  }, [pageName, collapsed, drawer, statusScrolls, scroller]);
+  }, [pageName, collapsed, drawer, scroller]);
   // The marker is display: contents; its parent is SideNav's scroller.
   const bodyRef = useCallback((el: HTMLDivElement | null) => setScroller(el?.parentElement ?? null), []);
   useEffect(() => {
@@ -163,7 +154,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
       scroller.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', onResize);
     };
-  }, [scroller, topEl, pinTop, pageName, collapsed, drawer, statusScrolls]);
+  }, [scroller, topEl, pinTop, pageName, collapsed, drawer]);
   const pagesShown = isPagePath(location.pathname);
   useSyncTeamMe();
   const me = useTeamMe();
@@ -189,7 +180,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
             onPointerMoveCapture={enableTooltips}
             onKeyDownCapture={enableTooltips}
             header={accountPinned ? account : undefined}
-            footer={statusScrolls ? undefined : <FrameStatus tooltips={tooltips} drawer={drawer} compact={compact} />}
+            footer={<FrameStatus drawer={drawer} />}
             actions={
               <>
                 <IconButton
@@ -278,7 +269,6 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
                 }}
               />
             </div>
-            {statusScrolls && <FrameStatus tooltips={tooltips} scrolls />}
           </SideNav>
         )
       }
@@ -288,40 +278,21 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   );
 }
 
-/** Global status above the footer icons: a reconnect in progress and the plan limits. */
-function FrameStatus({
-  scrolls,
-  compact = false,
-  tooltips,
-  drawer,
-}: {
-  drawer?: boolean;
-  scrolls?: boolean;
-  compact?: boolean;
-  tooltips: boolean;
-}) {
+/** Global status above the footer icons: a reconnect in progress. */
+function FrameStatus({ drawer }: { drawer: boolean }) {
   const rail = useRail();
   return (
     <div
       className={cn(
-        // With neither, not even the divider shows.
-        'flex flex-col gap-2 pb-1 not-has-[>:not(.btm-nav-divider)]:hidden',
+        // Without one, not even the divider shows.
+        'flex shrink-0 flex-col gap-2 pb-1 not-has-[>:not(.btm-nav-divider)]:hidden',
         (rail || drawer) && 'pt-1',
-        scrolls || drawer ? 'shrink-0' : 'min-h-0',
         rail && 'items-center',
-        scrolls && 'mt-auto',
       )}
       data-frame-status
     >
       <NavDivider />
       <ReconnectingIndicator compact={rail} />
-      <SidebarLimits
-        rail={rail}
-        compact={compact}
-        pinned={!drawer && !scrolls}
-        tooltips={tooltips}
-        onOpen={closeSurfaces}
-      />
     </div>
   );
 }

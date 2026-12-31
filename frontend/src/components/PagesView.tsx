@@ -271,7 +271,7 @@ interface Packed {
   sizes: (Size | null)[];
   /** Card width per entry index, at least its terminal box plus `CHROME_W`. */
   widths: (number | null)[];
-  /** Card height per entry index: its row's. */
+  /** Card height per entry index: its terminal box plus `CHROME_H`. */
   heights: (number | null)[];
 }
 
@@ -327,21 +327,20 @@ function pack(naturals: (Size | null)[], width: number, height: number, gap: num
   let lo = MIN_SCALE;
   let hi = Math.max(MIN_SCALE, Math.min(1, (width - CHROME_W) / widest));
   const largest = flow(naturals, hi, width, gap);
-  if (largest.height <= height) return fill(largest, width, height, gap);
+  if (largest.height <= height) return fitCards(largest, width, gap);
   for (let i = 0; i < 20; i++) {
     const mid = (lo + hi) / 2;
     if (flow(naturals, mid, width, gap).height <= height) lo = mid;
     else hi = mid;
   }
-  return fill(flow(naturals, lo, width, gap), width, height, gap);
+  return fitCards(flow(naturals, lo, width, gap), width, gap);
 }
 
 /**
- * Stretches the rows over the whole area: each row's spare width goes to its
- * narrowest tiles, up to `READABLE_TILE_W`, then to all alike, and spare height
- * to every row alike. Rows stay as packed; a mirror grows with its tile, up to 1:1.
+ * Each card ends where its terminal does. Only those narrower than
+ * `READABLE_TILE_W` get some of their row's spare width, for the title and state.
  */
-function fill({ lines, sizes }: Pick<Packed, 'lines' | 'sizes'>, width: number, height: number, gap: number): Packed {
+function fitCards({ lines, sizes }: Pick<Packed, 'lines' | 'sizes'>, width: number, gap: number): Packed {
   const widths = sizes.map((size) => size && tileWidth(size, width));
   for (const line of lines) {
     // Reserve wider cards first, then divide what's left evenly among the narrower ones.
@@ -352,13 +351,8 @@ function fill({ lines, sizes }: Pick<Packed, 'lines' | 'sizes'>, width: number, 
       widths[i] = Math.max(widths[i]!, Math.min(share, READABLE_TILE_W));
       available -= widths[i];
     }
-    if (available > 0) for (const i of line) widths[i]! += available / line.length;
   }
-  const rows = lines.map((line) => Math.max(...line.map((i) => sizes[i]!.h)) + CHROME_H);
-  const spare = Math.max(0, height - gap * (rows.length - 1) - rows.reduce((sum, h) => sum + h, 0));
-  const heights: Packed['heights'] = sizes.map(() => null);
-  for (const [row, line] of lines.entries()) for (const i of line) heights[i] = rows[row] + spare / rows.length;
-  return { lines, sizes, widths, heights };
+  return { lines, sizes, widths, heights: sizes.map((size) => size && size.h + CHROME_H) };
 }
 
 function ChatTile({ paneId, scale }: { paneId: string; scale: number }) {
@@ -1396,8 +1390,9 @@ function MemberPages({ route, send, request }: Props) {
       }}
       className={clsx(
         // Apart, unlike a window's panes: their agents may share no session or repository.
-        'relative flex h-full min-h-0 min-w-0 flex-1 flex-wrap items-center gap-x-3 overflow-auto p-3',
-        shown.length ? 'content-start' : 'content-center-safe justify-center',
+        // Spare space stays around the cards.
+        'relative flex h-full min-h-0 min-w-0 flex-1 flex-wrap content-center-safe justify-center-safe gap-x-3 overflow-auto p-3',
+        shown.length ? 'items-start' : 'items-center',
       )}
       // Until their sizes are known: `invisible` would not hide the terminals, which set their own.
       style={{ opacity: tilesShown || allSized ? undefined : 0 }}
@@ -1485,7 +1480,7 @@ function MemberPages({ route, send, request }: Props) {
               label={[entry.owner, entry.sessionName, entry.windowName, name].filter(Boolean).join(' › ')}
               selected={entry === selected}
               onClick={() => select(entry)}
-              className={size ? 'grow' : 'pointer-events-none absolute'}
+              className={size ? undefined : 'pointer-events-none absolute'}
               style={{
                 width,
                 height: packed.heights[i] ?? FALLBACK_SIZE.h,
@@ -1618,11 +1613,8 @@ function MemberPages({ route, send, request }: Props) {
                       view === 'live' &&
                       size && <ChatTile key={entry.chatId} paneId={entry.paneId} scale={size.w / CHAT_SIZE.w} />
                     : mirrorsReady && (
-                        // Scaled to the tile, but never past the pane's own size.
-                        <div
-                          className="absolute inset-2"
-                          style={{ maxWidth: naturals[entry.paneId]?.w, maxHeight: naturals[entry.paneId]?.h }}
-                        >
+                        // Centered where the card is wider than its mirror.
+                        <div className="absolute inset-2 mx-auto" style={{ maxWidth: size?.w }}>
                           <MirrorPane
                             tileOrder={tileOrder}
                             paneId={entry.paneId}

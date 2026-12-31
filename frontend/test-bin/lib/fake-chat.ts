@@ -662,8 +662,8 @@ async function codex() {
       case 'initialized':
         break;
       case 'account/rateLimits/read': {
-        const file = join(process.env.HOME!, '.fake-codex-limits');
-        if (!existsSync(file)) process.exit(2);
+        const file = [dir && join(dir, 'codex-limits'), join(process.env.HOME!, '.fake-codex-limits')].find((file) => file && existsSync(file));
+        if (!file) process.exit(2);
         reply({ rateLimits: JSON.parse(readFileSync(file, 'utf8')) });
         break;
       }

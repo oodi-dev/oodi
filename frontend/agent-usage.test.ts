@@ -245,8 +245,6 @@ describe('plan limits', () => {
     expect(formatLimitPercent(11.4)).toBe('11% used');
     expect(limitsAreStale(now - 180, now)).toBe(false);
     expect(limitsAreStale(now - 181, now)).toBe(true);
-    expect(limitsAreStale(now - 420, now, 'sidebar')).toBe(false);
-    expect(limitsAreStale(now - 421, now, 'sidebar')).toBe(true);
   });
   test('poll the shared cache every minute', () => {
     expect(nextLimitsPoll([], 0).delay).toBe(60_000);

@@ -31,7 +31,7 @@ tasks, workspaces, and windows. A window shows its session first, as in
 
 While the server is short of memory, the Resources icon shows a triangle for
 warning or an octagon for critical. The page has the server's CPU, memory,
-disk, and network use. The bottom of the nav shows your agents'
+disk, and network use. **Usage** has your agents'
 [plan limits](../agents/usage.md#plan-limits).
 
 The nav also shows a reconnecting spinner and the

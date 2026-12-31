@@ -474,7 +474,6 @@ dialog::backdrop {
   initial-value: 0px;
 }
 @supports (animation-timeline: scroll()) {
-  .btm-nav-limits,
   nav.btm-side-nav > div:has(> .btm-nav-body) {
     --btm-nav-fade: var(--spacing-6);
     scroll-padding-block: var(--btm-nav-fade);
@@ -491,7 +490,6 @@ dialog::backdrop {
       calc(100% - var(--btm-nav-fade)) 100%;
   }
   /* The collapsed rail is too narrow for a scrollbar; the fades show it scrolls. */
-  nav.btm-side-nav-collapsed .btm-nav-limits,
   nav.btm-side-nav-collapsed > div:has(> .btm-nav-body) {
     scrollbar-width: none;
   }
@@ -507,7 +505,7 @@ dialog::backdrop {
   }
 }
 
-/* With the plan limits in one row, a shorter fade leaves room for one more Recent link. */
+/* A shorter fade leaves room for one more Recent link. */
 @media (max-height: 759px) {
   nav.btm-side-nav:not(.btm-side-nav-collapsed) > div:has(> .btm-nav-body) {
     --btm-nav-fade: var(--spacing-2);

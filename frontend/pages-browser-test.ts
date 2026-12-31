@@ -858,7 +858,15 @@ try {
       const tiles = [...area.querySelectorAll<HTMLElement>(':scope > [data-agent-tile]')].map((tile) => {
         const rect = tile.getBoundingClientRect();
         const term = tile.querySelector<HTMLElement>('.btm-wterm')!;
+        const drawn = term.getBoundingClientRect();
         return {
+          // From the card's edges to the drawn mirror.
+          space: {
+            top: drawn.top - rect.top,
+            bottom: rect.bottom - drawn.bottom,
+            left: drawn.left - rect.left,
+            right: rect.right - drawn.right,
+          },
           w: rect.width,
           h: rect.height,
           top: rect.top - box.top,
@@ -907,7 +915,10 @@ try {
     }
     return best;
   };
-  /** Every terminal is at least at the best shared scale, never past 1:1, and the tiles fill the area. */
+  /**
+   * Every terminal is at the best shared scale, never past 1:1, and each card ends where its
+   * terminal does. Only a card up to READABLE_TILE_W may be wider, with the terminal centered.
+   */
   const expectPacked = (layout: Awaited<ReturnType<typeof tileLayout>>) => {
     const detail = JSON.stringify(layout);
     assert(layout.scrollH <= layout.h, `tiles overflow: ${detail}`);
@@ -915,10 +926,27 @@ try {
     for (const { scale } of layout.tiles) {
       assert(scale > best * 0.98 && scale < 1.005, `terminal at ${scale}, could be ${best}: ${detail}`);
     }
-    const right = Math.max(...layout.tiles.map((t) => t.left + t.w));
-    const bottom = Math.max(...layout.tiles.map((t) => t.top + t.h));
-    assert(Math.abs(right - (layout.w - layout.pad)) <= 1.5, `spare width: ${detail}`);
-    assert(Math.abs(bottom - (layout.h - layout.pad)) <= 1.5, `spare height: ${detail}`);
+    const scales = layout.tiles.map((t) => t.scale);
+    assert(Math.max(...scales) <= Math.min(...scales) * 1.03, `no shared scale: ${detail}`);
+    for (const { w, space } of layout.tiles) {
+      // The border and inset, below the header rows.
+      assert(Math.abs(space.top - 69) <= 1.5, `header: ${detail}`);
+      assert(Math.abs(space.bottom - 9) <= 1.5, `blank below a mirror: ${detail}`);
+      assert(space.left >= 8 && space.right >= 8, `a mirror over its inset: ${detail}`);
+      if (w > 240.5) assert(space.left <= 10.5 && space.right <= 10.5, `blank beside a mirror: ${detail}`);
+      else assert(Math.abs(space.left - space.right) <= 1.5, `a mirror off center: ${detail}`);
+    }
+    const [left, right] = [
+      Math.min(...layout.tiles.map((t) => t.left)),
+      Math.max(...layout.tiles.map((t) => t.left + t.w)),
+    ];
+    const [top, bottom] = [
+      Math.min(...layout.tiles.map((t) => t.top)),
+      Math.max(...layout.tiles.map((t) => t.top + t.h)),
+    ];
+    assert(Math.abs(left - (layout.w - right)) <= 1.5, `not centered: ${detail}`);
+    assert(Math.abs(top - (layout.h - bottom)) <= 1.5, `not centered: ${detail}`);
+    return { spareWidth: layout.w - 2 * layout.pad - (right - left), spareHeight: layout.h - 2 * layout.pad - (bottom - top) };
   };
 
   // An agent that starts while the view is closed is listed on reopening and shows at its own size.
@@ -1386,19 +1414,68 @@ try {
   const rowLayout = await expectDenseTiles();
   expectPacked(rowLayout);
   assert.equal(new Set(rowLayout.tiles.map((t) => Math.round(t.top))).size, 1, JSON.stringify(rowLayout));
-  // With room to spare, small panes fill their tiles' width only up to their own size.
-  for (const agent of mixed) agent.ws.send(JSON.stringify({ type: 'resize', cols: 20, rows: 10 }));
+  // A wide pane sets the scale by the width. Below it, cards of one row end at different heights.
+  const wideSizes = [[300, 10], [65, 40], [110, 24], [40, 12]];
+  for (const [i, agent] of mixed.entries())
+    agent.ws.send(JSON.stringify({ type: 'resize', cols: wideSizes[i][0], rows: wideSizes[i][1] }));
   await waitForAsync(page, () => {
     const terms = [...document.querySelectorAll<HTMLElement>('[data-agent-mirror] .btm-wterm')];
-    return terms.length === 4 && terms.every((term) => term.offsetHeight < 300 && term.offsetWidth < 300);
+    return terms.length === 4 && new Set(terms.map((term) => term.offsetHeight)).size === 4;
   });
-  await resizeTo({ width: 1440, height: 900 });
+  await resizeTo({ width: 1440, height: 1000 });
+  const wideLayout = await tileLayout();
+  const spare = expectPacked(wideLayout);
+  assert(spare.spareWidth <= 2 && spare.spareHeight > 50, `not limited by the width: ${JSON.stringify(wideLayout)}`);
+  const secondRow = wideLayout.tiles.filter((t) => t.top > wideLayout.tiles[0].top + 1 || t.w < 1000);
+  assert(new Set(secondRow.map((t) => Math.round(t.h))).size > 1, JSON.stringify(wideLayout));
+  // Small panes stay at their own size, in cards wide enough for the header.
+  for (const agent of mixed) agent.ws.send(JSON.stringify({ type: 'resize', cols: 16, rows: 10 }));
+  await waitForAsync(page, () => {
+    const terms = [...document.querySelectorAll<HTMLElement>('[data-agent-mirror] .btm-wterm')];
+    return terms.length === 4 && terms.every((term) => term.offsetHeight < 300 && term.offsetWidth < 200);
+  });
+  await resizeTo({ width: 1400, height: 900 });
   const roomy = await tileLayout();
   expectPacked(roomy);
   assert(
     roomy.tiles.every((t) => Math.abs(t.scale - 1) < 0.005 && t.w > t.natural.w + 20),
     JSON.stringify(roomy),
   );
+  // One agent, tall and on its own: the page has the rest of the width.
+  for (const agent of mixed.slice(1)) await eye(agent.id).click();
+  await tilesAre(1);
+  mixed[0].ws.send(JSON.stringify({ type: 'resize', cols: 65, rows: 80 }));
+  await waitForAsync(page, () => {
+    const term = document.querySelector<HTMLElement>('[data-agent-mirror] .btm-wterm');
+    return !!term && term.offsetHeight > 900;
+  });
+  await resizeTo({ width: 1440, height: 900 });
+  const single = await tileLayout();
+  const beside = expectPacked(single);
+  assert(beside.spareWidth > 200 && beside.spareHeight <= 2, JSON.stringify(single));
+  // On a long, thin pane a rounded short side shows as a gap on the long one, at most sizes but not all.
+  for (const [cols, rows] of [[6, 100], [200, 4]]) {
+    mixed[0].ws.send(JSON.stringify({ type: 'resize', cols, rows }));
+    await waitForAsync(page, (tall) => {
+      const term = document.querySelector<HTMLElement>('[data-agent-mirror] .btm-wterm');
+      if (!term) return false;
+      const { offsetWidth: w, offsetHeight: h } = term;
+      return tall ? h > 10 * w : w > 10 * h;
+    }, rows > cols);
+    for (let i = 0; i < 6; i++) {
+      await resizeTo({ width: 1453 + i, height: 900 + i });
+      expectPacked(await tileLayout());
+    }
+    await resizeTo({ width: 1440, height: 900 });
+  }
+  // Its earlier size, for the scale of the steps below.
+  mixed[0].ws.send(JSON.stringify({ type: 'resize', cols: 65, rows: 80 }));
+  await waitForAsync(page, () => {
+    const term = document.querySelector<HTMLElement>('[data-agent-mirror] .btm-wterm');
+    return !!term && term.offsetHeight > 900 && term.offsetWidth > 400;
+  });
+  for (const agent of mixed.slice(1)) await eye(agent.id).click();
+  await replaysShown(page, 4);
 
   section('the side nav');
   // Dialogs, pages, Sessions, and Recent.
@@ -1937,16 +2014,11 @@ try {
   await expanded(true);
 
   section('the nav in short windows');
-  // On a short rail the global status scrolls with the nav body, which would
-  // otherwise be squeezed between it and the footer icons. The sidebar has it in one row.
+  // The footer icons stay in place, and the nav body scrolls in what they leave.
   const navBody = nav.locator('div:has(> .btm-nav-body)');
   for (const collapsedNav of [true, false]) {
     await expanded(!collapsedNav);
     await page.setViewportSize({ width: 1000, height: 320 });
-    await waitForAsync(page, (scrolls) => {
-      const status = document.querySelector('[data-frame-status]');
-      return !!status && !!status.parentElement?.querySelector(':scope > .btm-nav-body') === scrolls;
-    }, collapsedNav);
     // The tailnet button, a footer icon, takes one more row on the rail.
     for (const tailscale of [null, { state: 'serving', url }]) {
       await setTailscale(tailscale);
@@ -1956,10 +2028,6 @@ try {
       assert(room >= least, `the nav body has ${room}px at 1000x320 (collapsed: ${collapsedNav}, tailnet: ${!!tailscale})`);
     }
     await page.setViewportSize({ width: 1440, height: 900 });
-    await waitForAsync(page, () => {
-      const status = document.querySelector('[data-frame-status]');
-      return !!status && !status.parentElement?.querySelector(':scope > .btm-nav-body');
-    });
   }
   await setTailscale(null);
   await expanded(true);
@@ -2026,7 +2094,7 @@ try {
           await expectLastInView();
         }
       }
-      // A reconnect indicator changes the scrollable content height before the user scrolls.
+      // A reconnect indicator changes the scroller's height before the user scrolls.
       if (!expand && height === 330) {
         await page.evaluate(async () => {
           const { useStore } = await import('/src/state/store.tsx' as string);
@@ -2194,15 +2262,12 @@ try {
   section('the drawer and filters');
   // On narrow screens the nav is a drawer: a page picked there takes the keyboard
   // once it closes, so Tab moves on to the next page.
-  // The drawer is expanded even with the rail saved, so at a height the rail's status
-  // would scroll at, it stays pinned.
+  // The drawer is expanded even with the rail saved.
   await expanded(false);
   await page.setViewportSize({ width: 700, height: 600 });
   const menu = page.locator('[data-pages-view]').getByRole('button', { name: 'Menu' });
   const drawer = page.locator('dialog.btm-side-nav');
   await menu.click();
-  await drawer.locator('[data-frame-status]').waitFor({ state: 'attached' });
-  assert.equal(await drawer.locator('[data-frame-status] + .btm-nav-body, .btm-nav-body ~ [data-frame-status]').count(), 0, 'the drawer scrolls the status');
   await drawer.locator('a[data-nav-page="epics"]').focus();
   await page.keyboard.press('Enter');
   await page.waitForURL(/\/epics$/);
