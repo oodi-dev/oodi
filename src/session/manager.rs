@@ -123,7 +123,8 @@ pub struct SessionManager {
     git: GitTracker,
     next_client: u32,
     clients: usize,
-    /// The control client the user focused most recently; it alone shows OS notifications.
+    /// The control client the user focused most recently; it alone shows OS notifications
+    /// and reports the system color mode.
     alert_client: Option<u32>,
     held_alerts: HashMap<Uuid, HeldAlert>,
 }
@@ -911,9 +912,12 @@ impl SessionManager {
         &self.config
     }
 
-    /// Record a browser's system color mode. Returns the new config if the
-    /// shown color scheme changed.
-    pub fn set_system_color_mode(&mut self, mode: ColorMode) -> Option<&ClientConfig> {
+    /// Record a client's system color mode, unless another client was focused
+    /// last. Returns the new config if the shown color scheme changed.
+    pub fn set_system_color_mode(&mut self, client: u32, mode: ColorMode) -> Option<&ClientConfig> {
+        if self.alert_client.is_some_and(|focused| focused != client) {
+            return None;
+        }
         if self.system_color_mode == mode {
             return None;
         }
@@ -3129,10 +3133,15 @@ mod palette_tests {
             8044,
             None,
         );
-        assert!(mgr.set_system_color_mode(ColorMode::Light).is_some());
+        let client = mgr.register_client();
+        assert!(mgr
+            .set_system_color_mode(client, ColorMode::Light)
+            .is_some());
         assert_eq!(mgr.config().color_mode, ColorMode::Light);
         assert!(!mgr.pty_env.palette.get().unwrap().is_dark());
-        assert!(mgr.set_system_color_mode(ColorMode::Light).is_none());
+        assert!(mgr
+            .set_system_color_mode(client, ColorMode::Light)
+            .is_none());
         mgr.apply_config_override(&ConfigUpdate {
             appearance: Some(crate::config::Appearance::Dark),
             ..Default::default()
@@ -3140,10 +3149,52 @@ mod palette_tests {
         .unwrap();
         assert!(mgr.pty_env.palette.get().unwrap().is_dark());
         // A pinned appearance ignores the system.
-        assert!(mgr.set_system_color_mode(ColorMode::Dark).is_none());
-        assert!(mgr.set_system_color_mode(ColorMode::Light).is_none());
+        assert!(mgr.set_system_color_mode(client, ColorMode::Dark).is_none());
+        assert!(mgr
+            .set_system_color_mode(client, ColorMode::Light)
+            .is_none());
         mgr.reset_config_overrides();
         assert_eq!(mgr.config().color_mode, ColorMode::Light);
+    }
+
+    #[test]
+    fn only_the_last_focused_client_changes_the_system_color_mode() {
+        let (exit_tx, _) = mpsc::unbounded_channel();
+        let (meta_tx, _) = mpsc::unbounded_channel();
+        let mut mgr = SessionManager::new(
+            "/bin/sh".to_string(),
+            FileConfig::default(),
+            exit_tx,
+            meta_tx,
+            8044,
+            None,
+        );
+        let focused = mgr.register_client();
+        let background = mgr.register_client();
+        // Any client's report applies until one is focused.
+        assert!(mgr
+            .set_system_color_mode(background, ColorMode::Light)
+            .is_some());
+        mgr.focus_client(focused);
+        assert!(mgr
+            .set_system_color_mode(focused, ColorMode::Dark)
+            .is_some());
+        assert!(mgr
+            .set_system_color_mode(background, ColorMode::Light)
+            .is_none());
+        assert_eq!(mgr.config().color_mode, ColorMode::Dark);
+        // An ignored report doesn't show up when the config resolves again.
+        mgr.refresh_config();
+        assert_eq!(mgr.config().color_mode, ColorMode::Dark);
+        mgr.focus_client(background);
+        assert!(mgr
+            .set_system_color_mode(background, ColorMode::Light)
+            .is_some());
+        mgr.release_client(background);
+        assert_eq!(mgr.config().color_mode, ColorMode::Light);
+        assert!(mgr
+            .set_system_color_mode(focused, ColorMode::Dark)
+            .is_some());
     }
 }
 

@@ -139,6 +139,10 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- With `appearance = "auto"`, a background browser or another device that
+  reconnects no longer switches the color scheme for everyone. The scheme follows
+  the client you focused last
+  ([T582](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A582-auto-theme-last-focused)).
 - Workspace changes use less bandwidth on servers with many workspaces
   ([#734](https://github.com/oodi-dev/oodi/pull/734)).
 - Pane switches on slower connections no longer wait behind the entire task

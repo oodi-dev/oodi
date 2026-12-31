@@ -193,8 +193,8 @@ export function useControlSocket() {
         setControlConnectionState('reconnecting', outage);
       }, RECONNECT_GRACE_MS);
     };
-    // The server shows the dark or light scheme the system of the browser that
-    // last reported (or was focused) prefers, while `appearance` is `auto`.
+    // While `appearance` is `auto`, the server shows the scheme the system of the
+    // last focused client prefers, and ignores other clients' reports.
     const reportColorMode = () => {
       if (ws?.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'system_color_mode', mode: systemColorMode() }));
@@ -203,6 +203,7 @@ export function useControlSocket() {
     const reportFocus = () => {
       if (clientId != null && ws?.readyState === WebSocket.OPEN && windowAttended()) {
         ws.send(JSON.stringify({ type: 'focus_client' }));
+        // After it, as the server only takes the focused client's mode.
         reportColorMode();
       }
     };
