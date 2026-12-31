@@ -464,6 +464,8 @@ try {
     const unavailable = form.locator('[data-toast-id]').filter({ hasText: 'Browser storage unavailable' });
     await unavailable.first().waitFor();
     await dismissNotifications(phone);
+    // The phone's layout shows one section at a time.
+    await form.getByRole('button', { name: /^(All settings|Back to Settings)$/ }).waitFor();
     await openSettingsSection(form, 'General');
     const reset = phone.getByRole('button', { name: 'Use server defaults' });
     await reset.waitFor();
