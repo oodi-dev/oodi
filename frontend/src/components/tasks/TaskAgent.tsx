@@ -399,7 +399,6 @@ function TaskChat({
         rect={{ ...FULL, paneId }}
         visible
         focused={focused}
-        zoomed={false}
         config={config}
         send={send}
         onActivate={() => setFocused(true)}

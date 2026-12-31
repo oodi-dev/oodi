@@ -17,11 +17,15 @@ function allDots(cols: number, rows: number) {
 export function ProgressPlot({
   rows,
   segments = 1,
+  segmented = false,
   off = '',
   children,
 }: {
   rows: number;
+  /** Rounds the width to this many equal ones. */
   segments?: number;
+  /** Lights up each segment on its own. */
+  segmented?: boolean;
   /** Color of dots that are off, where the plot's own isn't. */
   off?: string;
   children: (cols: number) => ReactNode;
@@ -49,10 +53,10 @@ export function ProgressPlot({
   useLayoutEffect(() => {
     if (seen) return;
     return onFirstView(svg.current!, (order) => {
-      turns.current!.light(order);
+      turns.current!.light(order, segmented);
       setSeen(true);
     });
-  }, [seen]);
+  }, [seen, segmented]);
   useLayoutEffect(() => {
     if (seen) turns.current!.update();
   });

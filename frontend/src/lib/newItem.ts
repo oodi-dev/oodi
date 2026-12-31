@@ -4,7 +4,7 @@ import type { PageRoute } from './views';
 /** What the New dialog creates. */
 export type NewKind = 'task' | 'epic' | 'workspace';
 
-export const NEW_KINDS: readonly NewKind[] = ['task', 'epic', 'workspace'];
+export const NEW_KINDS: readonly NewKind[] = ['epic', 'task', 'workspace'];
 
 /** Opens the New dialog on a kind, with what its form starts from. */
 export interface NewRequest {

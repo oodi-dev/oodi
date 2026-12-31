@@ -362,7 +362,6 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
                 paneId={nvimPaneId}
                 rect={nvimOpen ? nvimShownRect : null}
                 focused={nvimOpen && nvimShownRect !== null && focusPaneId === nvimPaneId}
-                zoomed={nvimShownRect?.raised === 'zoom'}
                 onActivate={() => {
                   if (activeSessionId && nvimPaneId)
                     send({ type: 'select_pane', session_id: activeSessionId, pane_id: nvimPaneId });
@@ -379,7 +378,6 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
                 paneId={vscodePaneId}
                 rect={vscodeOpen ? vscodeShownRect : null}
                 focused={vscodeOpen && vscodeShownRect !== null && focusPaneId === vscodePaneId}
-                zoomed={vscodeShownRect?.raised === 'zoom'}
                 onActivate={() => {
                   if (activeSessionId && vscodePaneId)
                     send({ type: 'select_pane', session_id: activeSessionId, pane_id: vscodePaneId });
@@ -392,7 +390,6 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
                 open={browserOpen}
                 rect={browserOpen ? browserShownRect : null}
                 focused={browserOpen && browserShownRect !== null && focusPaneId === browserPaneId}
-                zoomed={browserShownRect?.raised === 'zoom'}
                 onActivate={() => {
                   if (activeSessionId && browserPaneId)
                     send({ type: 'select_pane', session_id: activeSessionId, pane_id: browserPaneId });

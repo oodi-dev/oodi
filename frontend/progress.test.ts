@@ -5,7 +5,9 @@ import { progressDots } from './src/ui/dots';
 import { chevronOpacity } from './src/ui/chevrons';
 import { epicSegments } from './src/ui/EpicProgress';
 import { ProgressBar } from './src/ui/ProgressBar';
+import { sweep } from './src/ui/plotTurns';
 import { chevronDots } from './src/ui/progressPatterns';
+import { bloom } from './src/ui/Spinner';
 
 test('each row keeps empty, in progress and complete distinct', () => {
   for (const cols of [7, 53, 512]) {
@@ -115,5 +117,31 @@ test('chevrons repeat every eight columns and move right without a pause', () =>
   for (let step = 0; step < 130; step++) {
     expect(frame(step + 1).slice(1)).toEqual(frame(step).slice(0, -1));
     expect(frame(step + 8)).toEqual(frame(step));
+  }
+});
+
+test('segments of any width light up at once, each from its left edge', () => {
+  // Five, two and one columns wide, on two rows.
+  const row = [1, 1, 1, 1, 1, 0, 2, 2, 0, 3];
+  const delays = sweep(new Uint8Array([...row, ...row]), row.length, 200);
+  expect(delays.slice(0, 5)).toEqual([0, 50, 100, 150, 200]);
+  expect(delays.slice(6, 8)).toEqual([0, 200]);
+  expect(delays[9]).toBe(0);
+  // A plot without gaps is one segment.
+  expect(sweep(new Uint8Array(5).fill(1), 5, 420)).toEqual([0, 105, 210, 315, 420]);
+});
+
+test('the spinner always fills its square and never goes quite dark', () => {
+  for (const cols of [4, 6, 12]) {
+    const frames = Array.from({ length: 16 }, (_, frame) => bloom(cols, frame));
+    for (const { lit, half, unlit } of frames) {
+      const dots = new Set([...lit, ...half, ...unlit].map(([x, y]) => y * cols + x));
+      expect(dots.size).toBe(cols * cols);
+      expect(lit.length).toBeGreaterThan(0);
+    }
+    // The one shown at rest has about half its dots lit.
+    const share = frames[10].lit.length / cols ** 2;
+    expect(share).toBeGreaterThan(0.4);
+    expect(share).toBeLessThan(0.65);
   }
 });

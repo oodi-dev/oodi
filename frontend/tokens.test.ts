@@ -140,7 +140,8 @@ describe('readableColor', () => {
 });
 
 const COLORS = path.join(import.meta.dir, '..', 'extras', 'colors');
-const readScheme = (file: string) => parseScheme(readFileSync(path.join(COLORS, file), 'utf8'));
+const MUTED = path.join(import.meta.dir, 'test-fixtures', 'colors');
+const readScheme = (file: string) => parseScheme(readFileSync(file, 'utf8'));
 
 const failures = (list: Check[]) =>
   list.flatMap(({ name, color, fills, minimum }) =>
@@ -153,9 +154,13 @@ const failures = (list: Check[]) =>
   );
 
 describe('contrast on every fill', () => {
-  const files = readdirSync(COLORS).filter((file) => file.endsWith('.yml'));
+  const files = [COLORS, MUTED].flatMap((dir) =>
+    readdirSync(dir)
+      .filter((file) => file.endsWith('.yml'))
+      .map((file) => path.join(dir, file)),
+  );
 
-  test('finds the bundled schemes', () => expect(files.length).toBeGreaterThanOrEqual(4));
+  test('finds the bundled and muted schemes', () => expect(files.length).toBeGreaterThanOrEqual(4));
 
   test.each(files)('%s', (file) => {
     const { base, palette } = readScheme(file);

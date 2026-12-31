@@ -432,11 +432,18 @@ try {
   };
   const shows = (id: string) => box(id).evaluate((el) => getComputedStyle(el).display !== 'none');
   const dividers = () => page.locator('[style*="col-resize"]').count();
-  // The pane-switch animation hides the steady line until it hands back to it.
+  /** The zoom line's color, or null without one. It moves with the pane's box. */
   const line = (id: string) =>
-    box(id)
-      .locator('[data-pane-line]:visible')
-      .evaluate((el) => getComputedStyle(el).backgroundColor);
+    page.evaluate((id) => {
+      const line = document.querySelector('[data-zoom-line]');
+      if (!line) return null;
+      const [a, b] = [line, document.querySelector(`[data-pane-id="${id}"][style]`)!].map((el) =>
+        el.getBoundingClientRect(),
+      );
+      if (Math.abs(a.top - b.top) > 1 || Math.abs(a.left - b.left) > 1 || Math.abs(a.width - b.width) > 1)
+        throw new Error('the zoom line is off its pane');
+      return getComputedStyle(line).borderTopColor;
+    }, id);
   await settled();
   const zoomPane = await newWindow();
   const zoomFull = await width(zoomPane);
@@ -445,7 +452,7 @@ try {
   const zoomOther = (await shown()).panes.find((id) => id !== zoomPane)!;
   await box(zoomPane).locator('[data-pane-terminal]').click();
   const zoomHalf = await width(zoomPane);
-  const activeLine = await line(zoomPane);
+  assert.equal(await line(zoomPane), null, 'the active pane has no line');
   await countResizes(zoomPane);
   await pauseNext('pane-motion', 0.1);
   await toggleZoom(true);
@@ -458,7 +465,7 @@ try {
   assert(await shows(zoomOther), 'the other pane shows while the box grows');
   assert.equal(await dividers(), 0, 'no divider while zooming');
   const zoomLine = await line(zoomPane);
-  assert.notEqual(zoomLine, activeLine, 'the zoom line shows from the start');
+  assert(zoomLine, 'the zoom line shows from the start');
   await resumeMotion();
   await settled();
   await page.waitForFunction(
@@ -493,7 +500,7 @@ try {
   assert(!covered.equals(await page.screenshot({ clip: underBox })), 'the shrinking box covers the other pane');
   assert.equal(await resizes(zoomPane), 1, 'unzooming resizes the terminal once');
   assert.equal(await dividers(), 1, 'the divider returns once settled');
-  assert.equal(await line(zoomPane), activeLine);
+  assert.equal(await line(zoomPane), null);
   console.log('PASS zoom grows the box over the other panes and unzooming shrinks it, resizing the terminal once');
 
   // Zooming again mid-motion reverses from where the box shows.
@@ -567,7 +574,7 @@ try {
     assert(await box(id).evaluate((el) => el.contains(document.activeElement)), 'shown pane owns focus');
     const area = await box(id).evaluate((el) => el.parentElement!.getBoundingClientRect().width);
     assert(Math.abs((await width(id)) - (full ? area : area / 2)) < 1, 'pane width');
-    assert.equal(await line(id), zoomed ? zoomLine : activeLine, `focus line at ${viewport}px`);
+    assert.equal(await line(id), zoomed ? zoomLine : null, `zoom line at ${viewport}px`);
   };
   await checkZoom(zoomPane, false);
   await page.setViewportSize({ width: 700, height: 900 });
@@ -586,7 +593,7 @@ try {
   await checkZoom(zoomOther, false);
   await box(zoomPane).locator('[data-pane-terminal]').click();
   await checkZoom(zoomPane, false);
-  console.log('PASS the active line and window marker distinguish zoom from a narrow split');
+  console.log('PASS the zoom line and window marker distinguish zoom from a narrow split');
 
   // animations = false zooms at once.
   await setAnimations(false);

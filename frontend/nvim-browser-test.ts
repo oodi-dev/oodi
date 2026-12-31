@@ -455,20 +455,20 @@ try {
       };
       (window as any).pauseMotion = true;
     });
-    assert.equal(await page.locator('[data-zoom-frame]').count(), 0, 'no zoom frame before zooming');
+    assert.equal(await page.locator('[data-zoom-line]').count(), 0, 'no zoom line before zooming');
     const surfaceTop = () =>
       page.evaluate(() => document.querySelector('[data-nvim-input]')!.parentElement!.getBoundingClientRect().top);
     const layoutTop = await surfaceTop();
     const framePaused = () =>
       page.waitForFunction(() =>
         document
-          .querySelector('[data-zoom-frame]')
+          .querySelector('[data-zoom-line]')
           ?.getAnimations()
           .some((a) => a.id === 'pane-motion' && a.playState === 'paused'),
       );
     const frame = () =>
       page.evaluate(() => {
-        const el = document.querySelector('[data-zoom-frame]')!;
+        const el = document.querySelector('[data-zoom-line]')!;
         return { box: el.getBoundingClientRect().toJSON(), stage: el.parentElement!.getBoundingClientRect().toJSON() };
       });
     const pixel = async (x: number, y: number) =>
@@ -537,7 +537,7 @@ try {
       document.getAnimations().forEach((a) => a.playState === 'paused' && a.play());
     });
     await settled(page);
-    await page.waitForFunction(() => !document.querySelector('[data-zoom-frame]'));
+    await page.waitForFunction(() => !document.querySelector('[data-zoom-line]'));
     await control({ type: 'kill_pane', session_id: sessions[0].id, pane_id: other });
     await page.waitForFunction((other) => !(window as any).nvimStore.getState().terminals.has(other), other);
     await setAnimations(false);

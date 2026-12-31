@@ -28,8 +28,8 @@ export default function TabsGallery() {
         {(state) => (
           <Tabs value="task" onChange={() => {}}>
             <TabList label={`Kind, ${state}`}>
-              <Tab value="task">Task</Tab>
               <Tab value="epic">Epic</Tab>
+              <Tab value="task">Task</Tab>
             </TabList>
             <TabPanel value="task" />
           </Tabs>
@@ -38,15 +38,15 @@ export default function TabsGallery() {
       <Heading level={3}>With panels</Heading>
       <Tabs value={form} onChange={setForm}>
         <TabList label="What to create" divided>
-          <Tab value="task">Task</Tab>
           <Tab value="epic" end={<Text variant="supporting">2</Text>}>
             Epic
           </Tab>
+          <Tab value="task">Task</Tab>
           <Tab value="workspace" end={<StateDot shape="attention" label="Needs you" />}>
             Workspace
           </Tab>
         </TabList>
-        {(['task', 'epic', 'workspace'] as const).map((value) => (
+        {(['epic', 'task', 'workspace'] as const).map((value) => (
           <TabPanel key={value} value={value} className="py-3">
             {`The form for a new ${value}.`}
           </TabPanel>

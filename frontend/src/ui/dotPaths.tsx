@@ -14,7 +14,7 @@ export function dotPaths(dots: Dots, live = true) {
   ));
 }
 
-/** Still marks on small Orbit's five-column grid. */
+/** Still marks on a five-column grid. */
 export function mark(...lit: Dot[]) {
   return dotPaths({ lit, half: [], unlit: [] });
 }

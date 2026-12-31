@@ -949,16 +949,6 @@ toolbar_blur: number,
  */
 toolbar_saturate: number,
 /**
- * Resolved pane-switch border-draw style, or `null` when disabled (`"none"`
- * in the file). The frontend also gates this on `animations`.
- */
-pane_switch_border: string | null,
-/**
- * Resolved seconds for the pane-switch border draw (default 0.15, clamped
- * 0.05–1.0).
- */
-pane_switch_border_speed: number,
-/**
  * Sort order for the session list.
  */
 session_sort: SessionSort,
@@ -2806,11 +2796,7 @@ virtual_text?: boolean,
 /**
  * `[native-editor] soft-wrap`.
  */
-soft_wrap?: boolean, window_grid_count?: number, appearance?: Appearance, colors_dark?: string, colors_light?: string, font_family?: string, font_weight?: number, font_size?: number, cursor_blink?: boolean, scrollback?: number, allow_transparency?: boolean, disable_stdin?: boolean, macos_edit_keys?: boolean, smooth_scroll_duration?: number, cursor_animation_duration?: number, cell_background_opacity?: number, animations?: boolean, vscode_keys?: boolean, console_level?: string, file_level?: string, os_notifications?: boolean, os_notification_level?: NotificationLevel, wallpaper?: string, wallpaper_shaders?: ShaderLayers, wallpaper_opacity?: number, desktop_background_opacity?: number, wallpaper_blur?: number, wallpaper_saturate?: number, wallpaper_speed?: number, wallpaper_fps?: number, wallpaper_resolution?: number, wallpaper_shader_follows_mouse_cursor?: boolean, wallpaper_shader_follows_keyboard_input?: boolean, backdrop_blur?: number, backdrop_dim?: number, popup_opacity?: number, popup_blur?: number, toolbar_opacity?: number, toolbar_blur?: number, toolbar_saturate?: number,
-/**
- * Border-draw style name; `"none"` (or the empty string) disables it.
- */
-pane_switch_border?: string, pane_switch_border_speed?: number, };
+soft_wrap?: boolean, window_grid_count?: number, appearance?: Appearance, colors_dark?: string, colors_light?: string, font_family?: string, font_weight?: number, font_size?: number, cursor_blink?: boolean, scrollback?: number, allow_transparency?: boolean, disable_stdin?: boolean, macos_edit_keys?: boolean, smooth_scroll_duration?: number, cursor_animation_duration?: number, cell_background_opacity?: number, animations?: boolean, vscode_keys?: boolean, console_level?: string, file_level?: string, os_notifications?: boolean, os_notification_level?: NotificationLevel, wallpaper?: string, wallpaper_shaders?: ShaderLayers, wallpaper_opacity?: number, desktop_background_opacity?: number, wallpaper_blur?: number, wallpaper_saturate?: number, wallpaper_speed?: number, wallpaper_fps?: number, wallpaper_resolution?: number, wallpaper_shader_follows_mouse_cursor?: boolean, wallpaper_shader_follows_keyboard_input?: boolean, backdrop_blur?: number, backdrop_dim?: number, popup_opacity?: number, popup_blur?: number, toolbar_opacity?: number, toolbar_blur?: number, toolbar_saturate?: number, };
 
 // prettier-ignore
 export type ClientMessage = { "type": "split", session_id: string, pane_id: string, direction: string, } | { "type": "kill_pane", session_id: string, pane_id: string, } | { "type": "navigate", session_id: string, direction: string, } | { "type": "create_window", session_id: string, } | { "type": "switch_window", session_id: string, index: number, } | { "type": "rename_window", session_id: string, name: string, } | { "type": "close_window", session_id: string, } | { "type": "kill_window", window_id: string, } | { "type": "zoom_pane", session_id: string, pane_id: string, } | { "type": "last_window", session_id: string, } | { "type": "last_pane", session_id: string, } | { "type": "select_pane", session_id: string, pane_id: string, } | { "type": "acknowledge_pane", pane_id: string, } | { "type": "reset_agent", pane_id: string, } | { "type": "ping" } | { "type": "focus_client" } | { "type": "system_color_mode", mode: ColorMode, } | { "type": "widget_shown", id: string, } | { "type": "widget_answer", id: string, answer: WidgetAnswer | null, } | { "type": "cycle_pane", session_id: string, delta: number, } | { "type": "swap_pane", session_id: string, delta: number, } | { "type": "next_layout", session_id: string, } | { "type": "create_session", name: string | null,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, X509Certificate } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   chromium,
@@ -436,6 +436,13 @@ export function holdLimitResumes(agents: string) {
   const file = path.join(agents, 'hold-limit-resumes');
   writeFileSync(file, '');
   return () => rmSync(file);
+}
+
+/** Put `muted-dark` and `muted-light` in the colors directory and reload the config, which lists them. */
+export function addMutedSchemes() {
+  const dir = path.join(process.env.OODI_TEST_CONFIG_HOME!, 'oodi');
+  cpSync(path.join(import.meta.dirname, 'test-fixtures', 'colors'), path.join(dir, 'colors'), { recursive: true });
+  appendFileSync(path.join(dir, 'config.toml'), '\n# With the muted schemes.\n');
 }
 
 /**

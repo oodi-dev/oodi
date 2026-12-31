@@ -831,7 +831,10 @@ try {
 
   await step('arrows move between the tabs, and Enter opens one', async () => {
     await request({ kind: 'task' });
+    assert.deepEqual(await dialogOf().getByRole('tab').allInnerTexts(), ['Epic', 'Task', 'Workspace']);
     await tab('Task').focus();
+    await pressKey(page, 'ArrowLeft');
+    await focused(tab('Epic'), 'the first tab');
     await pressKey(page, 'ArrowLeft');
     await focused(tab('Workspace'), 'the last tab');
     assert(await form('task').isVisible(), 'moving shows no other form');

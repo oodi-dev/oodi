@@ -78,13 +78,14 @@ truncates the two names independently.
 
 A window's panes are flush and square. `PANE_GAP` (`state/layout.ts`) is the 1px
 between them, filled by each pane's `PANE_HAIRLINE`, and the outer ones meet the
-bars. The active pane has a 2px line along its top, magenta while zoomed, which
-surfaces over a pane repeat as their top border. It is gray, the text color
-toward the background at 3:1 on panes and on the bars at either toolbar
-opacity, hovered and pressed (`activeLineColor` in `ui/tokens.ts`), not the
-accent. The status bar underlines the current window in the same gray
-(`--btm-tab-line`). The desktop location bar shows it on a solid block, which
-keeps the pane's line distinct. `WindowThumbnail` frames the active pane in the same gray (3:1 on
+bars. Dimming the others marks the active pane, which has no line of its own.
+A zoomed pane has a 2px magenta line along its top (`[data-zoom-line]` in
+`SessionPane`), drawn over the pane and its surfaces so that it never moves or
+resizes their content. The status bar underlines the current window in gray
+(`--btm-tab-line`), the text color toward the background at 3:1 on the bars at
+either toolbar opacity, hovered and pressed (`activeLineColor` in
+`ui/tokens.ts`), not the accent. The desktop location bar shows it on a solid
+block. `WindowThumbnail` frames the active pane in the same gray (3:1 on
 dialogs too). With `activeIndicator="dim"`, as in
 Recent windows, it dims the other panes instead. Sessions have no color or
 icon of their own: their mono name identifies them, beside a neutral
@@ -257,7 +258,7 @@ to `app-icon-dark.png` and, without its background, `mark-white.png`.
 
 Task, epic and agent states use the [still shapes](design-system.md#components)
 in `ui/StateDot.tsx`. Keep both the marks and their labels still, including
-blocked agents, window alerts and the Needs you heading. Use Orbit for an
+blocked agents, window alerts and the Needs you heading. Use a `Spinner` for an
 individual running operation. A finished or idle agent has a ring. Background
 work that resumes on its own has a dashed ring. A blocked agent has an
 amber exclamation mark. Agent and chat tokens pass `shape`. A chat paused until
@@ -335,10 +336,9 @@ these at 390 and 320px (`go-to-browser-test.ts`,
 
 On narrow screens and phones (`useOnePane`), `filledBy` gives the whole window
 to the server's `zoomed_pane` or, in an unzoomed split, to the active pane.
-On a narrow desktop the active pane and its surfaces keep their normal gray
-line (`rect.raised === 'narrow'`). Only a server zoom turns the line magenta
-and adds ⛶ to the window tab in either bar. Phones omit the terminal line
-and keep the magenta surface border in a split.
+On a narrow desktop the active pane has no line (`rect.raised === 'narrow'`).
+Only a server zoom draws the magenta line and adds ⛶ to the window tab in
+either bar. Phones omit the line on terminals and keep it on surfaces in a split.
 On narrow screens the status bar's Tools menu lists
 the others. Phones have the pane map and Go to. `useVisualViewport`
 sizes `#root` to the visual viewport, since iOS doesn't resize the layout for the
@@ -763,7 +763,7 @@ Without pane titles, `PaneCorner` shows the pane's number, agent status, and
 other badges in a strip above the terminal (`PANE_CORNER_INSET`), so they
 cover no output. The strip is always there: badges coming and going mustn't
 resize the PTY. Keep them within its height, 4px from the pane's top on every
-pane, so they clear the active pane's 2px line and stay put as focus moves.
+pane, so they clear the 2px zoom line and stay put as focus moves.
 As panes narrow, status, owner, and pull request truncate first, and below
 16rem the owner and pull request go, so Show chat, the LaTeX toggle, and the
 number stay inside the pane (`pane-corner-browser-test.ts`).
@@ -1080,9 +1080,9 @@ it back with them shown, keeping the magenta line and hiding dividers until
 it settles (`settling`). The moving terminal box is opaque (theme
 background); with terminal transparency the other panes hide during the
 motion instead, as they'd show through. Neovim, VS Code, and the browser are
-revealed by a clip, so `ZoomFrame` (`SessionPane`) moves a background under
-them and the zoom line above. Pinned surface rects drop a consumed `from`,
-so showing a surface again replays nothing. Window and session switches,
+revealed by a clip, so a `PaneFrame` (`SessionPane`) moves a background under
+them. Another moves the zoom line above every kind of pane. Pinned surface
+rects drop a consumed `from`, so showing a surface again replays nothing. Window and session switches,
 drags, and the one-pane view (`useOnePane`) don't animate; entering it
 cancels running motions. A motion's `box()` is null once it finishes or is
 canceled, so the next one starts from layout, not from the new rect.

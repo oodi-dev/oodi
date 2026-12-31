@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { PaneTerminal as Terminal } from '../lib/paneTerminal';
 import { Dialog } from '@/ui/Dialog';
 import { TerminalPane, terminalTransparency } from './TerminalPane';
@@ -21,7 +21,6 @@ import {
 import { animateGhost, usePaneMotion } from '../lib/paneMotion';
 import { ClientMessage } from '../protocol/messages';
 import { forgeKey, recentWindowsCover, useStore } from '../state/store';
-import { activeLineColor } from '../ui/tokens';
 import { STARTUP_THEME } from '../state/startupTheme';
 import { recordWindowMruVisit } from '../state/windowMru';
 import { sessionMenuOpen } from '../lib/location';
@@ -230,7 +229,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
     windowId: shownWindowId,
     layout: activeWindow?.layout,
     filled: filledPaneId,
-    // Phones keep their existing surface line and omit the terminal line.
+    // Phones keep the line on surfaces in a split, and omit it on terminals.
     narrowFill: onePane && !phone && !activeWindow?.zoomed_pane,
     onePane,
     rects: layoutRects.rects,
@@ -270,9 +269,16 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
     if (isActiveSession) useStore.getState().setBrowserRect(browserRect);
   }, [isActiveSession, JSON.stringify(browserRect)]);
   // Surfaces over panes are revealed by a clip, which can't draw the moving box.
-  const zoomFrames = isActiveSession
-    ? [nvimRect, vscodeRect, browserRect].filter((rect): rect is LayoutRect => !!rect?.raised)
-    : [];
+  const backdropRects =
+    isActiveSession && opaque
+      ? [nvimRect, vscodeRect, browserRect].filter((rect): rect is LayoutRect => !!rect?.raised)
+      : [];
+  const zoomed = isActiveSession ? rects.find((rect) => rect.raised === 'zoom') : undefined;
+  const zoomedPane = zoomed && activeWindow?.panes.find((pane) => pane.id === zoomed.paneId);
+  const zoomedCovered =
+    !!zoomedPane &&
+    ([nvimPaneId, vscodePaneId, browserPaneId].includes(zoomedPane.id) ||
+      (!!zoomedPane.chat && !chatHidden.has(zoomedPane.id)));
 
   // The keep-alive pool: one TerminalPane per pane across *every* window of the
   // session, keyed by paneId so the instance survives window switches (same key
@@ -314,7 +320,6 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
             // active window. A background session keeps all panes hidden +
             // paused (sockets still streaming), so switch-back is instant.
             const inActiveWindow = rect !== undefined;
-            const isZoomed = isActiveSession && rect?.raised === 'zoom';
             // When a pane is zoomed, hide all other active-window panes so their
             // borders don't show behind the zoomed overlay.
             const visible = isActiveSession && inActiveWindow && (othersShown || pane.id === filledPaneId);
@@ -340,7 +345,6 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
                   // A popup has the keyboard; its closing refocuses the input.
                   focused={isActive && !popupOpen}
                   inactive={!isActive}
-                  zoomed={isZoomed}
                   config={config}
                   send={send}
                   onActivate={() => send({ type: 'select_pane', session_id: sessionId, pane_id: pane.id })}
@@ -356,7 +360,6 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
                 rect={paneRect}
                 visible={visible && pane.editor.shown && !coveredLocally && !chatShown}
                 focused={isActive}
-                zoomed={isZoomed}
                 config={config}
                 send={send}
                 onActivate={() => send({ type: 'select_pane', session_id: sessionId, pane_id: pane.id })}
@@ -380,7 +383,6 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
                 paneIndex={paneIndex}
                 renderChat={pane.chat ? renderChat : undefined}
                 visible={visible}
-                isZoomed={isZoomed}
                 onePane={onePane}
                 previewConfig={previewConfig}
                 registry={registryRef.current}
@@ -390,14 +392,22 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
             ];
           }),
         )}
-      {zoomFrames.map((rect) => (
-        <ZoomFrame
-          key={`zoom-${rect.paneId}`}
+      {backdropRects.map((rect) => (
+        <PaneFrame
+          key={`backdrop-${rect.paneId}`}
           rect={rect}
-          line={rect.raised === 'zoom' ? theme.magenta : activeLineColor(theme)}
-          background={opaque ? theme.background : undefined}
+          style={{ background: theme.background, zIndex: ZOOMED_Z }}
         />
       ))}
+      {/* Over the pane and its surfaces, so it takes no room from them. Phones omit it on terminals. */}
+      {zoomed && (!phone || zoomedCovered) && (
+        <PaneFrame
+          key={`zoom-${zoomed.paneId}`}
+          rect={zoomed}
+          data-zoom-line
+          style={{ borderTop: `var(--pane-line-width) solid ${theme.magenta}`, zIndex: ZOOMED_Z + 2 }}
+        />
+      )}
       {ghosts.map((ghost) => (
         <PaneGhost
           key={ghost.key}
@@ -494,28 +504,19 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
   );
 }
 
-/**
- * A zoomed surface's moving box: its background under the surface, which
- * shows at its final rect, and its zoom line above it.
- */
-function ZoomFrame({ rect, line, background }: { rect: LayoutRect; line: string; background: string | undefined }) {
-  const backRef = useRef<HTMLDivElement>(null);
-  const lineRef = useRef<HTMLDivElement>(null);
-  // No contents to hold: the boxes themselves move.
+/** An empty box that moves with a pane's, for the zoom line and the background under a clipped surface. */
+function PaneFrame({ rect, style, ...props }: { rect: LayoutRect; style: CSSProperties; 'data-zoom-line'?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // No contents to hold: the box itself moves.
   const none = useRef<HTMLElement>(null);
-  usePaneMotion(backRef, rect, none);
-  usePaneMotion(lineRef, rect, none);
-  const style = { position: 'absolute', ...paneRectStyle(rect), pointerEvents: 'none' } as const;
+  usePaneMotion(ref, rect, none);
   return (
-    <>
-      {background && <div ref={backRef} aria-hidden style={{ ...style, background, zIndex: ZOOMED_Z }} />}
-      <div
-        ref={lineRef}
-        aria-hidden
-        data-zoom-frame
-        style={{ ...style, borderTop: `var(--pane-line-width) solid ${line}`, zIndex: ZOOMED_Z + 2 }}
-      />
-    </>
+    <div
+      ref={ref}
+      aria-hidden
+      {...props}
+      style={{ position: 'absolute', ...paneRectStyle(rect), pointerEvents: 'none', ...style }}
+    />
   );
 }
 

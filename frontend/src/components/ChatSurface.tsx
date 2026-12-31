@@ -139,7 +139,6 @@ export function ChatSurface({
   visible,
   focused,
   inactive,
-  zoomed,
   config,
   send,
   onActivate,
@@ -159,7 +158,6 @@ export function ChatSurface({
   focused: boolean;
   /** Whether another pane is active; unset outside a window, where `focused` sets the line. */
   inactive?: boolean;
-  zoomed: boolean;
   config: ClientConfig | null;
   send: (msg: ClientMessage) => void;
   onActivate: () => void;
@@ -270,7 +268,7 @@ export function ChatSurface({
         connection.send({ type: 'interrupt' });
       }}
       style={{
-        ...surfaceStyle({ rect, visible, focused: inactive === undefined ? focused : !inactive, zoomed, theme }),
+        ...surfaceStyle({ rect, visible, theme }),
         zIndex: rect.raised ? ZOOMED_Z + 1 : 31,
         color: theme.foreground,
         // The dock's fade (index.css).
