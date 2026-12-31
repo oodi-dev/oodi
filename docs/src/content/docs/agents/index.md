@@ -237,7 +237,7 @@ click it or press `<prefix> + q` and its number.
 In a workspace window, the links at the right end open the pages for
 its epic, task and workspace. For example, `E38` opens the epic, `T264` the
 task and `W281` the workspace. Hover for the full title. Only the links
-that apply and fit appear. For files, Git, processes, editors, the browser and
+that apply and fit appear. For files, Git, editors, the browser and
 chats, use their keys or the command palette.
 
 On a page the bar shows the page title and its actions, with **+** to create something new. Use the list beside

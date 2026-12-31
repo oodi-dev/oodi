@@ -1,7 +1,7 @@
 import { useCallback, useState, type RefObject } from 'react';
 
-export const MIN_SIDEBAR_RATIO = 0.2;
-export const MAX_SIDEBAR_RATIO = 0.5;
+const MIN_SIDEBAR_RATIO = 0.2;
+const MAX_SIDEBAR_RATIO = 0.5;
 
 /** First-panel size as a ratio of the container, resized by dragging a divider. */
 export function useSidebarResize(rootRef: RefObject<HTMLElement | null>, initialRatio: number) {

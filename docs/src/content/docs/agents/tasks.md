@@ -8,7 +8,7 @@ A task hands a change to agents from start to finish. A planner can plan it
 first, an implementer agent writes it in a worktree of its own, review stages
 check it one after another, and it ends in a pull request that oodi merges,
 or you do. For an investigation, agents can deliver a [Markdown report](#report-tasks) instead. The **Tasks** page
-in the [side nav](index.md#side-nav-and-pages) shows where each task stands,
+in the [side nav](index.md#side-nav-and-pages) (`<prefix> + t`) shows where each task stands,
 and puts the ones waiting for you at the top. **Needs you**, above it in the
 side nav, lists those tasks, reports ready to accept, pull requests ready
 to merge, and blocked agents working outside tasks.

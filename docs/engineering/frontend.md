@@ -376,7 +376,7 @@ Make the place and its state clear at a glance. Every button has to earn its spa
 Work and Terminals are full list pages. Agents shares its data with Live agents
 on a computer. Phones can select existing panes and show one at a time.
 Leave splitting and closing panes, editors, the browser, Files and Git,
-processes, the timeline, Recent windows, palettes, key bindings and their
+Resources, the timeline, Recent windows, palettes, key bindings and their
 settings (`COMPUTER_SETTINGS`) to computers and tablets.
 
 `Screen` in `src/ui/` frames a window in `App.tsx` or a page selected by
@@ -599,7 +599,7 @@ Until the first edit, include matches from the list filters too, such as a
 cleaned up workspace by number or a task by repository and title together.
 An item in a list opens its page. A workspace that a task owns leads to the task, and another
 has a page of its own (`PhoneWorkspace`). `/live` opens Agents. A trailing slash leads to the address without it. Commands that open files,
-Git, processes, or an editor show a toast with **View pane** (`useControlSocket`). The native
+Git, or an editor show a toast with **View pane** (`useControlSocket`). The native
 editor is every client's, so a phone shows and acknowledges the terminal under it.
 
 **Find.** Keep the kind buttons and search field together above the tabs.
@@ -867,9 +867,9 @@ between them. Check `:modal` and watch for unexpected `close` events:
 
 ## Files and Git filters
 
-Files, Git, and Processes share a flush `Dialog` in `SessionPane`.
-Their `ViewerPanel` owns shortcuts while focus is inside it. A list, preview,
-or details panel can disappear while it has focus. `useViewerFocus` watches
+Files and Git share a flush `Dialog` in `SessionPane`.
+Their `ViewerPanel` owns shortcuts while focus is inside it. A list or
+preview can disappear while it has focus. `useViewerFocus` watches
 the focused child and its ancestors for removal or hiding. It returns focus
 to the viewer if it is still on the hidden child or fell to the document.
 Its mouse handler leaves presses inside a field to the field. Enter and Space
@@ -1322,7 +1322,7 @@ live workspace, `windowLinks` takes the epic, task and workspace from the
 window's ladder path. Each ID is a link
 with its title in the tooltip and accessible name. The workspace button uses
 `workspacePath` because the step's own route would reopen this window.
-The bar has no tools. Editors, browser, chat, files, Git and processes are in
+The bar has no tools. Editors, browser, chat, files and Git are in
 Commands and on keys, and the narrow status bar's `WindowTools` menu.
 
 Shared action `parent` (`prefix Backspace`) uses `parentRoute` independently
