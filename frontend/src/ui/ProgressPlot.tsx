@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { dotStroke, PITCH } from './dots';
 import { PlotTurns } from './plotTurns';
 
@@ -24,9 +25,13 @@ export function ProgressPlot({
   const cols = Math.max(2, Math.round((measured + 1) / segments)) * segments - 1;
   useLayoutEffect(() => {
     const element = svg.current!;
-    const measure = () => setCols(Math.max(7, Math.min(512, Math.round(element.clientWidth / PITCH))));
+    const measure = () => {
+      // Hidden with its page, it keeps its columns.
+      if (element.clientWidth) setCols(Math.max(7, Math.min(512, Math.round(element.clientWidth / PITCH))));
+    };
     measure();
-    const observer = new ResizeObserver(measure);
+    // Before the paint, as when a page shows again.
+    const observer = new ResizeObserver(() => flushSync(measure));
     observer.observe(element);
     return () => observer.disconnect();
   }, []);

@@ -926,6 +926,8 @@ try {
     for (const { scale } of layout.tiles) {
       assert(scale > best * 0.98 && scale < 1.005, `terminal at ${scale}, could be ${best}: ${detail}`);
     }
+    const scales = layout.tiles.map((t) => t.scale);
+    assert(Math.max(...scales) <= Math.min(...scales) * 1.03, `no shared scale: ${detail}`);
     for (const { w, space } of layout.tiles) {
       // The border and inset, below the header rows.
       assert(Math.abs(space.top - 69) <= 1.5, `header: ${detail}`);

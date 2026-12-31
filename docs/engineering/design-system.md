@@ -541,7 +541,8 @@ caps it at 512 columns and rounds to equal segments when given a step count.
 Use `dotPath` and `dotStroke` from `ui/dots.ts` for the same round caps as other plots.
 `dotPaths` groups dots by brightness for plots, progress and spinners.
 
-Progress plots show their state from the first paint. Later changes turn only the
+Progress plots show their state from the first paint, also when their page shows
+again. Later changes turn only the
 dots that differ. `ui/plotTurns.ts` reads the dots from the SVG and draws them on a
 canvas while they turn. Turning motion off on the way shows the SVG at once.
 

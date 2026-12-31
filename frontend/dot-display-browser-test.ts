@@ -350,6 +350,42 @@ try {
     await page.close();
   });
 
+  await step('a plot shown again has its columns from the first paint', async () => {
+    const { page, main } = await open(browser, 'UsageBar');
+    const plot = main.locator('svg:has(> [data-plot])').first();
+    // As pages do, which stay mounted while a window shows.
+    const paints = await plot.evaluate(async (svg) => {
+      const main = svg.closest<HTMLElement>('[data-entry]')!;
+      const cols = () => (svg as SVGSVGElement).viewBox.baseVal.width / 3;
+      const before = cols();
+      const shown = async (width: string) => {
+        main.style.width = width;
+        main.style.display = '';
+        // Made after the plot's own observer, so it runs after it, right before the paint.
+        await new Promise<void>((resolve) => {
+          const observer = new ResizeObserver(() => {
+            observer.disconnect();
+            resolve();
+          });
+          observer.observe(svg);
+        });
+        return { cols: cols(), wanted: Math.round(svg.clientWidth / 3) };
+      };
+      const hide = async () => {
+        main.style.display = 'none';
+        for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+      };
+      await hide();
+      const same = await shown('');
+      await hide();
+      return { before, same, narrower: await shown('300px') };
+    });
+    const detail = JSON.stringify(paints);
+    assert(paints.before > 100 && paints.same.cols === paints.before, detail);
+    assert(Math.abs(paints.narrower.cols - paints.narrower.wanted) <= 1, detail);
+    await page.close();
+  });
+
   await step('progress plots stop turning at once when motion is turned off', async () => {
     const { page, preview, main } = await open(browser, 'UsageBar');
     await page.clock.pauseAt(60_000);
