@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { Badge, CornerCount } from '../Badge';
 import { Button, IconButton } from '../Button';
-import { NavDivider, NavItem, NavSection, NavStatusLink, SideNav, useRail } from '../SideNav';
+import { NavDivider, NavItem, NavSection, SideNav, useRail } from '../SideNav';
 import { Text } from '../Text';
 
 function Items({ armed }: { armed: boolean }) {
@@ -50,11 +50,7 @@ export default function SideNavs() {
   const [open, setOpen] = useState(false);
   const shared = {
     header: <Text weight="semibold">oodi</Text>,
-    footer: (
-      <NavStatusLink to="/usage">
-        <Text variant="supporting">75%</Text>
-      </NavStatusLink>
-    ),
+    footer: <Text variant="supporting">Status</Text>,
     actions: <IconButton size="sm" label="Settings" icon={<Settings />} />,
     children: <Items armed={armed} />,
   };

@@ -1,8 +1,8 @@
 //! Subscription limits, read from the agent CLIs without sending a prompt.
 //!
 //! Each read starts the CLI, so it does its own auth and oodi never touches a
-//! credential. Readers share results per member and agent for `CACHE_FOR`
-//! or `SIDEBAR_CACHE_FOR` on sidebar polls. Refreshes get `REFRESH_WAIT`.
+//! credential. Readers share results per member and agent for `CACHE_FOR`, or
+//! `LAUNCH_CACHE_FOR` before a task step starts. Refreshes get `REFRESH_WAIT`.
 
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
@@ -12,12 +12,7 @@ use std::process::Stdio;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use axum::{
-    extract::{Query, State},
-    http::StatusCode,
-    routing::get,
-    Json, Router,
-};
+use axum::{extract::State, http::StatusCode, routing::get, Json, Router};
 use serde::Serialize;
 use serde_json::{json, Value};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
@@ -31,7 +26,8 @@ use crate::agents::AgentCli;
 use crate::team::RunAs;
 use crate::AppState;
 
-const SIDEBAR_CACHE_FOR: Duration = Duration::from_secs(290);
+/// How old the limits may be that decide whether a task step starts.
+const LAUNCH_CACHE_FOR: Duration = Duration::from_secs(290);
 const CACHE_FOR: Duration = Duration::from_secs(50);
 /// A failed read keeps the last limits this long, so a network blip doesn't hide them.
 const KEEP_AFTER_FAILURE: Duration = Duration::from_secs(600);
@@ -231,6 +227,29 @@ impl Reader {
         let read = read.await;
         self.slot().update(read, Instant::now());
     }
+
+    /// Starts a read if one is due and none is under way, and calls `done`
+    /// after it. Whether one is due or under way.
+    fn read_in_background(
+        &'static self,
+        cache: Duration,
+        done: impl FnOnce() + Send + 'static,
+        read: impl std::future::Future<Output = Read> + Send + 'static,
+    ) -> bool {
+        let Ok(reading) = self.reading.try_lock() else {
+            return self.slot().due(Instant::now(), cache);
+        };
+        if !self.slot().due(Instant::now(), cache) {
+            return false;
+        }
+        tokio::spawn(async move {
+            let read = read.await;
+            self.slot().update(read, Instant::now());
+            drop(reading);
+            done();
+        });
+        true
+    }
 }
 
 static LIMIT_AGENTS: LazyLock<Vec<AgentCli>> = LazyLock::new(|| {
@@ -273,12 +292,6 @@ fn existing_readers(key: Option<Uuid>) -> Option<&'static Readers> {
     readers.get(&key).copied()
 }
 
-#[derive(Default, serde::Deserialize)]
-pub(crate) struct LimitsQuery {
-    #[serde(default)]
-    sidebar: bool,
-}
-
 pub fn routes() -> Router<AppState> {
     Router::new().route("/api/agent-limits", get(limits))
 }
@@ -290,7 +303,6 @@ pub fn routes() -> Router<AppState> {
     operation_id = "agent-limits",
     summary = "Subscription limits",
     description = "How much of each subscription limit Claude Code, Codex, Antigravity, Grok Build, and GitHub Copilot accounts on the server have used, and when each resets. Agents using an API key, or not logged in, aren't listed. In team mode, a member gets the limits of their own logins, as the CLIs run in their home.",
-    params(("sidebar" = Option<bool>, Query, description = "Reuse reads for about five minutes.")),
     responses(
         (status = 200, description = "Each logged-in agent's limits", body = Vec<AgentLimits>),
         (status = 500, description = "The member's home can't be made", body = String),
@@ -298,30 +310,24 @@ pub fn routes() -> Router<AppState> {
 ))]
 pub(crate) async fn limits(
     State(state): State<AppState>,
-    Query(query): Query<LimitsQuery>,
 ) -> Result<Json<Vec<AgentLimits>>, (StatusCode, String)> {
-    let cache = if query.sidebar {
-        SIDEBAR_CACHE_FOR
-    } else {
-        CACHE_FOR
-    };
     let run_as = RunAs::actor()
         .await
         .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
     let readers = readers(run_as.key());
     if readers
         .iter()
-        .any(|reader| reader.slot().due(Instant::now(), cache))
+        .any(|reader| reader.slot().due(Instant::now(), CACHE_FOR))
     {
         let shell = state.read().await.shell().to_owned();
         let finding = run_as.clone();
         let paths = async move { agent_paths(&shell, &finding).await };
-        refresh_due(readers, cache, REFRESH_WAIT, paths, move |i, paths| {
+        refresh_due(readers, CACHE_FOR, REFRESH_WAIT, paths, move |i, paths| {
             LIMIT_AGENTS[i].read_limits(paths[i].clone(), run_as.clone())
         })
         .await;
     }
-    Ok(Json(reply(readers, Instant::now(), cache)))
+    Ok(Json(reply(readers, Instant::now(), CACHE_FOR)))
 }
 
 /// When the agent's exhausted subscription limit resets (the latest, if
@@ -347,13 +353,38 @@ pub(crate) async fn exhausted_reset(
 
 /// As `exhausted_reset`, from the limits last read as `member` (`None`: the
 /// server), without reading them: for the task runner, which holds launches
-/// of an agent until then.
+/// of an agent until then. `read_before_launch` keeps them recent.
 pub(crate) fn last_exhausted(agent: AgentCli, member: Option<Uuid>) -> Option<u64> {
     let readers = existing_readers(member)?;
     exhausted(
         readers[limit_index(agent)?].slot().cached(Instant::now())?,
         now_seconds(),
     )
+}
+
+/// Reads the agent's limits as `run_as` in the background if they're too old
+/// to start a task step on, then calls `done`. Whether the step should wait
+/// for a read. Failed reads end too, so it never waits for long.
+pub(crate) fn read_before_launch(
+    state: &AppState,
+    agent: AgentCli,
+    run_as: RunAs,
+    done: impl FnOnce() + Send + 'static,
+) -> bool {
+    // Unit tests run no real CLIs.
+    if cfg!(test) {
+        return false;
+    }
+    let Some(i) = limit_index(agent) else {
+        return false;
+    };
+    let state = state.clone();
+    let reader = &readers(run_as.key())[i];
+    reader.read_in_background(LAUNCH_CACHE_FOR, done, async move {
+        let shell = state.read().await.shell().to_owned();
+        let paths = agent_paths(&shell, &run_as).await;
+        agent.read_limits(paths[i].clone(), run_as).await
+    })
 }
 
 /// Sets the limits last read as the server, for tests.
@@ -1615,17 +1646,17 @@ mod tests {
     }
 
     #[test]
-    fn sidebar_tabs_reuse_reads_longer_than_usage() {
+    fn task_launches_reuse_reads_longer_than_usage() {
         let now = Instant::now();
         let mut slot = Slot::default();
         slot.update(Ok(None), now);
         assert!(slot.due(now + Duration::from_secs(60), CACHE_FOR));
-        assert!(!slot.due(now + Duration::from_secs(280), SIDEBAR_CACHE_FOR));
-        assert!(slot.due(now + Duration::from_secs(300), SIDEBAR_CACHE_FOR));
+        assert!(!slot.due(now + Duration::from_secs(280), LAUNCH_CACHE_FOR));
+        assert!(slot.due(now + Duration::from_secs(300), LAUNCH_CACHE_FOR));
     }
 
     #[test]
-    fn sidebar_follows_an_in_progress_usage_refresh() {
+    fn replies_follow_an_in_progress_refresh() {
         let start = Instant::now();
         let readers = [Reader::default()];
         readers[0].slot().update(
@@ -1639,10 +1670,10 @@ mod tests {
             })),
             start,
         );
-        let now = start + Duration::from_secs(60);
-        assert!(!reply(&readers, now, SIDEBAR_CACHE_FOR)[0].refreshing);
+        let now = start + Duration::from_secs(20);
+        assert!(!reply(&readers, now, CACHE_FOR)[0].refreshing);
         let _reading = readers[0].reading.try_lock().unwrap();
-        assert!(reply(&readers, now, SIDEBAR_CACHE_FOR)[0].refreshing);
+        assert!(reply(&readers, now, CACHE_FOR)[0].refreshing);
     }
 
     #[test]
@@ -1672,8 +1703,8 @@ mod tests {
         expected[0]["refreshing"] = json!(false);
         assert_eq!(json!(reply(&readers, stale, CACHE_FOR)), expected);
         let expired = start + KEEP_AFTER_FAILURE;
-        // A sidebar poll can land after expiry but before the next CLI retry.
-        assert!(reply(&readers, expired, SIDEBAR_CACHE_FOR).is_empty());
+        // A request can land after expiry but before the next CLI retry.
+        assert!(readers[0].slot().cached(expired).is_none());
         update(Err("offline".into()), expired);
         assert!(reply(&readers, expired, CACHE_FOR).is_empty());
         // A logout takes effect at once.
@@ -1808,6 +1839,44 @@ mod tests {
             })
             .await
             .expect("refreshes hung");
+        }
+
+        #[tokio::test]
+        async fn a_launch_starts_one_read_and_hears_when_it_ends() {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                let reader: &'static Reader = Box::leak(Box::default());
+                let (gate, done) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+                let ran = Arc::new(AtomicUsize::new(0));
+                let start = |read: Read| {
+                    let (gate, done, ran) = (gate.clone(), done.clone(), ran.clone());
+                    reader.read_in_background(
+                        LAUNCH_CACHE_FOR,
+                        move || done.notify_one(),
+                        async move {
+                            ran.fetch_add(1, Ordering::SeqCst);
+                            gate.notified().await;
+                            read
+                        },
+                    )
+                };
+                assert!(start(Ok(Some(named("new")))));
+                // Passes meanwhile wait for the same read.
+                assert!(start(Ok(None)));
+                gate.notify_one();
+                done.notified().await;
+                assert_eq!(ran.load(Ordering::SeqCst), 1);
+                assert_eq!(reader.slot().limits, Some(named("new")));
+                assert!(!start(Ok(None)));
+                // A failed read ends the wait too.
+                reader.slot().fetched_at = Instant::now().checked_sub(LAUNCH_CACHE_FOR);
+                assert!(start(Err("offline".into())));
+                gate.notify_one();
+                done.notified().await;
+                assert!(!start(Ok(None)));
+                assert_eq!(ran.load(Ordering::SeqCst), 2);
+            })
+            .await
+            .expect("the read hung");
         }
 
         #[tokio::test]

@@ -257,7 +257,8 @@ Once idle, normal question handling applies.
 A step whose chat is paused on a usage limit gets `Task::limit_wait` and a `UsageLimit`
 wait (a wait reason only, never attention), and so does a launch (new agent
 or follow-up) held while its CLI is out of its limit (`limit_held`: a paused
-local chat of the same owner, or `agent_limits::last_exhausted`, the cached plan limits),
+local chat of the same owner, or `agent_limits::last_exhausted`, the cached plan limits, which
+`agent_limits::read_before_launch` first rereads if they are old),
 until the resume time; `resume_interrupted` leaves paused chats to
 `chat::resume`. `announce` also
 notifies when a poll finds a manual-merge task `mergeable`, once per PR

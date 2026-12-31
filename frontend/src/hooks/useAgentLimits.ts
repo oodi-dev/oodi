@@ -2,18 +2,16 @@ import { useSyncExternalStore } from 'react';
 import type { AgentLimits } from '../generated/protocol';
 import { LIMITS_POLL_MS, nextLimitsPoll } from '../lib/agentUsage';
 
-type Reader = 'sidebar' | 'usage';
-const listeners = new Map<() => void, Reader>();
+const listeners = new Set<() => void>();
 let lastRead: AgentLimits[] | null = null;
-let active: Reader | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let run = 0;
 
-// One visible-tab poller. Opening Usage takes priority over a pending sidebar read.
+// One poller for all readers, while the tab is visible.
 function schedule() {
   clearTimeout(timer);
   const current = ++run;
-  if (document.hidden || !active) return;
+  if (document.hidden || !listeners.size) return;
   let retries = 0;
   const read = async () => {
     // A stalled connection must not block the next poll.
@@ -21,7 +19,7 @@ function schedule() {
     const timeout = setTimeout(() => controller.abort(), LIMITS_POLL_MS);
     let reply: AgentLimits[] = [];
     try {
-      const response = await fetch(active === 'sidebar' ? '/api/agent-limits?sidebar=true' : '/api/agent-limits', {
+      const response = await fetch('/api/agent-limits', {
         cache: 'no-store',
         signal: controller.signal,
       });
@@ -38,34 +36,25 @@ function schedule() {
     const next = nextLimitsPoll(reply, retries);
     retries = next.retries;
     timer = setTimeout(read, controller.signal.aborted ? 0 : next.delay);
-    listeners.forEach((_, notify) => notify());
+    listeners.forEach((notify) => notify());
   };
   timer = setTimeout(read, 0);
 }
 
-function sync() {
-  const next = Array.from(listeners.values()).includes('usage') ? 'usage' : listeners.size ? 'sidebar' : undefined;
-  if (next === active) return;
-  if (!active) document.addEventListener('visibilitychange', schedule);
-  if (!next) document.removeEventListener('visibilitychange', schedule);
-  // Leaving Usage keeps its pending reply and retries. The next request uses the sidebar cache.
-  const leavingUsage = active === 'usage' && next === 'sidebar';
-  active = next;
-  if (!leavingUsage) schedule();
-}
-
-const subscribe = (reader: Reader) => (notify: () => void) => {
-  listeners.set(notify, reader);
-  sync();
+function subscribe(notify: () => void) {
+  listeners.add(notify);
+  if (listeners.size === 1) {
+    document.addEventListener('visibilitychange', schedule);
+    schedule();
+  }
   return () => {
     listeners.delete(notify);
-    sync();
+    if (listeners.size) return;
+    document.removeEventListener('visibilitychange', schedule);
+    schedule();
   };
-};
-const usage = subscribe('usage');
-const sidebar = subscribe('sidebar');
+}
+
 const snapshot = () => lastRead;
 
-export function useAgentLimits(reader: Reader = 'usage') {
-  return useSyncExternalStore(reader === 'usage' ? usage : sidebar, snapshot);
-}
+export const useAgentLimits = () => useSyncExternalStore(subscribe, snapshot);

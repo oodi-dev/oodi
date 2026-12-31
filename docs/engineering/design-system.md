@@ -220,7 +220,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `NumberInput` | A number you can type or step through |
 | `Collapsible` | A button that shows or hides a section |
 | `Stepper`, `Step` | The steps in a process, with details, times, and actions |
-| `MeterIcon`, `MeterPlot`, `DotPlot` | An icon, which an alert colors and signs, a dot-matrix level, and a plot of any dots. Put the accessible name and value on the enclosing meter, image or link |
+| `DotPlot` | A plot of any dots. Put the accessible name and value on the enclosing meter, image or link |
 | `ProgressBar` | A percentage of work completed or capacity used |
 | `EpicProgress` | An epic's finished, running, undecided and remaining tasks as shares of its total |
 | `TaskProgress` | One equal segment per workflow step, in order |
@@ -538,18 +538,12 @@ solid dots, so keep states clear from labels or counts.
 
 `ui/ProgressPlot.tsx` measures the width with a ResizeObserver,
 caps it at 512 columns and rounds to equal segments when given a step count.
-Use `dotPath` and `dotStroke` from `ui/dots.ts` for the same round caps as the meters.
-`dotPaths` groups dots by brightness for meters, progress and spinners.
+Use `dotPath` and `dotStroke` from `ui/dots.ts` for the same round caps as other plots.
+`dotPaths` groups dots by brightness for plots, progress and spinners.
 
-Progress plots start with their dots off until they first come into view. Then the
-lit ones turn over from the left. A `ProgressBar` takes 420ms. With `segmented`,
-as in `EpicProgress`, `TaskProgress` and `UsageBar`, each segment is a display
-of its own: all start together at their left edges and end together after 200ms,
-whatever their widths. A blank column separates two segments. Plots that come into view
-together follow each other by 60ms from the top (`ui/firstView.ts`). Later changes
-turn only the dots that differ. `ui/plotTurns.ts` reads the dots from the SVG and
-draws them on a canvas while they turn. Turning motion off on the way shows the
-SVG at once.
+Progress plots show their state from the first paint. Later changes turn only the
+dots that differ. `ui/plotTurns.ts` reads the dots from the SVG and draws them on a
+canvas while they turn. Turning motion off on the way shows the SVG at once.
 
 **Timeline.** Use `useTimelineWidth` on one `TimelineAxis` and pass its width
 to every `TimelineTrack`. Positions and break widths are fractions of that

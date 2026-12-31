@@ -573,15 +573,6 @@ try {
           await main.getByRole('button', { name: 'New epic' }).waitFor();
           await main.getByRole('button', { name: 'Clear filter' }).waitFor();
         }
-        if (name === 'Meter') {
-          const meter = (name: string) => main.getByRole('meter', { name, exact: true });
-          const lit = (name: string) => meter(name).locator('[data-level="lit"]');
-          assert.equal(await lit('Expanded · Empty').getAttribute('d'), '');
-          assert.equal(await meter('Expanded · Error').getAttribute('aria-valuenow'), '100');
-          assert.equal(await meter('Expanded · Error').locator('[data-level="unlit"]').getAttribute('d'), '');
-          await meter('Collapsed (rail) · Warning').locator('[data-dot-plot][width="24"]').waitFor();
-          await meter('Collapsed (rail) · Warning').locator('svg.lucide-triangle-alert').waitFor();
-        }
         if (name === 'StatPlot') {
           const levels = (title: string) =>
             main.getByRole('region', { name: title }).locator('[data-level]').evaluateAll((paths) =>
@@ -603,7 +594,7 @@ try {
                 return [box.width, box.height, grid.width, grid.height, grid.x - box.x, grid.y - box.y];
               }),
             );
-          // Whole dots at the meters' 3px pitch, centered in the box.
+          // Whole dots at the plots' 3px pitch, centered in the box.
           assert.deepEqual(await layoutOf(main.getByRole('progressbar')), [
             [14, 14, 12, 12, 1, 1],
             [20, 20, 18, 18, 1, 1],

@@ -2,11 +2,7 @@ import { DotBoard, noise } from './dotBoard';
 import { PITCH } from './dots';
 import { isStill } from './motion';
 
-/** How long a plot takes to light up from the left, and how much later the next one starts, in ms. */
-const LIGHT_UP = 420;
-/** The same for a plot of several segments, which all light up at once. */
-const SEGMENTS_LIGHT_UP = 200;
-const STAGGER = 60;
+/** The most that dots turning together differ by, in ms. */
 const JITTER = 30;
 
 interface Look {
@@ -24,26 +20,6 @@ interface Drawing {
 }
 
 /**
- * When each column lights up, in ms. A blank column separates two segments.
- * Each segment starts from its own left edge, and all end together.
- */
-export function sweep(cells: Uint8Array, cols: number, duration: number): number[] {
-  const blank = Array.from({ length: cols }, (_, x) => {
-    for (let i = x; i < cells.length; i += cols) if (cells[i]) return false;
-    return true;
-  });
-  const delays = new Array<number>(cols).fill(0);
-  for (let start = 0; start < cols; start++) {
-    if (blank[start]) continue;
-    let end = start + 1;
-    while (end < cols && !blank[end]) end++;
-    for (let x = start; x < end; x++) delays[x] = (duration * (x - start)) / Math.max(1, end - start - 1);
-    start = end;
-  }
-  return delays;
-}
-
-/**
  * Turns over the dots of a plot that change, on a canvas over its SVG. The
  * canvas shows only meanwhile. What the dots are is read from the SVG's paths.
  */
@@ -57,8 +33,6 @@ export class PlotTurns {
   constructor(
     private svg: SVGSVGElement,
     private canvas: HTMLCanvasElement,
-    /** The color of dots that are off. */
-    private off: Look,
   ) {
     this.board = new DotBoard(canvas);
   }
@@ -87,24 +61,16 @@ export class PlotTurns {
     return { cols, rows, cells, moving };
   }
 
-  /** On first view: from all dots off. `order` counts the plots that came into view together. */
-  light(order: number, segmented: boolean) {
-    const next = this.read();
-    const off = this.look(this.off);
-    this.shown = { ...next, cells: next.cells.map(() => off) };
-    const delays = sweep(next.cells, next.cols, segmented ? SEGMENTS_LIGHT_UP : LIGHT_UP);
-    this.turn(next, (x, y) => order * STAGGER + delays[x] + noise(x, y) * JITTER);
-  }
-
   /** After a render: the dots that differ. Another width shows at once. */
   update() {
     const next = this.read();
-    if (this.shown) this.turn(next, (x, y) => noise(x, y) * JITTER);
+    if (this.shown) this.turn(next);
     else this.shown = next;
   }
 
-  private turn(next: Drawing, delay: (x: number, y: number) => number) {
+  private turn(next: Drawing) {
     const { board, canvas } = this;
+    const delay = (x: number, y: number) => noise(x, y) * JITTER;
     const last = this.shown!;
     this.shown = next;
     if (isStill() || last.cols !== next.cols || last.rows !== next.rows) {

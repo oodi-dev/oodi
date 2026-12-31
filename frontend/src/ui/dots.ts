@@ -1,9 +1,7 @@
-/** Columns of the sidebar's meters and of small plots. */
+/** Columns of small plots. */
 export const COLS = 53;
-/** Rows of a meter and of the plot of the cores. */
+/** Rows of the plots of the cores and of memory. */
 export const ROWS = 7;
-/** Columns of the rail's meters. */
-export const RAIL_COLS = 8;
 /** Distance between dots, in px. */
 export const PITCH = 3;
 export const RADIUS = 1.23;
@@ -34,24 +32,6 @@ const clamp = (value: number) => Math.min(1, Math.max(0, value));
  */
 export function dotPath(dots: Dot[]): string {
   return dots.map(([x, y]) => `M${(x + 0.5) * PITCH} ${(y + 0.5) * PITCH}h.001`).join('');
-}
-
-/** A bar two dots thick, ending near the reading's baseline, lit up to `fraction`. */
-export function meterDots(fraction: number): Dots {
-  const dots: Dots = { lit: [], half: [], unlit: [] };
-  const filled = Math.round(clamp(fraction) * COLS);
-  for (const row of [3, 4])
-    for (let col = 0; col < COLS; col++) (col < filled ? dots.lit : dots.unlit).push([col, row]);
-  return dots;
-}
-
-/** The rail's meter, a dot high, in half-dot steps. */
-export function railDots(fraction: number): Dots {
-  const dots: Dots = { lit: [], half: [], unlit: [] };
-  const filled = Math.round(clamp(fraction) * RAIL_COLS * 2) / 2;
-  for (let col = 0; col < RAIL_COLS; col++)
-    (col + 1 <= filled ? dots.lit : col < filled ? dots.half : dots.unlit).push([col, 0]);
-  return dots;
 }
 
 /** Keep both ends visible until the reading really is empty or complete. */

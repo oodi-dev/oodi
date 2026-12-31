@@ -83,10 +83,6 @@ let limitsReply: LimitsFixture[] = [
 ];
 const browser = await launchBrowser();
 const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
-await context.route('**/api/agent-limits?sidebar=true', async (route) => {
-  await limitsHeld;
-  return route.fulfill({ json: [] });
-});
 await context.route('**/api/agent-limits', async (route) => {
   limitReads += 1;
   // Replies hold the limits of when they were asked for, as the server's do.
@@ -287,7 +283,6 @@ try {
   await earlier;
   await settled(page);
   assert.match(await page.locator('[data-agent-limit="Weekly"]').innerText(), /10% used/);
-  await page.getByRole('link', { name: /Codex, Weekly 10% used/ }).waitFor();
   await page.evaluate(() => delete (document as { hidden?: boolean }).hidden);
   // A failed first read stops showing it is pending.
   const failing = await context.newPage();
@@ -297,6 +292,36 @@ try {
   assert.equal(await failing.locator('[data-agent-limits]').count(), 0);
   limitsFail = false;
   await failing.close();
+  // Polls once a minute while Usage shows in a visible tab, and after a stalled request.
+  const timed = await context.newPage();
+  await timed.clock.install();
+  let reads = 0;
+  await timed.route('**/api/agent-limits', (route) => {
+    const [row] = weekly(++reads).slice(1);
+    return route.fulfill({ json: [{ ...row, updated_at: Date.now() / 1000, refreshing: false }] });
+  });
+  await prepare(timed);
+  const weeklyAt = (percent: number) => timed.locator('[data-agent-limit="Weekly"]', { hasText: `${percent}% used` });
+  await weeklyAt(1).waitFor();
+  await timed.clock.fastForward(45_000);
+  await settled(timed);
+  assert.equal(reads, 1);
+  await timed.clock.fastForward(15_000);
+  await weeklyAt(2).waitFor();
+  await timed.locator('a[data-nav-page="live"]').click();
+  await weeklyAt(2).waitFor({ state: 'hidden' });
+  await timed.clock.fastForward(310_000);
+  await settled(timed);
+  assert.equal(reads, 2, 'read with Usage closed');
+  await timed.locator('a[data-nav-page="usage"]').click();
+  await weeklyAt(3).waitFor();
+  const stalled = Promise.withResolvers<void>();
+  await timed.route('**/api/agent-limits', () => stalled.resolve(), { times: 1 });
+  await timed.clock.fastForward(60_000);
+  await stalled.promise;
+  await timed.clock.fastForward(60_000);
+  await weeklyAt(4).waitFor();
+  await timed.close();
   const aboutLimits = page.getByRole('button', { name: 'About plan limits' });
   await aboutLimits.focus();
   assert(await aboutLimits.evaluate((button) => button === document.activeElement));

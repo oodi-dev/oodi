@@ -240,14 +240,18 @@ take precedence over time windows. Antigravity groups use the window.
 Grok's weekly period uses `weekly`. Its other periods and Copilot's monthly
 allowance use `other`. The `cli` field identifies the agent for icon lookup.
 
-`useAgentLimits` shares one poller and the latest reply between the sidebar
-and Usage. A visible tab checks once a minute. Sidebar requests include
-`?sidebar=true` and reuse each agent's read for 290 seconds across tabs.
-Usage and other callers reuse it for 50 seconds. Both policies use the same
-per-member readers. The reader checks again under its lock so concurrent
-requests share the CLI run. Leaving Usage keeps any pending response and
-retries. The next request uses the sidebar cache and still sees a running
-CLI as `refreshing`.
+`useAgentLimits` shares one poller and the latest reply between its readers.
+It checks once a minute while Usage shows in a visible tab, and nothing else
+polls. Requests reuse each agent's read for 50 seconds across tabs. The reader
+checks again under its lock so concurrent requests share the CLI run.
+
+The task runner holds launches on the cached limits (`last_exhausted`), so it
+keeps them recent itself. Before an unlaunched step starts,
+`read_before_launch` reads its agent's limits as the task's owner if they are
+older than 290 seconds (`LAUNCH_CACHE_FOR`). The read runs in the background
+and wakes the runner, which leaves the step for that pass. A failed read ends
+the wait too. A held step rereads at the same interval, so it notices an early
+reset.
 
 Requests wait for the first read. Later reads, including finding the CLIs,
 get 3 seconds (`REFRESH_WAIT`) and then continue in the background. When

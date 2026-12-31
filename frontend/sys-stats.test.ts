@@ -12,7 +12,7 @@ import {
   NETWORK_ROWS,
   type NetworkHistory,
 } from './src/lib/sysStats';
-import { COLS, dotPath, meterDots, railDots, ROWS, type Dot } from './src/ui/dots';
+import { COLS, dotPath, ROWS, type Dot } from './src/ui/dots';
 
 /** Rates drawn at each level, 0 to 5. */
 const RATE = [0, 5e3, 4e4, 2.5e5, 1.6e6, 1e7];
@@ -82,31 +82,6 @@ describe('CPU bars', () => {
     expect(column(lit, x[2])).toHaveLength(ROWS);
     expect(column(lit, x[3])).toHaveLength(ROWS);
     expect(cpuDots([])).toEqual({ lit: [], half: [], unlit: [] });
-  });
-});
-
-describe('meters', () => {
-  test('light up to the fraction', () => {
-    for (const [fraction, columns] of [
-      [0, 0],
-      [0.5, 27],
-      [1, 53],
-      [2, 53],
-    ]) {
-      const { lit, half, unlit } = meterDots(fraction);
-      expect([lit.length, half.length, unlit.length]).toEqual([columns * 2, 0, (COLS - columns) * 2]);
-    }
-  });
-
-  test('step by half dots on the rail', () => {
-    const counts = (fraction: number) => {
-      const { lit, half, unlit } = railDots(fraction);
-      return [lit.length, half.length, unlit.length];
-    };
-    expect(counts(0)).toEqual([0, 0, 8]);
-    expect(counts(0.5)).toEqual([4, 0, 4]);
-    expect(counts(0.55)).toEqual([4, 1, 3]);
-    expect(counts(1)).toEqual([8, 0, 0]);
   });
 });
 

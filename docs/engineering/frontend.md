@@ -162,7 +162,7 @@ it shows only "Loading resources…".
 Other loading indicators use `Spinner` with a `label`.
 Spinner's `animate-dots` and the text caret's `animate-caret` stop for reduced motion and for
 `data-no-animations` on the root, set by `OodiTheme` when animations are off.
-Spinner draws one frame per dot around the ring with the meter's paths,
+Spinner draws one frame per dot around the ring with the plots' paths,
 then steps one grid at a time inside a clipped SVG. An intersection observer
 stops offscreen spinners. The browser handles background tabs.
 
@@ -177,25 +177,8 @@ one for all its checks, whose rows say "Checking…".
 
 ## Navigation and status
 
-`SidebarLimits` sits directly above the footer icons. It shares
-[plan limits](agents.md#plan-limits) with Usage. Each agent links to Usage
-and shows every limit with positive usage. A partial meter keeps at least
-one step from either endpoint, a column when expanded and half a dot on the
-rail. Short labels use `<1%` and `>99%` when rounding would imply zero or
-full usage. Empty groups take no space.
-The worst visible severity sets the agent icon and corner sign. Each type
-icon and percentage uses its own severity. The tooltip includes unused
-limits and resets. It shows the last read time after seven minutes to
-allow for the five-minute refresh and retries. Usage shows it after three
-minutes. Touch goes straight to Usage.
-
-The expanded sidebar and drawer stack two-dot bars. The rail stacks
-eight-dot meters under each agent. Up to 759px high the expanded desktop
-sidebar shows the highest percentage per agent in one row. Where they
-stay pinned, stacked limits use the available height, reserving at least
-120px for navigation. Overflow fades at the edges like the navigation list.
-The rail hides the scrollbar. Up to 603px high (731px on touchscreens), the
-rail's limits scroll with the pages, as they stack with the footer icons.
+`FrameStatus` sits directly above the footer icons. It shows only a reconnect
+in progress and takes no space without one. Plan limits are on Usage alone.
 
 The Resources item is the only place outside its page for the server's
 readings. While memory pressure is warning or critical, its icon gets the
@@ -1141,7 +1124,7 @@ Pages and windows share one frame (`AppFrame.tsx`). `/needs-you`,
 session pool (`WindowView.tsx`), which stays mounted with every pane hidden and suspended; the
 pages stay mounted once shown. Windows stay at `/s/<session>/w/<window>`. An
 unknown path under a page's goes to the page shown last. The side nav's
-header, `footer` (`FrameStatus`: `ReconnectingIndicator`, `SidebarLimits`), and its one list (`AppNav.tsx`) are the same everywhere:
+header, `footer` (`FrameStatus`: `ReconnectingIndicator`), and its one list (`AppNav.tsx`) are the same everywhere:
 Go to and Commands open dialogs, then come the seven pages in `PAGES` order,
 Sessions, and Recent. `NavSection` names each group. Only Recent
 has a visible heading. The rail groups its Recent button with Sessions.
@@ -1528,9 +1511,10 @@ with a mirror in the same card.
 
 Packing reserves at least `MIN_TILE_W` (96 px) per card for the number,
 state and menu. A larger minimum forces narrow areas into extra rows.
-After packing, `widen` reserves the widest cards first and divides the
-remaining width evenly among narrower cards up to `READABLE_TILE_W`
-(240 px). This keeps the packed rows, scale and 78 px chrome (`CHROME_H`).
+After packing, `fitCards` ends each card where its mirror does, so cards in a
+row can differ in height, and spare space stays around them. It reserves the
+widest cards first and divides a row's remaining width evenly among narrower
+cards up to `READABLE_TILE_W` (240 px). This keeps the packed rows, scale and 78 px chrome (`CHROME_H`).
 Center the mirror in its card and cap its width at the scaled terminal
 width plus both 8 px insets. This lets a tall terminal use the available
 height even when its scaled width is smaller than the insets.

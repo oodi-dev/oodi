@@ -45,15 +45,8 @@ async function paneLimits(page: Page, home: string) {
 
 const browser = await launchBrowser();
 try {
-  // Hold the first sidebar reads until the fake logins exist.
-  const ready = Promise.withResolvers<void>();
-  const prepare = (page: Page) =>
-    page.route('**/api/agent-limits?sidebar=true', async (route) => {
-      await ready.promise;
-      await route.continue();
-    });
-  const ada = await signInAs(browser, url, Ada, prepare);
-  const bob = await signInAs(browser, url, Bob, prepare);
+  const ada = await signInAs(browser, url, Ada);
+  const bob = await signInAs(browser, url, Bob);
   const adaHome = await homeOf(ada);
   const bobHome = await homeOf(bob);
   assert.notEqual(adaHome, bobHome);
@@ -69,7 +62,6 @@ try {
         secondary: { windowDurationMins: 10080, usedPercent: 83.5, resetsAt: 1900100000 },
       }),
     );
-    ready.resolve();
     const auth = { Authorization: `Bearer ${token}` };
     const mcp = await mcpClient(url, auth);
     const tool = (await mcp.list()).find((t: { name: string }) => t.name === 'agent_limits');
@@ -87,9 +79,6 @@ try {
         paneLimits(page, home),
       ]);
       const limits = await limitsOf(page);
-      const sidebar = page.getByRole('group', { name: 'Plan limits' });
-      await sidebar.getByRole('link', { name: /Claude Code/ }).waitFor();
-      assert.equal(await sidebar.getByRole('link').count(), limits.length);
       assert.deepEqual(fromMcp, limits);
       assert.deepEqual(fromCli, limits);
       assert.equal(limits.length, page === bob ? 2 : 1);
