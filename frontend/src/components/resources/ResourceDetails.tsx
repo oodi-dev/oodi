@@ -25,7 +25,7 @@ const KINDS: Record<ResourceNode['kind'], string> = {
   window: 'Window',
   pane: 'Pane',
   process: 'Process',
-  idle: 'Under 1% CPU and 50 MB',
+  idle: 'Each under 1% CPU and 50 MB',
   outside: 'Everything else',
 };
 

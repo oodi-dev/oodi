@@ -332,7 +332,7 @@ export function ResourcesView({
     {
       action: 'resource-go',
       keys: ['enter'],
-      label: (ctx) => `go to ${goKind(ctx.node!)}`,
+      label: (ctx) => `go to ${ctx.node ? goKind(ctx.node) : 'pane'}`,
       when: (ctx) => listed(ctx) && !!ctx.node?.target,
       run: (ctx, e) => (pressed(e) ? false : go(ctx.node!)),
     },

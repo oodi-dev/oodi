@@ -356,6 +356,10 @@ try {
     }
     await filter.fill('nothing at all');
     await page.getByRole('heading', { name: 'Nothing matches the filter.' }).waitFor();
+    // No row, so no key acts on one.
+    await page.keyboard.press('Tab');
+    await expectPageHints(page, ['/: filter'], ['j', 'enter', 'x']);
+    await filter.focus();
     await page.keyboard.press('Escape');
     await settled(page);
     assert.equal(await selected(page), 'idle-07');
@@ -739,11 +743,11 @@ try {
       if (want) await group.getByText(want).waitFor();
     }
     await group.click();
-    await details(page).getByText('Under 1% CPU and 50 MB, without ports').waitFor();
+    await details(page).getByText('Each under 1% CPU and 50 MB, without ports').waitFor();
     server.data.ports = null;
     server.data.ports_error = 'Could not read network ports: test';
     server.send();
-    await details(page).getByText('Under 1% CPU and 50 MB, ports unknown').waitFor();
+    await details(page).getByText('Each under 1% CPU and 50 MB, ports unknown').waitFor();
     assert.equal(await group.locator('td').nth(1).innerText(), '?');
     await quiet.close();
   });
