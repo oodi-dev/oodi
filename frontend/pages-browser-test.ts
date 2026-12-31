@@ -927,12 +927,12 @@ try {
       assert(scale > best * 0.98 && scale < 1.005, `terminal at ${scale}, could be ${best}: ${detail}`);
     }
     for (const { w, space } of layout.tiles) {
-      // The border and inset, below the header rows. A mirror fits whole pixels, so it can end a few early.
+      // The border and inset, below the header rows.
       assert(Math.abs(space.top - 69) <= 1.5, `header: ${detail}`);
-      assert(space.bottom >= 8 && space.bottom <= 13, `blank below a mirror: ${detail}`);
+      assert(Math.abs(space.bottom - 9) <= 1.5, `blank below a mirror: ${detail}`);
       assert(space.left >= 8 && space.right >= 8, `a mirror over its inset: ${detail}`);
-      if (w > 240.5) assert(space.left <= 13 && space.right <= 13, `blank beside a mirror: ${detail}`);
-      else assert(Math.abs(space.left - space.right) <= 4, `a mirror off center: ${detail}`);
+      if (w > 240.5) assert(space.left <= 10.5 && space.right <= 10.5, `blank beside a mirror: ${detail}`);
+      else assert(Math.abs(space.left - space.right) <= 1.5, `a mirror off center: ${detail}`);
     }
     const [left, right] = [
       Math.min(...layout.tiles.map((t) => t.left)),
@@ -1451,6 +1451,21 @@ try {
   const single = await tileLayout();
   const beside = expectPacked(single);
   assert(beside.spareWidth > 200 && beside.spareHeight <= 2, JSON.stringify(single));
+  // On a long, thin pane a rounded short side shows as a gap on the long one, at most sizes but not all.
+  for (const [cols, rows] of [[6, 100], [200, 4]]) {
+    mixed[0].ws.send(JSON.stringify({ type: 'resize', cols, rows }));
+    await waitForAsync(page, (tall) => {
+      const term = document.querySelector<HTMLElement>('[data-agent-mirror] .btm-wterm');
+      if (!term) return false;
+      const { offsetWidth: w, offsetHeight: h } = term;
+      return tall ? h > 10 * w : w > 10 * h;
+    }, rows > cols);
+    for (let i = 0; i < 6; i++) {
+      await resizeTo({ width: 1453 + i, height: 900 + i });
+      expectPacked(await tileLayout());
+    }
+    await resizeTo({ width: 1440, height: 900 });
+  }
   for (const agent of mixed.slice(1)) await eye(agent.id).click();
   await replaysShown(page, 4);
 
