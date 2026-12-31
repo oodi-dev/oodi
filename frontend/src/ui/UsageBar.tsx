@@ -59,7 +59,7 @@ export function UsageBar({
         </Text>
         {tip}
       </div>
-      <ProgressPlot rows={PROGRESS_ROWS} off={progressOff}>
+      <ProgressPlot rows={PROGRESS_ROWS} segmented off={progressOff}>
         {(cols) => {
           const { parts: placed, free } = usageSegments(
             parts.map(({ value }) => value),
