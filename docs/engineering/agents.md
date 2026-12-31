@@ -195,12 +195,9 @@ for a finished or waiting turn, an idle prompt or a task ready to merge. These k
 the `attention` level for toast eligibility, unread priority and OS filtering.
 Toasts use accent for neutral news. Unread dots use success for finished
 and idle agents. A blocked agent takes precedence over neutral alerts in its
-pane and window. The message carries its own flag because a pane can retain an
-earlier, more severe alert.
-
-Window tabs show errors and non-neutral attention alerts first, then
-blocked agents, then other alerts or the agent's state. All these marks
-stay still. See [Navigation and status](frontend.md#navigation-and-status).
+pane. The message carries its own flag because a pane can retain an
+earlier, more severe alert. Windows show neither alerts nor agent state in the
+location bar and the status bar's tabs. All marks stay still.
 
 `SessionManager` holds a Stop with background work for up to 2 seconds.
 The reaper uses the shown status from the terminal or chat host to title

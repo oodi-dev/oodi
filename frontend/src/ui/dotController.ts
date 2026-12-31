@@ -1,5 +1,5 @@
 import { DotBoard, noise, type Ink, type PlainText, type Turn } from './dotBoard';
-import { iconArt, type DotIcon, type DotMark } from './dotFont';
+import { iconArt, type DotIcon } from './dotFont';
 import { PITCH, UNLIT } from './dots';
 import { DISPLAY_ROWS, labelArt, setPlainFont, plainFont, type DotLabel } from './dotText';
 import {
@@ -16,18 +16,10 @@ import { isStill, watchMotion } from './motion';
 import { FORCED_COLORS, onThemeChange } from './themeChange';
 
 /** Inks of the display. With `BLOCK` added, the same on the selected block. */
-const INK = { blank: 0, unlit: 1, text: 2, bright: 3, hover: 4, warning: 5, error: 6, success: 7, info: 8, teal: 9 };
-const BLOCK = 16;
+const INK = { blank: 0, unlit: 1, text: 2, bright: 3, hover: 4, teal: 5 };
+const BLOCK = 8;
 export type DotColor = 'text' | 'bright' | 'accent' | 'teal';
 const COLORS: Record<DotColor, number> = { text: INK.text, bright: INK.bright, accent: INK.hover, teal: INK.teal };
-
-const MARK_INKS: Partial<Record<DotMark, number>> = {
-  attention: INK.warning,
-  error: INK.error,
-  info: INK.info,
-  success: INK.success,
-};
-const inkOf = (mark: DotMark | null) => (mark && MARK_INKS[mark]) || INK.text;
 
 /** What turns blue under the pointer. */
 const lights = (ink: number) => ink === INK.text || ink === INK.bright;
@@ -187,7 +179,6 @@ export class DotDisplayController {
     setPlainFont(`${weight} 14px ${token('--font-family-code') || 'monospace'}`);
     const color = (name: string) => token(`--color-${name}`);
     let normal: Record<keyof typeof INK, string | undefined>;
-    let swapped: Partial<typeof normal>;
     let [back, swap] = [color('background-inverted'), token('--on-inverted-text')];
     if (matchMedia(FORCED_COLORS).matches) {
       const system = (name: string) => {
@@ -200,7 +191,6 @@ export class DotDisplayController {
       canvas.style.color = '';
       normal = Object.fromEntries(Object.keys(INK).map((name) => [name, text])) as typeof normal;
       normal.hover = hover;
-      swapped = {};
     } else {
       normal = {
         blank: undefined,
@@ -208,24 +198,14 @@ export class DotDisplayController {
         text: color('text-primary'),
         bright: color('text-bright'),
         hover: color('text-accent'),
-        warning: color('text-warning'),
-        error: color('text-error'),
-        success: color('text-success'),
-        info: color('text-accent'),
         teal: color('text-teal'),
-      };
-      swapped = {
-        warning: token('--on-inverted-warning'),
-        error: token('--on-inverted-error'),
-        success: token('--on-inverted-success'),
-        info: token('--on-inverted-accent'),
       };
     }
     const inks: Ink[] = [];
     for (const [name, index] of Object.entries(INK) as [keyof typeof INK, number][]) {
       const opacity = name === 'unlit' ? UNLIT : 1;
       inks[index] = { color: name === 'blank' ? undefined : normal[name], opacity };
-      inks[index + BLOCK] = { color: name === 'blank' ? undefined : (swapped[name] ?? swap), opacity, back };
+      inks[index + BLOCK] = { color: name === 'blank' ? undefined : swap, opacity, back };
     }
     this.board!.inks = inks;
     this.board!.font = plainFont();
@@ -270,7 +250,7 @@ export class DotDisplayController {
     const { dots, marks, plain } = labelArt(label);
     const lit = (ink: number) => (hover && lights(ink) ? INK.hover : ink);
     for (const [dx, y] of dots) this.dot(picture, x + dx, y, lit(ink));
-    for (const { mark, dots } of marks) for (const [dx, y] of dots) this.dot(picture, x + dx, y, lit(inkOf(mark)));
+    for (const [dx, y] of marks) this.dot(picture, x + dx, y, lit(INK.text));
     if (plain) this.text(picture, { ...plain, x: x + plain.x }, lit(ink));
   }
 
@@ -371,7 +351,7 @@ export class DotDisplayController {
     const turns: Rolling['turns'] = new Map();
     for (const { x, slot, label } of ringAt(at)) {
       const { dots, marks } = labelArt(label);
-      for (const [dx, y] of [dots, ...marks.map(({ dots }) => dots)].flat()) {
+      for (const [dx, y] of [...dots, ...marks]) {
         const turn = board.turnAt(y * board.cols + x + dx, now);
         if (turn) turns.set(`${at + slot} ${dx} ${y}`, turn);
       }
@@ -473,14 +453,14 @@ export class DotDisplayController {
     for (const name of names) {
       for (const text of name.plain)
         this.text(picture, { ...text, x: name.x + text.x, clip: [left, right] }, INK.text, text.opacity);
-      for (const { x, y, mark, off } of name.dots) {
+      for (const { x, y, off } of name.dots) {
         const at = name.x + x;
         if (at < left || at >= right || off >= 1) continue;
         const cell = y * board.cols + at;
         const back = picture.cells[cell] & BLOCK;
-        this.dot(picture, at, y, inkOf(mark));
+        this.dot(picture, at, y, INK.text);
         given.delete(cell);
-        if (off > 0) given.set(cell, [back | (off < 0.5 ? inkOf(mark) : INK.unlit), off]);
+        if (off > 0) given.set(cell, [back | (off < 0.5 ? INK.text : INK.unlit), off]);
         else if (turns.size && !back) {
           const turn = turns.get(`${name.place} ${x} ${y}`);
           const done = turn ? (now - turn.start) / turn.span : 1;

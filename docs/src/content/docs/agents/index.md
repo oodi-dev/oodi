@@ -154,13 +154,12 @@ the command again to update it.
 | **idle**    | Waiting for a prompt                                          |
 | **unknown** | An agent is running, but oodi can't tell what it is doing    |
 
-The state appears as a badge on the pane, and the window tabs mark windows
-with a working agent. `done` becomes `idle` once you view the pane. Work an
-agent leaves running between turns, such as Claude Code's background shells,
-is shown beside the state. An agent at its prompt with such work is
-**waiting**, since it starts again by itself once the work ends: `waiting on
-2 shells, 1 monitor`. `oodi wait` and `wait_for_agent` keep waiting through
-it.
+The state appears as a badge on the pane. `done` becomes `idle` once you
+view the pane. Work an agent leaves running between turns, such as Claude
+Code's background shells, is shown beside the state. An agent at its prompt
+with such work is **waiting**, since it starts again by itself once the work
+ends: `waiting on 2 shells, 1 monitor`. `oodi wait` and `wait_for_agent` keep
+waiting through it.
 
 ## Side nav and pages
 
@@ -486,8 +485,8 @@ when its pull request is ready to merge (once per commit), and every task
 notifies when its pull request merged. Clicking a task's notification opens
 the task.
 
-- **A dot** on the pane and its window, in every connected client. Viewing the
-  pane clears it everywhere.
+- **A dot** on the pane, in every connected client. Viewing the pane clears it
+  everywhere.
 - **A toast**, unless you are already looking at that pane. A pane has one
   toast at a time, and it goes away in every client once the pane is viewed
   in any of them or its agent is working again. Toasts stack in the top right
@@ -508,7 +507,7 @@ the task.
 A **blue** toast brings news, such as an agent finishing a turn, waiting
 for your next prompt, or a task becoming ready to merge. **Yellow** means
 something needs your attention, such as a permission request. **Green**
-means success, and **red** means failure. On panes and windows, an unread
+means success, and **red** means failure. On panes, an unread
 notification's dot keeps these colors, and a finished or idle agent's is
 green. Without one, an agent shows its gray state shape instead: filled while
 working, a dashed ring while it waits on background work, and a ring once its

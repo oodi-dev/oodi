@@ -115,16 +115,8 @@ const ICONS = {
 };
 export type DotIcon = keyof typeof ICONS;
 
-/** `StateDot`'s shapes and other marks after a name, as high as the letters. */
+/** Marks after a name, as high as the letters. */
 const MARKS = {
-  attention: '##|##|##|##|..|##|##',
-  error: '.....|#...#|.#.#.|..#..|.#.#.|#...#',
-  info: '....|....|.##.|####|####|.##.',
-  success: '.....|.....|....#|...#.|#.#..|.#...',
-  working: '....|....|.##.|####|####|.##.',
-  ready: '.....|.###.|##..#|##..#|##..#|.###.',
-  done: '.....|.###.|#...#|#...#|#...#|.###.',
-  pending: '.....|.#.#.|#...#|.....|#...#|.#.#.',
   zoom: '##.##|#...#|.....|.....|.....|#...#|##.##',
   /** A sandbox. */
   box: '..###..|##...##|#.###.#|#..#..#|#..#..#|##.#.##|..###..',

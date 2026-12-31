@@ -1,6 +1,4 @@
 import { cutLabel, firstChars, labelArt, labelWidth, type DotLabel, type LabelArt } from './dotText';
-import type { Dot } from './dots';
-import type { DotMark } from './dotFont';
 import { noise } from './dotBoard';
 
 /** Neighbors shown on each side of the selected window, where they fit. */
@@ -171,8 +169,6 @@ function withFocused(
 export interface RollDot {
   x: number;
   y: number;
-  /** Its mark, or null for the text. */
-  mark: DotMark | null;
   /** How far it has turned off, from 0 to 1. */
   off: number;
 }
@@ -205,8 +201,7 @@ function glyphsOf(label: DotLabel): Glyph[] {
   let all = glyphs.get(art);
   if (!all) {
     const { dots, marks } = art;
-    const as = (mark: DotMark | null) => (dot: Dot) => ({ x: dot[0], y: dot[1], mark });
-    all = [...dots.map(as(null)), ...marks.flatMap(({ mark, dots }) => dots.map(as(mark)))];
+    all = [...dots, ...marks].map(([x, y]) => ({ x, y }));
     glyphs.set(art, all);
   }
   return all;
@@ -214,7 +209,7 @@ function glyphsOf(label: DotLabel): Glyph[] {
 
 /** Cut, or whole again: only the dots that differ turn. */
 function changeName(a: DotLabel, b: DotLabel, f: number): Pick<RollName, 'dots' | 'plain'> {
-  const key = ({ x, y, mark }: Glyph) => `${x} ${y} ${mark}`;
+  const key = ({ x, y }: Glyph) => `${x} ${y}`;
   const [old, next] = [glyphsOf(a), glyphsOf(b)];
   const [oldKeys, nextKeys] = [new Set(old.map(key)), new Set(next.map(key))];
   const plain = [

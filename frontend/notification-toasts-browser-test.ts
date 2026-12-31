@@ -151,15 +151,27 @@ try {
     const finished = toasts(active).filter({ hasText: 'Claude finished' });
     assert.equal(await finished.locator('[data-state-shape]').getAttribute('data-state-shape'), 'info');
     assert.equal(await finished.getByRole('link', { name: 'PR #77' }).getAttribute('href'), link);
-    const unread = active.locator('[data-location-bar] [role="img"][aria-label^="Merged"]');
+    // The pane shows its alert and agent. Its window shows neither, in either bar.
+    await command(active, { type: 'update_config', update: { show_pane_titles: true } });
+    const title = active.locator(`[data-pane-id="${otherPaneId}"] [data-pane-title-bar]`);
+    const unread = title.getByRole('img', { name: 'attention notification' });
+    const expectPlainWindows = async () => {
+      for (const [bar, width] of [['status', 700], ['location', 1280]] as const) {
+        await active.setViewportSize({ width, height: 800 });
+        const windows = active.locator(`[data-${bar}-bar]`).getByRole('group', { name: 'Windows' });
+        await windows.locator('[aria-current="true"]').waitFor();
+        assert.equal(await windows.locator('[role="img"], [data-state-shape]').count(), 0, `${bar} bar`);
+      }
+      await settled(active);
+    };
+    await expectPlainWindows();
     assert.equal(await unread.getAttribute('data-state-shape'), 'success');
     const status = `${url}/api/panes/${otherPaneId}/agent-status`;
     assert.equal((await active.request.post(status, { headers, data: { state: 'blocked' } })).status(), 204);
-    await settled(active);
-    assert.equal(
-      await active.locator('[data-location-bar] [aria-label="Agent blocked"]').getAttribute('data-state-shape'),
-      'attention',
-    );
+    await title.getByText('blocked', { exact: true }).waitFor();
+    await expectPlainWindows();
+    assert.equal(await unread.getAttribute('data-state-shape'), 'attention');
+    await command(active, { type: 'update_config', update: { show_pane_titles: false } });
     assert.equal((await active.request.delete(status, { headers })).status(), 204);
     await settled(active);
     await hook({ hook_event_name: 'UserPromptSubmit' });
@@ -167,10 +179,10 @@ try {
     const blocked = toasts(active).filter({ hasText: 'Claude needs permission' });
     assert.equal(await blocked.locator('[data-state-shape]').getAttribute('data-state-shape'), 'attention');
     await hook({ hook_event_name: 'UserPromptSubmit' });
-    const command = 'grep -E "foo[a-z](bar|baz)" src && echo `pwd`';
-    await hook({ hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command } });
-    await toasts(active).getByText(command, { exact: true }).waitFor();
-    assert.deepEqual(await lastNotification(), { title: 'Permission: Bash', body: command });
+    const script = 'grep -E "foo[a-z](bar|baz)" src && echo `pwd`';
+    await hook({ hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: script } });
+    await toasts(active).getByText(script, { exact: true }).waitFor();
+    assert.deepEqual(await lastNotification(), { title: 'Permission: Bash', body: script });
     await setFocused(active, true);
   });
 
