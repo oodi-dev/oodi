@@ -1055,13 +1055,16 @@ a fold, a history or a confirmation.
 
 Sorting uses the mean of the last 10 samples, and `settleOrder` moves a row only
 past one that has clearly less. Pass it the last ranks, and none after a change
-of the sort. Sessions become idle below 80% of the limits and leave at them. The
-selected session, an unfolded one and the busiest at first never fold away.
+of the sort or before the first sample. Sessions become idle below 80% of the
+limits and leave at them. The selected session, an unfolded one and the busiest
+at first never fold away. Nor do uncounted ones, or any while ports can't be
+read. Those already folded then stay, and their row says that ports are unknown.
 
 `useResourceTree` owns the folds, filter and selection. The first sample
 picks the session that starts unfolded, and later ones change no fold. If the
-selected row goes away, what contained it is selected, not a neighbor, so
-a second `x` can't reach another process. A new query selects its first match
+selected row goes away, what contained it is selected. If that is gone too, as
+with a filter, it is the nearest row above that is no process. So a second `x`
+can't reach another process. A new query selects its first match
 once and keeps folds of its own. Clearing it unfolds the way to the selection.
 
 The page is one container. Below 56rem (`@4xl`) the details go under the tree,

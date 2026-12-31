@@ -390,37 +390,36 @@ export function sortNodes(
 
 const IDLE = { cpu: 1, memory: 50 * MB };
 
+/** Fewer than this keep their rows. */
+const LEAST_IDLE = 3;
+
 /**
- * The sessions that only wait: under 1% CPU and 50 MB, without ports. They take a while below that to
- * become idle again, and one that `keep` names, which the user looks at, doesn't become it.
+ * The sessions that only wait, to fold into one row: under 1% CPU and 50 MB, without ports. They take
+ * a while below that to become idle again, and one that `keep` names, which the user looks at, doesn't
+ * become it. Nor does one while its ports or programs are unknown.
  */
 export function idleSessions(
   sessions: ResourceNode[],
   history: (LoadSample | null)[],
   portsKnown: boolean,
+  /** Those folded so far. */
   was: ReadonlySet<string>,
   keep: (node: ResourceNode) => boolean,
 ): ReadonlySet<string> {
-  return new Set(
-    sessions
-      .filter((node) => {
-        const { cpu, memory } = steadyLoad(history, node);
-        if (was.has(node.key)) return cpu < IDLE.cpu && memory < IDLE.memory && !node.ports.length;
-        const first = history.length <= 1;
-        const limit = first ? 1 : 0.8;
-        const quiet = cpu < IDLE.cpu * limit && memory < IDLE.memory * limit && !node.ports.length;
-        return quiet && (first || portsKnown) && !keep(node);
-      })
-      .map((node) => node.key),
-  );
+  const idle = sessions.filter((node) => {
+    if (node.ports.length || node.uncounted) return false;
+    const folded = was.has(node.key);
+    if (!folded && (!portsKnown || keep(node))) return false;
+    const { cpu, memory } = steadyLoad(history, node);
+    const limit = folded || history.length <= 1 ? 1 : 0.8;
+    return cpu < IDLE.cpu * limit && memory < IDLE.memory * limit;
+  });
+  return new Set(idle.length < LEAST_IDLE ? [] : idle.map((node) => node.key));
 }
-
-/** Fewer than this keep their rows. */
-const LEAST_IDLE = 3;
 
 export function foldIdle(sessions: ResourceNode[], idle: ReadonlySet<string>): ResourceNode[] {
   const members = sessions.filter((node) => idle.has(node.key));
-  if (members.length < LEAST_IDLE) return sessions;
+  if (!members.length) return sessions;
   const usage = emptyUsage();
   for (const node of members) addUsage(usage, node.usage);
   return [

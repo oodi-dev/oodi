@@ -25,7 +25,7 @@ const KINDS: Record<ResourceNode['kind'], string> = {
   window: 'Window',
   pane: 'Pane',
   process: 'Process',
-  idle: 'Under 1% CPU and 50 MB, without ports',
+  idle: 'Under 1% CPU and 50 MB',
   outside: 'Everything else',
 };
 
@@ -65,6 +65,7 @@ function useTopProcesses(node: ResourceNode, sort: ResourceSort, history: (LoadS
 export function ResourceDetails({
   node,
   history,
+  portsUnknown,
   sort,
   onSelect,
   onGo,
@@ -73,6 +74,7 @@ export function ResourceDetails({
   /** Another node needs another `key`. */
   node: ResourceNode;
   history: (LoadSample | null)[];
+  portsUnknown: boolean;
   sort: ResourceSort;
   /** Selects a process's row. */
   onSelect: (key: string) => void;
@@ -88,7 +90,10 @@ export function ResourceDetails({
   return (
     <div className="flex flex-col gap-5 p-4">
       <div className="flex flex-col gap-1">
-        <Text variant="supporting">{KINDS[node.kind]}</Text>
+        <Text variant="supporting">
+          {KINDS[node.kind]}
+          {node.kind === 'idle' && (portsUnknown ? ', ports unknown' : ', without ports')}
+        </Text>
         <Heading level={2} mono={!summary} className="wrap-anywhere">
           {node.label}
         </Heading>

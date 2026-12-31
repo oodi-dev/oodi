@@ -34,7 +34,7 @@ runs in each pane. The numbers are sums over everything below a row.
 - For CPU, 100% is one core. The small bars are the share of what all your
   panes use.
 - Three or more sessions that only wait, under 1% CPU and 50 MB of memory and
-  without ports, share one row.
+  without ports, share one row. Sessions that can't be counted keep their own.
 - **Outside panes** is everything else on the server: the system, other apps,
   oodi itself, and daemons that detached from the pane that started them.
 

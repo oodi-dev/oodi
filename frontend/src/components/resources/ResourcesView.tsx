@@ -137,6 +137,7 @@ export function ResourcesView({
   // A short window scrolls the page too, not just the list in it.
   const selectedKey = row?.node.key;
   useLayoutEffect(() => {
+    detailsRef.current?.scrollTo(0, 0);
     const page = rootRef.current;
     const selected = treeRef.current?.querySelector('[aria-selected="true"]')?.getBoundingClientRect();
     if (!page || !selected || page.scrollHeight <= page.clientHeight) return;
@@ -147,6 +148,12 @@ export function ResourcesView({
   }, [selectedKey]);
 
   const focusView = () => host?.focusView();
+  // Another row or a new reading can remove the focused control, and the page's keys with it.
+  useLayoutEffect(() => {
+    if (section === null || (document.activeElement && document.activeElement !== document.body)) return;
+    focusView();
+    updateFocus(null);
+  });
   const step = (by: number) => {
     const next = rows[Math.max(0, Math.min(rows.length - 1, index + by))];
     if (next) tree.select(next.node.key);
@@ -483,6 +490,7 @@ export function ResourcesView({
                   key={node.key}
                   node={node}
                   history={history}
+                  portsUnknown={!portsKnown}
                   sort={tree.sort}
                   onSelect={(key) => {
                     tree.reveal(key);

@@ -38,7 +38,7 @@ function Reading({ text, share }: { text: string; share: number }) {
 }
 
 function Ports({ node, unknown }: { node: ResourceNode; unknown: boolean }) {
-  if (unknown) return node.kind === 'process' || node.kind === 'idle' ? null : '?';
+  if (unknown) return node.kind === 'process' ? null : '?';
   if (node.kind === 'outside') return <Text variant="supporting">{node.usage.ports || ''}</Text>;
   const numbers = [...new Set(node.ports.map((port) => port.port))];
   return (
@@ -156,7 +156,7 @@ export function ResourceTable({
                   ) : (
                     <span aria-hidden className="w-4 shrink-0 pointer-coarse:w-6" />
                   )}
-                  <Text variant="inherit" mono={!summary} lines={1} className="max-w-full shrink-0">
+                  <Text variant="inherit" mono={!summary} lines={1}>
                     {node.label}
                   </Text>
                   {Agent && (
@@ -168,12 +168,13 @@ export function ResourceTable({
                   )}
                   {uncounted && (
                     <Tooltip content={UNCOUNTED}>
-                      <Text variant="supporting" className="shrink-0">
+                      <Text variant="supporting" lines={1}>
                         {uncounted}
                       </Text>
                     </Tooltip>
                   )}
-                  <Text variant="supporting" mono={!summary} lines={1}>
+                  {/* Only takes what the others leave. */}
+                  <Text variant="supporting" mono={!summary} lines={1} className="flex-1">
                     {node.kind === 'process' ? node.process?.command : node.detail}
                   </Text>
                 </div>

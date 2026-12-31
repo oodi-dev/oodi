@@ -38,21 +38,23 @@ export function useResourceTree(resources: Resources, history: (LoadSample | nul
   const sorted = useMemo(() => {
     const was = ranks.current.sort === sort ? ranks.current.ranks : new Map();
     const next = sortNodes(resources.sessions, sort, history, was);
-    ranks.current = { sort, ranks: next.ranks };
+    // Without readings the order means nothing, so the first ones sort exactly.
+    if (history.length) ranks.current = { sort, ranks: next.ranks };
     return next.nodes;
   }, [resources, history, sort]);
 
   // The busiest session starts unfolded.
-  const [first, setFirst] = useState<string | null>(null);
-  if (loaded && first === null) setFirst(sorted[0].key);
+  const [busiest, setBusiest] = useState<string | null>(null);
+  const first = busiest ?? (loaded ? sorted[0].key : null);
+  if (first !== busiest) setBusiest(first);
 
   const idle = useRef(NONE);
   const nodes = useMemo(() => {
     const keep = (node: ResourceNode) =>
       node.key === first || toggled.has(node.key) || (!!selectedKey && pathTo([node], selectedKey).length > 0);
-    idle.current = idleSessions(sorted, history, portsKnown, idle.current, keep);
+    idle.current = loaded ? idleSessions(sorted, history, portsKnown, idle.current, keep) : NONE;
     return [...foldIdle(sorted, idle.current), resources.outside];
-  }, [sorted, history, portsKnown, first, toggled, selectedKey, resources]);
+  }, [sorted, history, loaded, portsKnown, first, toggled, selectedKey, resources]);
 
   const filtering = query.trim() !== '';
   const filtered = useMemo(() => (filtering ? filterNodes(sorted, query) : null), [filtering, sorted, query]);
@@ -68,7 +70,11 @@ export function useResourceTree(resources: Resources, history: (LoadSample | nul
   let index = seeking ? rows.findIndex((row) => filtered?.matches.has(row.node.key)) : at(selectedKey);
   // A row that goes away or folds out of view selects what contained it.
   for (let i = last.current.path.length - 1; index < 0 && i >= 0; i--) index = at(last.current.path[i]);
-  if (index < 0) index = Math.min(last.current.index, rows.length - 1);
+  if (index < 0) {
+    index = Math.min(last.current.index, rows.length - 1);
+    // Never another process, which the next key could signal. The first row is none.
+    while (index > 0 && rows[index].node.kind === 'process') index--;
+  }
   const row = rows[index];
   const key = row?.node.key;
   // Without the filter, which hides some of what is in it.

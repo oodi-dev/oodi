@@ -10,6 +10,7 @@ import {
   loadHistory,
   pathTo,
   processesIn,
+  processKey,
   settleOrder,
   sortNodes,
   type LoadSample,
@@ -249,19 +250,57 @@ test('quiet sessions fold into one row, and come back only when clearly busy', (
   const folded = foldIdle(nodes, idle);
   expect(labels(folded)).toEqual(['busy', '3 idle sessions']);
   expect(folded[1].children).toHaveLength(3);
-  expect(foldIdle(nodes, new Set(['session:a', 'session:b']))).toBe(nodes);
+  expect(foldIdle(nodes, new Set())).toBe(nodes);
   // Between the limits, a session stays what it was.
   const between = history(at(0.9), at(0.9));
   expect(idleSessions(nodes, between, true, idle, none).size).toBe(3);
   expect(idleSessions(nodes, between, true, new Set(), none).size).toBe(0);
   expect(idleSessions(nodes, history(at(5), at(5)), true, idle, none).size).toBe(0);
-  // One the user looks at stays, as do all while the ports are unknown.
-  const quiet = history(at(0), at(0));
-  expect(idleSessions(nodes, quiet, true, new Set(), (node) => node.label === 'a').has('session:a')).toBe(false);
-  expect(idleSessions(nodes, quiet, false, new Set(), none).size).toBe(0);
-  // A port is worth showing.
+  // A port is worth showing, and two are too few to fold.
   const serving = build(sessions, at(0), [socket(1, 3000)]).sessions;
-  expect(idleSessions(serving, history(at(0)), true, new Set(), none).has('session:a')).toBe(false);
+  expect(idleSessions(serving, history(at(0)), true, idle, none).size).toBe(0);
+});
+
+test('a session the user looks at stays when others fold', () => {
+  const names = ['a', 'b', 'c', 'd'];
+  const sessions = sessionsOf(...names.map((name) => session(name, windowOf('main', [pane(name)]))));
+  const processes = names.flatMap((name, i) => [
+    proc(10 * i + 2, name, { cpu: 0, parent_pid: null }),
+    proc(10 * i + 3, name, { cpu: 0, parent_pid: 10 * i + 2 }),
+  ]);
+  const nodes = build(sessions, processes).sessions;
+  const quiet = history(processes, processes);
+  for (const key of ['session:a', processKey(processes[1])]) {
+    const keep = (node: ResourceNode) => pathTo([node], key).length > 0;
+    const two = idleSessions(nodes.slice(0, 2), quiet, true, new Set(), keep);
+    const three = idleSessions(nodes.slice(0, 3), quiet, true, two, keep);
+    expect(three.size).toBe(0);
+    const folded = idleSessions(nodes, quiet, true, three, keep);
+    expect([...folded]).toEqual(['session:b', 'session:c', 'session:d']);
+  }
+  // One already folded stays in its row.
+  const all = new Set(nodes.map((node) => node.key));
+  expect(idleSessions(nodes, quiet, true, all, () => true)).toEqual(all);
+});
+
+test('sessions with unknown ports or programs are not idle', () => {
+  const names = ['a', 'b', 'c', 'd'];
+  const sessions = sessionsOf(...names.map((name) => session(name, windowOf('main', [pane(name)]))));
+  const processes = names.map((name, i) => proc(i + 1, name, { cpu: 0 }));
+  const none = () => false;
+  const unread = build(sessions, processes, null).sessions;
+  expect(idleSessions(unread, history(processes), false, new Set(), none).size).toBe(0);
+  // Those that had none before stay folded.
+  const before = new Set(['session:a', 'session:b', 'session:c']);
+  expect(idleSessions(unread, history(processes, processes), false, before, none)).toEqual(before);
+  const uncounted = build(sessions, processes, [], ['a']).sessions;
+  const all = new Set(uncounted.map((node) => node.key));
+  for (const was of [new Set<string>(), all])
+    expect([...idleSessions(uncounted, history(processes), true, was, none)]).toEqual([
+      'session:b',
+      'session:c',
+      'session:d',
+    ]);
 });
 
 test('the filter keeps what contains a match', () => {

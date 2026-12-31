@@ -94,14 +94,14 @@ const base = () => ({
 });
 
 /** A page whose readings the test sends. */
-async function open(page: Page) {
+async function open(page: Page, { data = base(), held = false } = {}) {
   const server = {
-    data: base(),
+    data,
     open: 0,
     opened: 0,
     kills: [] as { type: string; pid: number; start_time: number; signal: string }[],
     socket: null as WebSocketRoute | null,
-    held: false,
+    held,
     at: 1_800_000_000,
     /** Sends a reading, `seconds` after the last. */
     send(seconds = 1) {
@@ -563,6 +563,123 @@ try {
     await page.setViewportSize({ width: 1440, height: 900 });
   });
 
+  await step('Tab to Go to, then keys and readings that remove it', async () => {
+    const toGo = async () => {
+      const go = details(page).getByRole('button', { name: /^Go to/ });
+      await tree(page).getByRole('button', { name: 'Memory', exact: true }).focus();
+      for (let i = 0; i < 40 && !(await hasFocus(go)); i++) await page.keyboard.press('Tab');
+      assert(await hasFocus(go));
+    };
+    await keys(page, ['g'], 'build');
+    await toGo();
+    await keys(page, ['j', 'j'], (await names(page))[2]!);
+    assert(await viewFocused(page));
+    await row(page, 'Claude Code').click();
+    await keys(page, ['l', 'j'], 'claude');
+    await toGo();
+    server.drop(301);
+    server.send();
+    await settled(page);
+    await poll(() => viewFocused(page));
+    assert.equal(await selected(page), 'Claude Code');
+    await keys(page, ['g', 'j'], 'dev');
+    server.data = base();
+    server.send();
+  });
+
+  await step('another row’s details start at the top, and readings leave them', async () => {
+    await page.setViewportSize({ width: 640, height: 600 });
+    const top = () => details(page).evaluate((el) => el.scrollTop);
+    await row(page, 'pane 0').click();
+    await keys(page, ['l', 'j'], 'cargo');
+    await pressKey(page, 'PageDown');
+    const scrolled = await top();
+    assert(scrolled > 0);
+    server.set(201, { cpu: 21 });
+    server.send();
+    await settled(page);
+    assert.equal(await top(), scrolled);
+    await pressKey(page, 'k');
+    assert.equal(await top(), 0);
+    await keys(page, ['g'], 'build');
+    await pressKey(page, 'PageDown');
+    assert((await top()) > 0);
+    await details(page).getByRole('table', { name: 'Top processes' }).getByText('rustc-0').click();
+    await settled(page);
+    assert.equal(await selected(page), 'rustc-0');
+    assert.equal(await top(), 0);
+    await page.setViewportSize({ width: 1440, height: 900 });
+  });
+
+  await step('a match that goes away selects no other process', async () => {
+    server.set(101, { name: 'worker', command: 'worker' });
+    server.set(201, { name: 'worker', command: 'worker' });
+    server.send();
+    // Either session's, while the other's still matches.
+    for (const [pid, session] of [[101, 'lone'], [201, 'build']] as const) {
+      await filter.fill('worker');
+      await page.keyboard.press('Enter');
+      const own = tree(page).locator(`[data-resource-row="process:${pid}:${1_700_000_000 + pid}"]`);
+      await own.click();
+      assert.equal(await own.getAttribute('aria-selected'), 'true');
+      server.drop(pid);
+      server.send();
+      await settled(page);
+      assert(!(await names(page)).includes(session));
+      assert.notEqual(await selected(page), 'worker');
+      await page.keyboard.press('x');
+      await settled(page);
+      assert.equal(await dialog.count(), 0);
+      server.data = base();
+      server.set(101, { name: 'worker', command: 'worker' });
+      server.set(201, { name: 'worker', command: 'worker' });
+      server.send();
+      await settled(page);
+    }
+    await page.keyboard.press('Escape');
+    server.data = base();
+    server.send();
+  });
+
+  await step('a long name leaves the other columns alone', async () => {
+    // Fold buttons are larger there.
+    const touch = await browser.newContext({ viewport: { width: 1440, height: 900 }, hasTouch: true, isMobile: true });
+    const page = await touch.newPage();
+    const id = listed.find((s) => s.name === 'lone')!.id;
+    const long = 'a-session-with-quite-a-long-name-for-its-column';
+    await api('POST', `/sessions/${id}/rename`, { name: long });
+    await api('POST', `/panes/${lone}/agent-status`, { state: 'working', agent: 'claude' });
+    const data = { ...base(), uncounted_panes: [lone, agent] };
+    data.ports!.push(listen(101, 15_175), listen(101, 15_176), listen(301, 18_001), listen(301, 18_002));
+    await open(page, { data });
+    await row(page, long).getByText('not counted').waitFor();
+    for (const width of [1440, 1280, 1100, 900, 820, 768]) {
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      const { spills, label, scrolls } = await row(page, long).evaluate((el) => {
+        const spills = [...el.closest('tbody')!.rows].flatMap((row) => {
+          const cell = row.cells[0].getBoundingClientRect();
+          return [...row.cells[0].querySelector('div')!.children]
+            .filter((part) => part.getBoundingClientRect().right > cell.right + 0.5)
+            .map((part) => part.textContent);
+        });
+        const list = el.closest('[role="group"]')!;
+        return {
+          spills,
+          label: el.querySelector('td div')!.children[1].getBoundingClientRect().width,
+          scrolls: list.scrollWidth - list.clientWidth,
+        };
+      });
+      await capture(page, `long-${width}`);
+      assert.deepEqual(spills, [], `${width}: parts of a name end in its cell`);
+      assert(label > 80, `${width}: the name keeps ${label}px`);
+      assert(scrolls <= 0, `${width}: the table fits`);
+    }
+    await api('POST', `/sessions/${id}/rename`, { name: 'lone' });
+    await api('DELETE', `/panes/${lone}/agent-status`);
+    await touch.close();
+  });
+
   await step('with nothing running, everything is outside', async () => {
     server.data.processes = server.data.processes.filter((p) => !p.pane_id);
     server.data.ports = [];
@@ -573,6 +690,63 @@ try {
   });
   assert.deepEqual(errors, []);
   await context.close();
+
+  await step('the first reading picks the busiest session, by however little', async () => {
+    const late = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await late.newPage();
+    const data = base();
+    data.processes = [proc(200, 1, 'fish', build, { cpu: 50 }), proc(100, 1, 'fish', lone, { cpu: 50.5 }), proc(101, 100, 'vite', lone)];
+    const server = await open(page, { data, held: true });
+    // The sessions are there before.
+    await waitForAsync(page, async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return useStore.getState().allSessions.length > 20;
+    });
+    await page.getByText('Loading resources…').waitFor();
+    await settled(page);
+    server.send();
+    await tree(page).waitFor();
+    await settled(page);
+    assert.deepEqual((await names(page)).slice(0, 3), ['lone', 'vite', 'build']);
+    assert.equal(await selected(page), 'lone');
+    await late.close();
+  });
+
+  await step('sessions fold as idle only when that is known, and never the selected one', async () => {
+    const quiet = await browser.newContext({ viewport: { width: 1440, height: 1100 } });
+    const page = await quiet.newPage();
+    const all = ((await api('GET', '/sessions')) as SessionSnapshot[]).map((s) => s.id);
+    const panes = (await Promise.all(all.map((id) => api('GET', `/sessions/${id}`) as Promise<SessionSnapshot>)))
+      .flatMap((s) => s.windows.flatMap((w) => w.panes.map((pane) => pane.id)));
+    const uncountedBut = (...counted: string[]) => panes.filter((id) => !counted.includes(id));
+    const data = { ...base(), ports: null, ports_error: 'Could not read network ports: test' };
+    const server = await open(page, { data });
+    const group = tree(page).locator('[data-resource-row="idle"]');
+    await tree(page).waitFor();
+    await settled(page);
+    assert.equal(await group.count(), 0, 'ports unknown from the start');
+    server.data = { ...base(), uncounted_panes: uncountedBut(idle[0], idle[1]) };
+    server.send();
+    await settled(page);
+    assert.equal(await group.count(), 0, 'programs not counted');
+    await row(page, 'idle-01').click();
+    for (const [counted, want] of [[3, null], [4, '3 idle sessions'], [5, '4 idle sessions']] as const) {
+      server.data.uncounted_panes = uncountedBut(...idle.slice(0, counted));
+      server.send();
+      await settled(page);
+      assert.equal(await selected(page), 'idle-01');
+      assert.equal(await group.count(), want ? 1 : 0);
+      if (want) await group.getByText(want).waitFor();
+    }
+    await group.click();
+    await details(page).getByText('Under 1% CPU and 50 MB, without ports').waitFor();
+    server.data.ports = null;
+    server.data.ports_error = 'Could not read network ports: test';
+    server.send();
+    await details(page).getByText('Under 1% CPU and 50 MB, ports unknown').waitFor();
+    assert.equal(await group.locator('td').nth(1).innerText(), '?');
+    await quiet.close();
+  });
 
   await step('the server’s own readings', async () => {
     const real = await browser.newContext({ viewport: { width: 1200, height: 800 } });
