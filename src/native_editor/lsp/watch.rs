@@ -248,9 +248,10 @@ pub(super) fn too_broad(root: &Path) -> bool {
 }
 
 impl RootWatch {
-    /// Starts watching in the background.
+    /// Starts watching in the background, and calls `on_started` once it does or fails to.
     pub fn start(
         root: &Path,
+        on_started: impl FnOnce() + Send + 'static,
         on_change: impl Fn(Vec<(PathBuf, u8)>) + Send + 'static,
     ) -> Option<Self> {
         if too_broad(root) {
@@ -260,7 +261,12 @@ impl RootWatch {
         let root = root.to_path_buf();
         let task = tokio::spawn(async move {
             let (tx, mut rx) = mpsc::unbounded_channel::<(PathBuf, u8)>();
-            let started = tokio::task::spawn_blocking(move || Watching::start(root, tx)).await;
+            let started = tokio::task::spawn_blocking(move || {
+                let watching = Watching::start(root, tx);
+                on_started();
+                watching
+            })
+            .await;
             #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
             let Ok(Some(mut watching)) = started
             else {

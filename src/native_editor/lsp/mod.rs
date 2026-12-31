@@ -1172,7 +1172,7 @@ enum Answer {
     Reply(Value),
     /// `workspace/applyEdit`, answered once files load.
     ApplyEdit,
-    /// Answered later (a prompt), or not at all (the server is gone).
+    /// Answered later (a prompt, a watch starting), or not at all (the server is gone).
     Later,
 }
 
@@ -1277,6 +1277,16 @@ impl super::Hub {
                 server.send(reply);
             }
         });
+    }
+
+    /// The watch a server registered for has begun, or can't.
+    fn lsp_watching(&self, id: u64, generation: u32, reply: Value) {
+        let inner = self.inner.lock().unwrap();
+        if let Some(server) = inner.lsp.servers.get(&id) {
+            if server.generation == generation {
+                server.send(reply);
+            }
+        }
     }
 
     fn lsp_files_changed(&self, id: u64, generation: u32, changes: Vec<(PathBuf, u8)>) {
@@ -1611,9 +1621,16 @@ impl Inner {
                 }
                 if !server.watchers.is_empty() && server.root_watch.is_none() {
                     let generation = server.generation;
-                    server.root_watch = watch::RootWatch::start(&server.root, move |changes| {
-                        super::hub().lsp_files_changed(id, generation, changes)
-                    });
+                    let reply = response(rid.clone(), Value::Null);
+                    server.root_watch = watch::RootWatch::start(
+                        &server.root,
+                        // Once answered, the server relies on hearing of every change.
+                        move || super::hub().lsp_watching(id, generation, reply),
+                        move |changes| super::hub().lsp_files_changed(id, generation, changes),
+                    );
+                    if server.root_watch.is_some() {
+                        return Answer::Later;
+                    }
                 }
                 response(rid, Value::Null)
             }

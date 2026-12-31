@@ -175,7 +175,8 @@ try {
   await page.locator('.cm-git-blame', { hasText: 'Ada, just now · Add f' }).waitFor();
   await page.keyboard.press('ArrowDown');
   await page.locator('.cm-git-blame', { hasText: 'Uncommitted changes' }).waitFor();
-  // A commit from outside oodi changes it in place.
+  // A commit from outside oodi changes it in place. A slow hook separates the index's change from the commit's.
+  writeFileSync(path.join(repo, '.git/hooks/commit-msg'), '#!/bin/sh\nsleep 1\n', { mode: 0o755 });
   git('commit', '-q', '-m', 'Shout');
   await page.locator('.cm-git-blame', { hasText: 'Ada, just now · Shout' }).waitFor();
   // And the full commit in a tooltip.
