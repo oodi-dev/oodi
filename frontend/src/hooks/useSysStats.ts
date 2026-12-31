@@ -29,6 +29,8 @@ const WS_URL = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.ho
 const RECONNECT_MS = 2000;
 /** How long the socket outlives its last reader, so a remount keeps it. */
 const LINGER_MS = 1000;
+/** Seconds without a frame that a busy page or server can cause. */
+const LATE_S = 10;
 
 // Shared by every reader, so each frame is one sample. The nav reads it on every
 // page, so the history fills while Resources is closed.
@@ -63,8 +65,9 @@ function start(): () => void {
       try {
         const stats = JSON.parse(e.data) as SysStats;
         const now = Date.now();
-        // A late frame is no gap, but a new connection can follow one.
-        const lost = snapshot.live ? 0 : Math.round((now - lastFrame) / 1000) - 1;
+        // A late frame is no gap. A new connection can follow one, and so can the same after sleep.
+        const missed = Math.round((now - lastFrame) / 1000) - 1;
+        const lost = snapshot.live && missed < LATE_S ? 0 : missed;
         lastFrame = now;
         const network = addSample(snapshot.network, { rx: stats.net_rx, tx: stats.net_tx }, lost);
         update({ stats, live: true, network });

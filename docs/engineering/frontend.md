@@ -1069,9 +1069,10 @@ The strip at the top has two sources. The CPU and Memory bars split what
 `useSysStats`. `lib/sysStats.ts` lays out the plots of the cores and the
 network on the 3px grid of `ui/dots.ts`, and `StatPlot` draws them. In the network
 plot every dot shows: sent above the middle row and received below it, as lit
-lines over half lit areas. Seconds between two connections stay unlit. Memory
-and swap use 1024-based units, disk and network decimal ones. When the socket
-drops, the last frame stays a level dimmer, without readings.
+lines over half lit areas. Seconds between two connections stay unlit, and so do
+those asleep, which a connection to the same computer outlives. Memory and swap
+use 1024-based units, disk and network decimal ones. When the socket drops, the
+last frame stays a level dimmer, without readings.
 
 The page is one container. Below 80rem (`@7xl`) Cores, Network and Disk go
 under the two bars. The tree keeps a minimum height, whatever wraps above it,

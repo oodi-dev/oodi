@@ -891,6 +891,34 @@ try {
     await quiet.close();
   });
 
+  await step('the network plot shows sleep as a gap, even if the connection outlives it', async () => {
+    const laptop = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await laptop.newPage();
+    await page.clock.install();
+    const { machine } = await open(page);
+    await tree(page).waitFor();
+    // Columns with a sample have a dot in the middle row.
+    const sampled = async () => {
+      await settled(page);
+      const half = await page.locator('[data-dot-plot="network"] [data-level="half"]').getAttribute('d');
+      return [...half!.matchAll(/M([\d.]+) 16\.5h/g)].map(([, x]) => (Number(x) - 1.5) / 3);
+    };
+    machine.send();
+    machine.send();
+    const awake = await sampled();
+    assert(awake.length >= 3 && awake.includes(51), `${awake}`);
+    const { opened } = machine;
+    await page.clock.fastForward(3_600_000);
+    machine.send();
+    assert.deepEqual(await sampled(), [52]);
+    assert.equal(machine.opened, opened, 'on the same connection');
+    // A frame a few seconds late is no gap.
+    await page.clock.fastForward(4000);
+    machine.send();
+    assert.deepEqual(await sampled(), [51, 52]);
+    await laptop.close();
+  });
+
   await step('the server’s own readings', async () => {
     const real = await browser.newContext({ viewport: { width: 1200, height: 800 } });
     const page = await real.newPage();
