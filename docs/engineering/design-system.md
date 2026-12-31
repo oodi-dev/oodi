@@ -539,9 +539,9 @@ Use `dotPath` and `dotStroke` from `ui/dots.ts` for the same round caps as the m
 
 Progress plots start with their dots off until they first come into view. Then the
 lit ones turn over from the left. A `ProgressBar` takes 420ms. With `segmented`,
-as in `EpicProgress` and `TaskProgress`, each segment is a display of its own:
-all start together at their left edges and end together after 200ms, whatever
-their widths. A blank column separates two segments. Plots that come into view
+as in `EpicProgress`, `TaskProgress` and `UsageBar`, each segment is a display
+of its own: all start together at their left edges and end together after 200ms,
+whatever their widths. A blank column separates two segments. Plots that come into view
 together follow each other by 60ms from the top (`ui/firstView.ts`). Later changes
 turn only the dots that differ. `ui/plotTurns.ts` reads the dots from the SVG and
 draws them on a canvas while they turn. Turning motion off on the way shows the
