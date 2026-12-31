@@ -223,7 +223,7 @@ and plan limits. Recent and plan limits render their own dividers only
 when present. When the space above pinned status is too short for all seven
 Recent links, navigation uses 6px around its dividers and removes row gaps.
 With one-row stats the scroll fade shortens to 8px. At 600px high,
-five full Recent rows fit above the fade, four with a pinned account. Below
+four full Recent rows fit above the fade, three with a pinned account. Below
 480px the full meters scroll with the list. In drawers at least 600px wide
 and at most 500px high, pages and Recent share a scroller in two columns.
 Below 480px high the drawer uses small navigation items above Recent so
@@ -1038,6 +1038,38 @@ manual scrolling. Scrolling back to a visible selection resumes tracking.
 Only explicit navigation to the same row bumps `rowReveal` in `fileStore`,
 so another `G` reveals it and canceling a confirmation leaves it alone.
 
+## Resources
+
+`/resources` (`components/resources/`) shows what `/ws/processes` sends as a
+tree. `useResources` opens the socket through `useProcessSocket` with its own
+`publish` and keeps the last snapshot and 60 samples in React state, so it
+ends with the page and shares nothing with the process viewer's store.
+
+`lib/resources.ts` has the logic without React. `buildResources` joins the
+pushed sessions and the snapshot. A lone window or pane has no row, and its
+parent takes over its agent, directory and processes. The oldest root process
+of a pane is its shell, which the pane's row stands for. Processes in no
+listed pane sum up to Outside panes, so the totals add up. Rows of processes
+are keyed by PID and start time, so a reused PID never inherits a selection,
+a fold, a history or a confirmation.
+
+Sorting uses the mean of the last 10 samples, and `settleOrder` moves a row only
+past one that has clearly less. Pass it the last ranks, and none after a change
+of the sort. Sessions become idle below 80% of the limits and leave at them. The
+selected session, an unfolded one and the busiest at first never fold away.
+
+`useResourceTree` owns the folds, filter and selection. The first sample
+picks the session that starts unfolded, and later ones change no fold. If the
+selected row goes away, what contained it is selected, not a neighbor, so
+a second `x` can't reach another process. A new query selects its first match
+once and keeps folds of its own. Clearing it unfolds the way to the selection.
+
+The page is one container. Below 56rem (`@4xl`) the details go under the tree,
+and the table drops the small bars, then disk, then ports by its own
+width. Ports have no Open button, as the [browser surface](browser.md) can't be
+given an address from outside. Phones have no such page: `phoneRoute` leads to
+Now.
+
 ## Frontend lifetime and routing
 
 `useControlSocket.ts` applies [task and workspace updates](tasks.md) by ID.
@@ -1120,14 +1152,14 @@ selected.
 
 Pages and windows share one frame (`AppFrame.tsx`). `/needs-you`,
 `/epics[/<id>]`, `/tasks[/<id>]`, `/workspaces[/<id>]`,
-`/live`, and `/usage` show a page
+`/live`, `/usage`, and `/resources` show a page
 (`PagesView.tsx`, `lib/views.ts`: `PAGES`, `parsePagePath`) in place of the
 session pool (`WindowView.tsx`), which stays mounted with every pane hidden and suspended; the
 pages stay mounted once shown. Windows stay at `/s/<session>/w/<window>`. An
 unknown path under a page's goes to the page shown last. The side nav's
 header, `footer` (`FrameStatus`: `TailscaleButton`, `ReconnectingIndicator`,
 `SysStatBar`), and its one list (`AppNav.tsx`) are the same everywhere:
-Go to and Commands open dialogs, then come the six pages in `PAGES` order,
+Go to and Commands open dialogs, then come the seven pages in `PAGES` order,
 Sessions, and Recent. `NavSection` names each group. Only Recent
 has a visible heading. The rail groups its Recent button with Sessions.
 Needs you keeps its amber badge on the rail icon. Tasks shows

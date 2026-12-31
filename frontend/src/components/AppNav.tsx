@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, type CSSProperties, type MouseEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
+  Activity,
   ChartColumn,
   Check,
   CircleAlert,
@@ -46,9 +47,10 @@ const PAGE_ICONS: Record<PageName, LucideIcon> = {
   workspaces: FolderGit2,
   live: MonitorPlay,
   usage: ChartColumn,
+  resources: Activity,
 };
 
-/** Each page's count: what it lists that is still open; Usage has none. */
+/** Each page's count: what it lists that is still open; Usage and Resources have none. */
 function usePageCounts(): Partial<Record<PageName, number>> {
   const needsYou = useStore((s) => needsYouItems(s.tasks, s.allSessions).count);
   const epics = useStore((s) => s.epics.filter((epic) => epic.state !== 'closed').length);

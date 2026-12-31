@@ -27,6 +27,7 @@ Most default keys match tmux. oodi uses `Ctrl+A` for the prefix. Set
 | `w`     | choose-tree | recent windows (live thumbnails)                  |
 | `s`     | choose-tree | Go to: epics, tasks, sessions, windows, and panes |
 | `t`     | clock       | process viewer                                    |
+| `r`     | refresh     | the [Resources](../features/resources.md) page    |
 | `f`     | find-window | file browser                                      |
 | `m`     | mark pane   | LaTeX overlay                                     |
 | `[`     | copy mode   | opens scrollback in the [configured editor](../features/editors.md#capturing-a-pane) |
@@ -82,5 +83,5 @@ Rebind any of them under [`[keys]`](../configuration/keybindings.md).
   `select-layout-*`, not `split-window -h` or `resize-pane -R 5`. From a shell,
   the [`oodi` command](../automation/cli.md) has a subset of tmux's.
 - `d` detach, `!` break-pane, `.` move-window, `'` select window by prompt,
-  `i` display message, `r` refresh, `C-o` rotate, `M-1`..`M-5` layouts.
+  `i` display message, `C-o` rotate, `M-1`..`M-5` layouts.
 - `bind-key`, `set-option` and a `.tmux.conf`; configuration is `config.toml`.

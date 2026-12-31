@@ -249,6 +249,7 @@ const SHARED_ACTIONS: &[&str] = &[
     "page-sessions",
     "page-live",
     "page-usage",
+    "page-resources",
     "command-palette",
     "list-keys",
     "toggle-key-overlay",
@@ -2902,6 +2903,7 @@ const DEFAULT_BINDS: &[(&str, &str)] = &[
     ("f", "file-browser"),
     ("g", "git-view"),
     ("t", "process-view"),
+    ("r", "page-resources"),
     ("e", "editor"),
     ("b", "browser"),
     ("A", "new-chat"),
@@ -5559,6 +5561,10 @@ opencode-args = ["--auto"]"#
         assert!(has(&defaults.page_binds, ":", "command-palette"));
         assert!(!defaults.page_binds.iter().any(|b| b.action == "editor"));
         assert!(!defaults.binds.iter().any(|b| b.action == "page-tasks"));
+        // Resources is the one page with a default key in windows too.
+        for binds in [&defaults.binds, &defaults.page_binds] {
+            assert!(has(binds, "r", "page-resources"));
+        }
         assert!(defaults.shared_actions.iter().any(|a| a == "page-tasks"));
         assert!(!defaults.shared_actions.iter().any(|a| a == "editor"));
         assert!(defaults.page_actions.iter().any(|a| a == "new-task"));

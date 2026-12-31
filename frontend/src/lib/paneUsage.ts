@@ -36,11 +36,11 @@ interface PanePort {
 /** The lowest default client port: Linux's; macOS and Windows start higher. */
 const EPHEMERAL_PORTS_START = 32768;
 
-const UNCOUNTED = "Git Bash and WSL programs aren't the shell's Windows children, so they aren't counted";
+export const UNCOUNTED = "Git Bash and WSL programs aren't the shell's Windows children, so they aren't counted";
 
-const emptyUsage = (): Usage => ({ cpu: 0, memory: 0, diskRead: 0, diskWrite: 0, processes: 0, ports: 0 });
+export const emptyUsage = (): Usage => ({ cpu: 0, memory: 0, diskRead: 0, diskWrite: 0, processes: 0, ports: 0 });
 
-function addUsage(total: Usage, usage: Usage) {
+export function addUsage(total: Usage, usage: Usage) {
   total.cpu += usage.cpu;
   total.memory += usage.memory;
   total.diskRead += usage.diskRead;
@@ -49,8 +49,26 @@ function addUsage(total: Usage, usage: Usage) {
   total.ports += usage.ports;
 }
 
+export const processUsage = (process: ProcessInfo): Usage => ({
+  cpu: process.cpu,
+  memory: process.memory,
+  diskRead: process.disk_read,
+  diskWrite: process.disk_write,
+  processes: 1,
+  ports: 0,
+});
+
+export const socketAddress = (address: string, port: number) =>
+  `${address.includes(':') ? `[${address}]` : address}:${port}`;
+
 function portLabel({ protocol, address, port }: PanePort): string {
-  return `${protocol} ${address.includes(':') ? `[${address}]` : address}:${port}`;
+  return `${protocol} ${socketAddress(address, port)}`;
+}
+
+/** Whether a socket waits for others to connect. Nothing tells a UDP server from a client but its port. */
+export function isListening(socket: PortInfo): boolean {
+  // Client sockets (DNS, QUIC) are bound too, and come and go.
+  return socket.protocol === 'UDP' ? socket.local_port < EPHEMERAL_PORTS_START : socket.state === 'LISTEN';
 }
 
 /** Listening sockets per pane, one per address however many processes share it. */
@@ -58,9 +76,7 @@ function panePorts(ports: PortInfo[], processes: ProcessInfo[]): Map<string, Pan
   const byPid = new Map(processes.map((process) => [process.pid, process]));
   const groups = new Map<string, Map<string, PanePort>>();
   for (const socket of ports) {
-    if (socket.protocol === 'TCP' && socket.state !== 'LISTEN') continue;
-    // Client sockets (DNS, QUIC) are bound too, and come and go.
-    if (socket.protocol === 'UDP' && socket.local_port >= EPHEMERAL_PORTS_START) continue;
+    if (!isListening(socket)) continue;
     const process = socket.pid === null ? undefined : byPid.get(socket.pid);
     if (!process?.pane_id) continue;
     const pane = groups.get(process.pane_id) ?? new Map<string, PanePort>();
@@ -108,14 +124,7 @@ export function buildUsageRows(
     if (!process.pane_id) continue;
     const usage = byPane.get(process.pane_id) ?? emptyUsage();
     byPane.set(process.pane_id, usage);
-    addUsage(usage, {
-      cpu: process.cpu,
-      memory: process.memory,
-      diskRead: process.disk_read,
-      diskWrite: process.disk_write,
-      processes: 1,
-      ports: 0,
-    });
+    addUsage(usage, processUsage(process));
   }
   const socketsByPane = panePorts(ports, processes);
 

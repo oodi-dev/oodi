@@ -300,7 +300,7 @@ try {
           assert.match(overflow.mask, /linear-gradient/);
           if (collapsed) assert.equal(overflow.scrollbar, 'none');
         }
-        for (const name of ['usage', 'sessions']) {
+        for (const name of ['resources', 'sessions']) {
           await page.locator(`[data-nav-page="${name}"]`).click({ trial: true, timeout: 3000 });
         }
       }

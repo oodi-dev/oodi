@@ -35,6 +35,7 @@ import { AgentUsageView } from './AgentUsageView';
 import { TasksView, useTasksLayout, type TasksLayout } from './tasks/TasksView';
 import { WorkspacesView } from './tasks/WorkspacesView';
 import { EpicsView } from './tasks/EpicsView';
+import { ResourcesView } from './resources/ResourcesView';
 import { useSelectedRowInView } from '../hooks/useSelectedRowInView';
 import { PageKeysContext, usePageKeys, type PageKeysHost, type ShownPageKeys } from '../hooks/usePageKeys';
 import clsx from 'clsx';
@@ -442,7 +443,7 @@ function useAccountChanges(): number {
   return changes;
 }
 
-/** The pages: Needs you, Epics, Tasks, Workspaces, Live agents (with live mirrors of the ones chosen), and Usage. */
+/** The pages: Needs you, Epics, Tasks, Workspaces, Live agents (with live mirrors of the ones chosen), Usage, and Resources. */
 export function PagesView(props: Props) {
   return <MemberPages key={useAccountChanges()} {...props} />;
 }
@@ -1837,6 +1838,11 @@ function MemberPages({ route, send, request }: Props) {
             {view === 'usage' && open && (
               <div id="page-usage" data-tab-panel role="region" aria-label="Usage" className="relative h-full">
                 <AgentUsageView />
+              </div>
+            )}
+            {view === 'resources' && open && (
+              <div id="page-resources" data-tab-panel role="region" aria-label="Resources" className="h-full">
+                <ResourcesView send={send} onGoToPane={goToPane} />
               </div>
             )}
           </div>

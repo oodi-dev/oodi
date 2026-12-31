@@ -462,6 +462,9 @@ try {
     assert(Math.abs(off) <= 2, `${name} is ${off}px off center`);
   };
   await page.keyboard.press('Tab');
+  await page.getByRole('treegrid', { name: 'Resources by session' }).waitFor();
+  assert.equal(await selectedView(), 'resources');
+  await page.keyboard.press('Tab');
   await centered('Nothing needs you');
   assert.equal(await selectedView(), 'needs-you');
   await page.keyboard.press('Tab');
@@ -497,6 +500,8 @@ try {
   assert.equal(await selectedView(), 'epics');
   await page.keyboard.press('Shift+Tab');
   await page.getByRole('heading', { name: 'Nothing needs you' }).waitFor();
+  await page.keyboard.press('Shift+Tab');
+  await page.getByRole('treegrid', { name: 'Resources by session' }).waitFor();
   await page.keyboard.press('Shift+Tab');
   await page.getByRole('heading', { name: 'No usage received yet' }).waitFor();
   await page.keyboard.press('Shift+Tab');
@@ -1429,12 +1434,12 @@ try {
     };
     await counts.waitFor();
     await arm();
-    assert.deepEqual(await keys.allTextContents(), ['s', ':', 'n', 'e', 't', 'w', 'l', 'u', 'a']);
+    assert.deepEqual(await keys.allTextContents(), ['s', ':', 'n', 'e', 't', 'w', 'l', 'u', 'r', 'a']);
     await page.keyboard.press('a');
     await page.locator('[data-pages-view]').waitFor({ state: 'detached' });
     await counts.waitFor();
     await arm();
-    assert.deepEqual(await keys.allTextContents(), ['s', ':', 'a']);
+    assert.deepEqual(await keys.allTextContents(), ['s', ':', 'a', 'r']);
     assert.equal(await liveLink.locator('kbd').textContent(), 'a');
     assert(await nav.locator('[data-page-count="sessions"]').isVisible());
     await page.keyboard.press('Escape');
@@ -1464,7 +1469,7 @@ try {
       );
   assert.deepEqual(
     (await navItems()).map((name) => name!.split(',')[0]),
-    ['Go to', 'Commands', 'Needs you', 'Epics', 'Tasks', 'Workspaces', 'Live agents', 'Usage', 'Sessions'],
+    ['Go to', 'Commands', 'Needs you', 'Epics', 'Tasks', 'Workspaces', 'Live agents', 'Usage', 'Resources', 'Sessions'],
   );
   for (const name of ['Panes', 'Agents', 'Switch session', 'Recent windows', 'New session'])
     assert.equal(await nav.getByRole('link', { name, exact: true }).or(nav.getByRole('button', { name, exact: true })).count(), 0, name);
@@ -1472,7 +1477,7 @@ try {
   assert.equal(await nav.locator('a[href^="/s/"]:not([data-recent-item])').count(), 1);
   const recentShown = await nav.locator('[data-recent-item]').count();
   assert(recentShown > 0 && recentShown <= 7, `Recent lists ${recentShown}`);
-  await step('a short sidebar leaves five full Recent links above the meters', async () => {
+  await step('a short sidebar leaves four full Recent links above the meters', async () => {
     const saved = await page.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       const saved = localStorage.getItem('oodi-recent');
@@ -1493,7 +1498,7 @@ try {
     await stats.getByRole('meter', { name: 'Memory' }).hover();
     await page.getByRole('tooltip').filter({ hasText: /^Memory: / }).waitFor();
     await page.mouse.move(500, 300);
-    assert(await fullRecentRows(page) >= 5, 'five full Recent links at 600px');
+    assert(await fullRecentRows(page) >= 4, 'four full Recent links at 600px');
     for (const height of [699, 700, 720, 759]) {
       await page.setViewportSize({ width: 1280, height });
       await settled(page);
@@ -1704,6 +1709,7 @@ try {
     ['tasks', '/tasks', 'Tasks'],
     ['workspaces', '/workspaces', 'Workspaces'],
     ['usage', '/usage', 'Usage'],
+    ['resources', '/resources', 'Resources'],
     ['live', '/live', 'Live agents'],
   ] as const) {
     await nav.locator(`a[data-nav-page="${name}"]`).click();
@@ -1818,7 +1824,7 @@ try {
   await expanded(false);
   assert.deepEqual(
     (await navItems()).map((name) => name!.split(/[,·]/)[0].trim()),
-    ['Go to', 'Commands', 'Needs you', 'Epics', 'Tasks', 'Workspaces', 'Live agents', 'Usage', 'Sessions'],
+    ['Go to', 'Commands', 'Needs you', 'Epics', 'Tasks', 'Workspaces', 'Live agents', 'Usage', 'Resources', 'Sessions'],
   );
   await nav.getByRole('button', { name: 'Recent', exact: true }).waitFor();
   assert.equal(await nav.locator('[data-recent-item]:visible').count(), 0, 'the rail shows individual places');
@@ -1974,12 +1980,12 @@ try {
     await page.keyboard.press('Control+a');
     await page.keyboard.press(key);
   };
-  // Usage is the last page. Keep the entire link clear of the scroll fades and fixed controls.
-  const expectUsageInView = async () => {
+  // Resources is the last page. Keep the entire link clear of the scroll fades and fixed controls.
+  const expectLastInView = async () => {
     await settled(page);
     await waitForAsync(page, () => {
       const body = document.querySelector('.btm-nav-body')!.parentElement!;
-      const link = body.querySelector('[data-nav-page="usage"][aria-current="page"]');
+      const link = body.querySelector('[data-nav-page="resources"][aria-current="page"]');
       if (!link) return false;
       const view = body.getBoundingClientRect();
       const row = link.getBoundingClientRect();
@@ -2017,19 +2023,19 @@ try {
     await expanded(expand);
     await page.setViewportSize({ width: 1150, height: 530 });
     await settled(page);
-    await prefixKey('u');
-    await page.waitForURL(/\/usage$/);
-    await expectUsageInView();
+    await prefixKey('r');
+    await page.waitForURL(/\/resources$/);
+    await expectLastInView();
     // Changing counts on the rail must preserve the scroll position.
     for (const height of expand ? [330] : [330, 450]) {
       await page.setViewportSize({ width: 900, height });
-      await expectUsageInView();
-      assert(await navBody.evaluate((body) => body.scrollTop > 0), 'Usage requires scrolling in a short window');
+      await expectLastInView();
+      assert(await navBody.evaluate((body) => body.scrollTop > 0), 'Resources requires scrolling in a short window');
       if (!expand) {
         // Followed while it hasn't been scrolled away from.
         for (const count of [100, 0]) {
           await runningTasks(count);
-          await expectUsageInView();
+          await expectLastInView();
         }
       }
       // A reconnect indicator changes the scrollable content height before the user scrolls.
@@ -2057,7 +2063,7 @@ try {
         });
       }
       await page.setViewportSize({ width: 1440, height: 900 });
-      await expectUsageInView();
+      await expectLastInView();
     }
     await pageLink('live').click();
     await page.waitForURL(/\/live$/);

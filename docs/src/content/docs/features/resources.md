@@ -1,0 +1,77 @@
+---
+title: "Resources"
+sidebar:
+  order: 8
+---
+
+The Resources page shows what your sessions use: CPU, memory, disk, and
+ports, down to the single process. Use it to find what keeps the server busy,
+which window holds a port, or a process to stop.
+
+Open **Resources** in the [side nav](../agents/index.md#side-nav-and-pages),
+press `<prefix> + r`, or go to `/resources`. It isn't on phones.
+
+## CPU and memory in use
+
+The two bars at the top show the whole server. Each is split into the
+selected row, the other panes, everything outside your panes, and what is
+free.
+
+Memory is the resident memory of all processes. Memory that several
+processes share counts once for each, so the sum can be more than is really
+in use.
+
+## Sessions, windows, panes, and processes
+
+The tree has one row per session. Unfold it for its windows, panes, and what
+runs in each pane. The numbers are sums over everything below a row.
+
+- A session with a single window, or a window with a single pane, shows its
+  name beside the parent's instead of in a row of its own.
+- A pane's row stands for its shell too. The processes below it are what the
+  shell runs.
+- A pane with an agent shows the agent's icon.
+- For CPU, 100% is one core. The small bars are the share of what all your
+  panes use.
+- Three or more sessions that only wait, under 1% CPU and 50 MB of memory and
+  without ports, share one row.
+- **Outside panes** is everything else on the server: the system, other apps,
+  oodi itself, and daemons that detached from the pane that started them.
+
+Numbers refresh every second and ports every 3 seconds. The busiest rows come
+first. Click a column to sort by it instead. Rows change places only when one
+clearly uses more than another for a few seconds.
+
+The filter finds names, commands, directories, agents, PIDs, and ports, such
+as `5174` or `:5174`.
+
+Programs in [sandboxed sessions](sandbox.md), and on Windows in Git Bash and
+WSL panes, aren't counted. On Windows, such panes say so.
+
+## Details
+
+The selected row's details are on the right, or below the tree in a narrow
+window: its CPU and memory over the last minute, disk reads and writes, its
+ports with their addresses, and its busiest processes. Click a process to
+select it in the tree.
+
+**Go to** opens the session, window, or pane. A process also has its PID,
+parent, running time, and command, and **Terminate** asks it to exit.
+
+## Keys
+
+| Key                     | Action                                              |
+| ----------------------- | --------------------------------------------------- |
+| `j` / `k`, Down / Up    | Move                                                |
+| `h` / `l`, Left / Right | Fold / unfold, or go to the row above / below       |
+| `Space`                 | Fold or unfold                                      |
+| `g` / `G`               | First / last row                                    |
+| `Ctrl+D` / `Ctrl+U`     | Half a page down / up                               |
+| `Enter`                 | Go to the session, window, or pane                  |
+| `/`                     | Filter. `Enter` goes to the results, `Esc` clears it |
+| `s`                     | Sort by CPU, memory, disk, or name                  |
+| `x` / `X`               | Terminate / kill the process (asks first)           |
+| Page Down / Page Up     | Scroll the details                                  |
+
+The [process viewer](process-viewer.md) lists every process and socket on the
+server, also those outside your panes.

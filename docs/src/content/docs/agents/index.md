@@ -212,7 +212,7 @@ use the same shapes.
 These marks stay still. In **Needs you**, look for the exclamation mark
 beside questions and the cross beside errors.
 
-Each page but Usage has a count of what it holds that's still open:
+Each page but Usage and Resources has a count of what it holds that's still open:
 
 | Page                       | Shows                                                    | Count                       |
 | -------------------------- | -------------------------------------------------------- | --------------------------- |
@@ -222,6 +222,7 @@ Each page but Usage has a count of what it holds that's still open:
 | [Workspaces](workspaces.md) | Worktrees oodi set up for tasks, planners, and you     | Active workspaces           |
 | [Live agents](#live-agents) | Every agent, with live tiles of the ones you pick       | Agents                      |
 | [Usage](usage.md)          | Tokens, cost, and plan limits                            |                             |
+| [Resources](../features/resources.md) | CPU, memory, disk, and ports by session, window, pane, and process |        |
 
 ### Location bar
 
@@ -325,6 +326,7 @@ can bookmark one:
 | `/workspaces/<id>`   | One workspace                           |
 | `/live`              | Live agents                             |
 | `/usage`             | Usage and plan limits                   |
+| `/resources`         | CPU, memory, disk, and ports in use     |
 
 `start-view = "page"` opens the page you showed last (Tasks at first) when
 the address names no session or page, such as when you open oodi at `/`.
@@ -342,7 +344,8 @@ sections (its list and the selected item's details) once one has focus.
 Past the last section, it goes on to the next page.
 
 These keys mean the same on every page that has them, but for Live agents,
-whose `o`, `h`, and `r` are older and stay its own (see [below](#live-agents)):
+whose `o`, `h`, and `r` are older and stay its own (see [below](#live-agents)),
+and Resources, where `h` folds and `g` goes to the first row:
 
 | Key | Action |
 | --- | --- |
@@ -369,6 +372,7 @@ Each page lists its own:
 | Workspaces | [Workspaces](workspaces.md#keys) |
 | Live agents | [Below](#live-agents) |
 | Usage | [Usage](usage.md#keys) |
+| Resources | [Resources](../features/resources.md#keys) |
 | The New dialog | [Creating tasks, epics, and workspaces](#creating-tasks-epics-and-workspaces) |
 
 The prefix keys that go to a page or create something are in

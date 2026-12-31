@@ -399,7 +399,7 @@ try {
   // Esc gives the keyboard back to the view, whose Tab hint changes the page.
   await page.keyboard.press('Escape');
   await settled(page);
-  for (const next of ['needs-you', 'epics', 'tasks', 'workspaces', 'live', 'usage']) {
+  for (const next of ['resources', 'needs-you', 'epics', 'tasks', 'workspaces', 'live', 'usage']) {
     await page.locator('[data-page-hints]').getByText('next page', { exact: true }).click();
     assert.equal(await selectedView(), next);
   }
@@ -618,7 +618,7 @@ try {
     stops.forEach((stop, i) => assert.match(stop, expected[i]));
     // Tab's hint names where it goes.
     assert.deepEqual(tabHints, [...expected.slice(1).map(() => 'tab: next control'), 'tab: next page']);
-    assert.equal(await selectedView(), 'needs-you');
+    assert.equal(await selectedView(), 'resources');
     // Shift+Tab comes back, and from the first control goes to the previous page.
     await press('Shift+Tab');
     assert.equal(await selectedView(), 'usage');

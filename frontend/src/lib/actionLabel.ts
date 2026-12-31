@@ -14,6 +14,7 @@ const PAGE_LABELS: Record<string, string> = {
   'page-workspaces': 'Workspaces page',
   'page-live': 'Live agents page',
   'page-usage': 'Usage page',
+  'page-resources': 'Resources page',
 };
 
 /** Navigation between pages, windows, and the ladder. */

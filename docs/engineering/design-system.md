@@ -242,6 +242,8 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `Cover` | Over a pane that starts, failed, or needs an answer first |
 | `CenteredPage` | A page of its own with one thing in its middle, such as signing in |
 | `Link`, `ActionLink` | A link in or beside text, or a button on a name that opens in place |
+| `UsageBar` | What there is of something, split into the selected part, the rest of its kind, everything else and what is free, with a legend |
+| `HistoryPlot` | The last readings of one value, as a line of dots over a dimmer area |
 | `RunningTotalChart`, `LineKey` | Cumulative values over time and the matching line sample in a table |
 | `Token` | A short fact in a toolbar or beside a name: a mode, a scope, a branch, a state with its dot |
 | `Table` and its parts | Rows with the same columns |
@@ -514,7 +516,13 @@ used for `stepCount` beside the status. Each label is centered under its
 segment when it has at least 4rem. The accessible name lists all steps and
 their states at any width.
 
-Only running segments in these two plots move. Chevrons fill each
+`UsageBar` splits capacity instead of work. Its segments are still: only the
+dots that change turn over, with new readings or another selection. Anything
+in use gets a column. If the parts add up to more than `total`, the bar fills
+and shows their proportions. `ui/usageDots.ts` places its dots and those of
+`HistoryPlot`.
+
+Only running segments in `EpicProgress` and `TaskProgress` move. Chevrons fill each
 segment, one every eight columns at any width, and move right one column
 every 92 ms without a pause. The dots stay in place and change opacity in
 steps. Set `live` on `ProgressSegments` for the motion and leave it off for
