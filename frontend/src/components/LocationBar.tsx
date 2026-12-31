@@ -104,7 +104,7 @@ function SessionBar({ session, send }: { session: SessionSnapshot; send: Send })
         left={fit.left}
         right={fit.right}
       />
-      <DotKey keys={prefix} active={prefixActive} left={fit.prefix} />
+      <DotKey keys={prefix} text={fit.prefixText} active={prefixActive} left={fit.prefix} />
       <DotRow side="end">
         {links[session.active_window]
           ?.filter(({ label }) => fit.links.includes(label))

@@ -1,5 +1,5 @@
-import { cutLabel, labelWidth, type DotLabel } from '../ui/dotText';
-import { leastRoom, type WindowLabel } from '../ui/dotWindows';
+import { cutLabel, labelWidth, PREFIX_TEXT, type DotLabel } from '../ui/dotText';
+import { fitsAsWell, leastRoom, type WindowLabel } from '../ui/dotWindows';
 import { chord } from '../ui/KeyHint';
 import type { Ladder, Place } from './ladder';
 import { pagePath, workspacePath, type PageRoute } from './views';
@@ -55,8 +55,10 @@ export interface SessionFit {
   /** The columns of the windows. */
   left: number;
   right: number;
-  /** The prefix hint's first column. */
+  /** The prefix mark's first column. */
   prefix: number;
+  /** What it shows: `[prefix]`, or the key where that would cost room. */
+  prefixText: string;
 }
 
 const linksWidth = (links: string[]) => links.reduce((sum, text) => sum + labelWidth({ text }), 0);
@@ -70,7 +72,7 @@ function foldLinks(links: string[], room: number) {
 /**
  * Lays out the ends of a window's bar, `cols` dots wide. `links` are those of
  * each window. The windows keep clear of the longest that show, so they don't
- * move from one to the next.
+ * move from one to the next. The prefix mark is the same in all of them.
  */
 export function fitSession(
   cols: number,
@@ -100,12 +102,31 @@ export function fitSession(
   if (!marked) cut = cutLabel(session, room(0));
   const left = BAR_INSET + labelWidth(cut) + (marked ? marker : 0) + GAP;
 
-  const end = cols - BAR_INSET - labelWidth({ text: chord(prefix) });
   // One side has room for a window with the focus.
   const beside = middle - left < half + least.beside ? least.beside : 0;
-  const shown = links.map((links) => foldLinks(links, end - GAP - middle - half - beside));
-  const key = end - Math.max(0, ...shown.map(linksWidth));
-  return { session: cut, system: marked, links: shown[active] ?? [], left, right: key - GAP, prefix: key };
+  const withMark = (text: string) => {
+    const end = cols - BAR_INSET - labelWidth({ text });
+    const room = end - GAP - middle - half - beside;
+    const shown = links.map((links) => foldLinks(links, room));
+    const at = end - Math.max(0, ...shown.map(linksWidth));
+    return { text, room, shown, at, windows: { left, right: at - GAP, middle } };
+  };
+  const [word, key] = [withMark(PREFIX_TEXT), withMark(chord(prefix))];
+  const free =
+    word.room >= key.room ||
+    (word.room >= 0 &&
+      word.shown.every((links, i) => links.length === key.shown[i].length) &&
+      fitsAsWell(windows, key.windows, word.windows));
+  const { text, shown, at } = free ? word : key;
+  return {
+    session: cut,
+    system: marked,
+    links: shown[active] ?? [],
+    left,
+    right: at - GAP,
+    prefix: at,
+    prefixText: text,
+  };
 }
 
 const sessionTrigger = () => document.querySelector<HTMLElement>('[data-location-bar] [data-session-menu]');

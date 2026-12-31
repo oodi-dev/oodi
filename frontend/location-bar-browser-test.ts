@@ -838,6 +838,7 @@ try {
     const proj = (await sessions(page)).find((s) => s.windows.some((w) => w.id === ws.window_id))!;
     const win = proj.windows.find((w) => w.id === ws.window_id)!;
     const paths = ['/tasks', `/tasks/${taskId}`, taskWindow, '/s/alpha/w/dev', `/s/${proj.name}/w/${win.name}`];
+    const marks = new Map<string, string>();
     for (const expanded of [false, true]) {
       await command(page, { type: 'update_config', update: { appearance: expanded ? 'light' : 'dark' } });
       await page.evaluate((expanded) => localStorage.setItem('oodi-nav-collapsed', String(!expanded)), expanded);
@@ -885,8 +886,16 @@ try {
           }
           await page.keyboard.press('Control+a');
           await poll(() => store<boolean>(page, 'prefixActive'), { message: `no prefix ${where}` });
-          const mark = page.locator('[data-location-bar]').getByRole('img', { name: /^(Ctrl|Control)\+a$/ });
-          assert.equal(await mark.innerText(), '^a');
+          const mark = page.locator('[data-location-bar]').getByRole('img', { name: /^Prefix, (Ctrl|Control)\+a$/ });
+          const text = await mark.innerText();
+          if (!path.startsWith('/s/')) assert.equal(text, '[prefix]', where);
+          else {
+            // The same in all windows of a session.
+            const bar = `${path.split('/')[2]} ${width} ${expanded}`;
+            assert(['[prefix]', '^a'].includes(text), `${text} ${where}`);
+            assert.equal(text, marks.get(bar) ?? text, where);
+            marks.set(bar, text);
+          }
           assert.equal(await page.locator('nav.btm-side-nav-collapsed kbd').count(), 0);
           const during = await expectFits(page, `with the prefix ${where}`);
           assert.deepEqual(during, before, `the prefix resized the bar ${where}`);
@@ -895,6 +904,7 @@ try {
         }
       }
     }
+    assert.deepEqual([...new Set(marks.values())].sort(), ['[prefix]', '^a']);
     await page.evaluate(() => localStorage.removeItem('oodi-nav-collapsed'));
   });
 

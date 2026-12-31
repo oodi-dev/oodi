@@ -109,24 +109,82 @@ describe('the ends of the bar', () => {
   test('the windows and the prefix hint stay where they are in every window', () => {
     for (const cols of [160, 200, 320, 480]) {
       const [first, ...others] = [0, 1, 2].map((active) => fit(cols, active));
-      for (const { left, right, prefix } of others)
-        expect([left, right, prefix]).toEqual([first.left, first.right, first.prefix]);
+      for (const { left, right, prefix, prefixText } of others)
+        expect([left, right, prefix, prefixText]).toEqual([first.left, first.right, first.prefix, first.prefixText]);
     }
     expect([0, 1, 2].map((active) => fit(480, active).links)).toEqual(links);
   });
 
   test('nothing overlaps, and links go before the current window gets no room', () => {
     for (let cols = 100; cols < 500; cols++) {
-      const { session, links: shown, left, right, prefix } = fit(cols);
+      const { session, links: shown, left, right, prefix, prefixText } = fit(cols);
       expect(left).toBeGreaterThanOrEqual(labelWidth(session));
       expect(right).toBeLessThan(prefix);
-      expect(prefix + labelWidth({ text: '^a' }) + width(shown)).toBeLessThan(cols);
+      expect(prefix + labelWidth({ text: prefixText }) + width(shown)).toBeLessThan(cols);
       expect(left).toBeLessThan(cols >> 1);
       expect(right).toBeGreaterThan(cols >> 1);
     }
     const counts = [260, 200, 160, 130, 100].map((cols) => fit(cols).links);
     expect(counts[0]).toEqual(links[0]);
     for (const shown of counts) expect([links[0], ['T562', 'W572'], ['T562'], []]).toContainEqual(shown);
+  });
+
+  test('the prefix shows as a word only where that costs no window anything', () => {
+    const wider = labelWidth({ text: '[prefix]' }) - labelWidth({ text: '^a' });
+    const long: WindowLabel[] = ['a-window-with-a-long-name', 'b', 'another-long-name', 'logs'].map((name, i) => ({
+      text: `${i} · ${name}`,
+      number: 1,
+    }));
+    const sets = [windows, windows.slice(0, 1), long.slice(0, 2), long, long.slice(0, 1)];
+    for (const labels of sets) {
+      const all = labels.map((_, i) => links[i] ?? []);
+      const texts = new Set<string>();
+      for (let cols = 100; cols < 700; cols++) {
+        const fits = labels.map((_, active) => fit(cols, active, { windows: labels, links: all }));
+        const [{ left, right, prefixText }] = fits;
+        texts.add(prefixText);
+        expect(new Set(fits.map((at) => at.prefixText)).size).toBe(1);
+        const seen = (right: number, active: number, focus: number | null) => {
+          const items = ring(labels, active, { left, right, middle: cols >> 1 }, focus);
+          return [items.length, items.find(({ slot }) => !slot)!.label.text];
+        };
+        // The key would leave them more room.
+        if (prefixText === '[prefix]')
+          for (const active of labels.keys())
+            for (const focus of [null, ...labels.keys()])
+              expect(seen(right, active, focus)).toEqual(seen(right + wider, active, focus));
+      }
+      expect([...texts].sort()).toEqual(['[prefix]', '^a']);
+    }
+  });
+
+  test('the prefix stays a key rather than fold a link, cut the current name or hide a neighbor', () => {
+    const text = (cols: number, change: Parameters<typeof fit>[2]) =>
+      [0, 1, 2].slice(0, change!.windows!.length).map((active) => fit(cols, active, change).prefixText);
+    const one = windows.slice(0, 1);
+    // From here on all three links show with the key, and 20 dots later with the word.
+    const linked = { windows: one, links: links.slice(0, 1) };
+    const first = [...Array(500).keys()].find((cols) => cols >= 100 && fit(cols, 0, linked).links.length === 3)!;
+    expect(fit(first, 0, linked).prefixText).toBe('^a');
+    expect(fit(first + 40, 0, linked)).toMatchObject({ prefixText: '[prefix]', links: links[0] });
+
+    const name = [{ text: '0 · a-window-with-quite-a-long-name', number: 1 }];
+    const needs = labelWidth(name[0]);
+    // The right half holds the name, the gap, the key and the inset.
+    const whole = needs + 2 * (2 + labelWidth({ text: '^a' }) + 1);
+    const plain = { session: { text: 'a' }, links: [[]] };
+    expect(text(whole, { ...plain, windows: name })).toEqual(['^a']);
+    expect(text(whole + 40, { ...plain, windows: name })).toEqual(['[prefix]']);
+
+    const count = (cols: number) => {
+      const { left, right } = fit(cols, 0, { ...plain, links: [], windows });
+      return ring(windows, 0, { left, right, middle: cols >> 1 }).length;
+    };
+    const both = [...Array(500).keys()].find((cols) => cols >= 100 && count(cols) === 3)!;
+    expect(text(both, { ...plain, links: [], windows })).toEqual(['^a', '^a', '^a']);
+    expect(text(both + 60, { ...plain, links: [], windows })).toEqual(['[prefix]', '[prefix]', '[prefix]']);
+    // A key as wide as the word gains nothing.
+    expect(fit(both, 0, { ...plain, links: [], windows, prefix: 'ctrl+pagedown' }).prefixText).toBe('[prefix]');
   });
 
   test('the links of one window leave those of another alone', () => {
@@ -136,9 +194,9 @@ describe('the ends of the bar', () => {
     expect(shown(169)).toEqual([['T562'], ['W573'], ['T563'], []]);
     // The room kept is that of the widest that shows.
     for (const cols of [169, 200]) {
-      const { prefix } = fit(cols, 3, { links: mixed });
+      const { prefix, prefixText } = fit(cols, 3, { links: mixed });
       const widest = Math.max(...shown(cols).map(width));
-      expect(prefix + labelWidth({ text: '^a' }) + widest).toBe(cols - 1);
+      expect(prefix + labelWidth({ text: prefixText }) + widest).toBe(cols - 1);
     }
   });
 

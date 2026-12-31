@@ -16,9 +16,8 @@ import { cn } from './cn';
 import { DotDisplayController, windowPart, type DotColor, type DotPart } from './dotController';
 import type { DotIcon, DotMark } from './dotFont';
 import { PITCH } from './dots';
-import { DISPLAY_ROWS, labelWidth } from './dotText';
+import { DISPLAY_ROWS, labelWidth, PREFIX_TEXT } from './dotText';
 import { ring, type WindowLabel, type WindowRoom } from './dotWindows';
-import { chord } from './KeyHint';
 import { keyText } from './keys';
 import { moveFocus } from './roving';
 import type { DotShape } from './StateDot';
@@ -169,11 +168,21 @@ export function DotTitle({ children, ...props }: Omit<ComponentProps<'h2'>, 'chi
   );
 }
 
-/** Room for the armed prefix, which shows only while it is `active`. */
-export function DotKey({ keys, active, left }: { keys: string; active: boolean; left?: number }) {
+/** Room for the armed prefix, which shows only while it is `active`. `text` can be its key instead. */
+export function DotKey({
+  keys,
+  text = PREFIX_TEXT,
+  active,
+  left,
+}: {
+  keys: string;
+  text?: string;
+  active: boolean;
+  left?: number;
+}) {
   const { controller } = useDotDisplay();
   const id = useId();
-  const label = { text: chord(keys) };
+  const label = { text };
   const width = labelWidth(label);
   useLayoutEffect(() => controller.setPart(id, active ? { label, width, color: 'accent' } : null));
   useLayoutEffect(() => () => controller.setPart(id, null), [controller, id]);
@@ -184,8 +193,8 @@ export function DotKey({ keys, active, left }: { keys: string; active: boolean; 
       style={{ width: px(width), left: left === undefined ? undefined : px(left) }}
     >
       {active && (
-        <kbd role="img" aria-label={keyText(keys)} className="sr-only">
-          {label.text}
+        <kbd role="img" aria-label={`Prefix, ${keyText(keys)}`} className="sr-only">
+          {text}
         </kbd>
       )}
     </span>

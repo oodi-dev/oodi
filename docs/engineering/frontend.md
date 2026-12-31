@@ -1317,7 +1317,8 @@ and screens with no location bar.
 
 The bar is a [dot-matrix display](design-system.md#components), 39px high and a
 1px border on pages and windows alike. The prefix mark keeps its room while
-hidden, so it moves nothing. The expanded sidebar and drawer show it as
+hidden, so it moves nothing. It shows `[prefix]`, whatever the key, and its
+accessible name has the key. The expanded sidebar and drawer show the next keys as
 `ArmedKey` while `prefixActive` is set.
 `AppNav` reads `viewBinds` for the current view. A direct key takes priority
 over `toggle-page`, which points at Sessions from pages and the page in
@@ -1331,7 +1332,11 @@ marks and focus ring of any window in the middle (`leastRoom`), so the name is
 cut further or the `system` marker goes in a narrow bar. Each window's links
 fold on their own: the epic's goes first, then the workspace's and the task's.
 All windows leave the room of the longest links that still show, so they
-stay in place from one to the next. `ring` in `ui/dotWindows.ts` lays out the
+stay in place from one to the next. The prefix mark is the key, such as `^a`,
+where the wider `[prefix]` would fold a link, cut the current name further or
+hide a neighbor in any of the session's windows (`fitsAsWell`). That depends on the
+layout alone, so all windows show the same mark and arming moves nothing.
+`ring` in `ui/dotWindows.ts` lays out the
 windows in between: with two neighbors on each side, then one, then none, and
 only then does it cut the current name.
 

@@ -799,7 +799,8 @@ An underline marks the current one.
 progress plots, 39px, or 44px on touch screens with the dots centered. A canvas,
 hidden from assistive technology, draws what its `Dot*` components show. These
 are real text, links and buttons over it, each as wide as its dots. Put parts
-in a `DotRow` at either end, or give a `DotKey` its column. `useDotDisplay` has the
+in a `DotRow` at either end, or give a `DotKey` its column. It shows `[prefix]`, or
+the key as its `text` where there is less room. `useDotDisplay` has the
 width in dots, and `labelWidth` in `ui/dotText.ts` that of a label. `DotSlot` and
 `DotPortal` let another part of the app add controls.
 
