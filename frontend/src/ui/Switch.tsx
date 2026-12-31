@@ -67,7 +67,8 @@ export function Switch({
             <Spinner
               size="sm"
               color="inherit"
-              className="rounded-full bg-surface text-secondary forced-colors:bg-[ButtonFace] forced-colors:text-[ButtonText]"
+              // 1px wider than the thumb on each side, to go around the corner dots.
+              className="-m-px size-4 rounded-full bg-surface text-secondary forced-colors:bg-[ButtonFace] forced-colors:text-[ButtonText]"
             />
           )}
         </Base.Thumb>

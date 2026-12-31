@@ -3,7 +3,7 @@ import { CHECK, CROSS, mark } from './dotPaths';
 import { dotStroke, PITCH } from './dots';
 import { Spinner, spinnerFrame } from './Spinner';
 
-// A five-column grid like small Orbit. Keep the clock hands continuous.
+// A five-column grid. Keep the clock hands continuous.
 const ICONS = {
   pending: (
     <>

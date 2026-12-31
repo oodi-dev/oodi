@@ -46,7 +46,7 @@ export const EpicProgress = memo(function EpicProgress({
 }: EpicProgressProps & { legend?: boolean }) {
   if (!counts.total) return null;
   const plot = (
-    <ProgressPlot rows={PROGRESS_ROWS} off={progressOff}>
+    <ProgressPlot rows={PROGRESS_ROWS} segmented off={progressOff}>
       {(cols) => epicSegments(counts, cols).map((group) => <ProgressSegments key={group.kind} live {...group} />)}
     </ProgressPlot>
   );

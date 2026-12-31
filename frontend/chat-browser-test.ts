@@ -1089,8 +1089,20 @@ try {
   await command(page, { type: 'swap_pane', session_id, delta: -1 });
   await chatNumber(0);
   await command(page, { type: 'swap_pane', session_id, delta: 1 });
+  const zoomLine = page.locator('[data-zoom-line]');
+  assert.equal(await zoomLine.count(), 0);
   await command(page, { type: 'zoom_pane', session_id, pane_id: claude });
   await chatNumber(1);
+  const [line, zoomed] = await Promise.all(
+    [zoomLine, chatPane].map((el) =>
+      el.evaluate((el) => {
+        const { x, y, width } = el.getBoundingClientRect();
+        return { box: [x, y, width], z: Number(getComputedStyle(el).zIndex) };
+      }),
+    ),
+  );
+  assert.deepEqual(line.box, zoomed.box);
+  assert(line.z > zoomed.z, 'the zoom line shows over the chat');
   await command(page, { type: 'update_config', update: { show_pane_titles: true } });
   await chatNumber(1);
   assert.equal(await chatPane.locator('[data-chat-header] [aria-label="Pane 1"]').count(), 0);
@@ -1161,8 +1173,8 @@ try {
   await waitState(page, claude, 'done');
   assert(await composer(page, claude).evaluate((input) => input === document.activeElement), 'the input lost focus');
   // So does a popup over the chat's pane, once it closes. Behind it, the pane stays the active one.
-  const focusLine = () => surface(page, claude).evaluate((el) => getComputedStyle(el).borderTopColor);
-  const activeLine = await focusLine();
+  const dimmed = () => surface(page, claude).evaluate((el) => el.hasAttribute('data-pane-tinted'));
+  assert(!(await dimmed()));
   const popupDone = join(agents, 'popup-done');
   const popup = await page.request.post(`${url}/api/panes/${claude}/popup`, {
     data: { command: { shell: `until [ -e '${popupDone}' ]; do sleep 0.1; done` } },
@@ -1170,7 +1182,7 @@ try {
   assert(popup.ok(), await popup.text());
   await page.waitForSelector('dialog[open] [data-popup]');
   await page.waitForFunction(() => document.activeElement?.closest('[data-popup]') != null);
-  assert.equal(await focusLine(), activeLine, 'the focus line behind a popup');
+  assert(!(await dimmed()), 'the pane behind a popup stays the active one');
   writeFileSync(popupDone, '');
   await page.waitForSelector('dialog[open] [data-popup]', { state: 'detached' });
   await until('the input focused after the popup', () =>

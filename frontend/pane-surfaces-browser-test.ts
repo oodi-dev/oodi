@@ -79,31 +79,17 @@ try {
     await page.locator(`[data-editor-pane="${id}"]`).waitFor();
   };
 
-  const zoomColor = await step('the active pane keeps its gray line', async () => {
-    const colors = await page.evaluate(async () => {
-      const { useStore } = await import('/src/state/store.tsx' as string);
-      const { activeLineColor } = await import('/src/ui/tokens.ts' as string);
-      const theme = useStore.getState().config.theme;
-      const css = (color: string) => {
-        const probe = document.createElement('div');
-        probe.style.color = color;
-        document.body.append(probe);
-        const value = getComputedStyle(probe).color;
-        probe.remove();
-        return value;
-      };
-      const background = (selector: string) => getComputedStyle(document.querySelector(selector)!).backgroundColor;
-      return {
-        expected: css(activeLineColor(theme)),
-        blue: css(theme.blue),
-        zoom: css(theme.magenta),
-        line: background('[data-pane-line]'),
-      };
-    });
-    assert.notEqual(colors.expected, colors.blue);
-    assert.equal(colors.line, colors.expected, 'the active pane line');
-    assert.notEqual(colors.zoom, colors.expected);
-    return colors.zoom;
+  await step('dimming marks the active pane, without a line', async () => {
+    const inactive = await page.$$eval(
+      '[data-pane-id][style]',
+      (els) => els.filter((el) => el.hasAttribute('data-pane-inactive')).length,
+    );
+    assert.equal(inactive, 1);
+    assert.equal(await page.locator('[data-zoom-line]').count(), 0);
+    for (const id of panes) {
+      const { x, y, width } = await box(id);
+      assert.equal(await pixel(x + width / 2, y), await pixel(x + width / 2, y + 3), 'nothing along the top');
+    }
   });
 
   await step('editors on both sides of a split keep the hairline between them', async () => {
@@ -117,21 +103,51 @@ try {
     assert.equal(await pixel(x, y), hairline, 'editors lost the hairline');
   });
 
-  await step('the focus line keeps its color on a narrow screen as surfaces open', async () => {
-    const { id, session_id } = await page.evaluate(async () => {
+  await step('only a zoom draws a line over surfaces, which keep their content in place', async () => {
+    const { id, session_id, magenta } = await page.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
-      const session = useStore.getState().allSessions[0];
+      const { allSessions, config } = useStore.getState();
+      const session = allSessions[0];
       const window = session.windows[session.active_window];
-      return { id: window.panes[window.active_pane].id as string, session_id: session.id as string };
+      const probe = document.createElement('div');
+      probe.style.color = config.theme.magenta;
+      document.body.append(probe);
+      const magenta = getComputedStyle(probe).color;
+      probe.remove();
+      return { id: window.panes[window.active_pane].id as string, session_id: session.id as string, magenta };
     });
     const editor = page.locator(`[data-editor-pane="${id}"]`);
-    const border = (target: Locator) => target.evaluate((el) => getComputedStyle(el).borderTopColor);
-    const wide = await border(editor);
+    const line = page.locator('[data-zoom-line]');
     await page.setViewportSize({ width: 600, height: 800 });
     await poll(async () => (await box(id)).x < 1, { message: 'the pane fills the window' });
-    assert.equal(await border(editor), wide, 'a narrow split keeps the active line');
-    const { x, y } = await box(id);
-    const line = await pixel(x + 8, y);
+    // The pane already fills the narrow window, so only the line changes.
+    const checkZoom = async (root: Locator, surface: string) => {
+      const content = () =>
+        root.evaluate((el) =>
+          [el, ...el.children].map((child) => {
+            const { x, y, width, height } = child.getBoundingClientRect();
+            return [x, y, width, height];
+          }),
+        );
+      await settled(page);
+      assert.equal(await line.count(), 0, `${surface} has no line`);
+      const before = await content();
+      const { x, y } = await box(id);
+      assert.deepEqual(before[0].slice(0, 2), [x, y]);
+      await command(page, { type: 'zoom_pane', session_id, pane_id: id });
+      await line.waitFor();
+      await settled(page);
+      assert.equal(await line.evaluate((el) => getComputedStyle(el).borderTopColor), magenta, surface);
+      const at = await line.boundingBox();
+      assert.deepEqual([at!.x, at!.y], [x, y]);
+      assert.notEqual(await pixel(x + 8, y), await pixel(x + 8, y + 3), `${surface}'s zoom line shows`);
+      assert.deepEqual(await content(), before, `zooming ${surface} moves nothing`);
+      await command(page, { type: 'zoom_pane', session_id, pane_id: id });
+      await line.waitFor({ state: 'detached' });
+      await settled(page);
+      assert.deepEqual(await content(), before, `unzooming ${surface} moves nothing`);
+    };
+    await checkZoom(editor, 'Editor');
     for (const surface of ['Nvim', 'Browser']) {
       await page.evaluate(
         async ({ surface, id }) => {
@@ -155,15 +171,8 @@ try {
         },
         { surface, id },
       );
-      assert.equal(await pixel(x + 8, y), line, `${surface}'s focus line`);
-      // The pinned surface and the frame above it change color without changing size.
       const root = page.locator(surface === 'Nvim' ? '[data-nvim-input]' : '[data-browser-toolbar]').locator('..');
-      for (const expected of [zoomColor, wide]) {
-        await command(page, { type: 'zoom_pane', session_id, pane_id: id });
-        await settled(page);
-        assert.equal(await border(root), expected, `${surface} border`);
-        assert.equal(await border(page.locator('[data-zoom-frame]')), expected, `${surface} frame`);
-      }
+      await checkZoom(root, surface);
     }
   });
 

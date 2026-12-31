@@ -65,7 +65,6 @@ export function NvimSurface({
   paneId,
   rect,
   focused,
-  zoomed,
   onActivate,
   activeSessionId,
   cwd,
@@ -78,7 +77,6 @@ export function NvimSurface({
   rect: LayoutRect | null;
   /** Whether the pinned pane is the active one. */
   focused: boolean;
-  zoomed: boolean;
   /** Select the pinned pane. */
   onActivate: () => void;
   activeSessionId: string | null;
@@ -627,7 +625,7 @@ export function NvimSurface({
       inert={!visible}
       aria-hidden={!visible}
       data-pane-tinted={!focused || undefined}
-      style={surfaceStyle({ rect, visible, focused, zoomed, theme, transparent })}
+      style={surfaceStyle({ rect, visible, theme, transparent })}
       onMouseDown={() => {
         if (!focused) onActivate();
         inputRef.current?.focus();

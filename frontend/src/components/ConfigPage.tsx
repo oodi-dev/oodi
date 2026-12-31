@@ -17,7 +17,6 @@ import { colorSchemeLabel, DEFAULT_COLOR_SCHEMES } from '../lib/colorSchemeLabel
 import { APPEARANCES } from '../lib/appearance';
 import { resolveDisplay, splitDisplayUpdate } from '../state/displayPreferences';
 import { systemColorMode } from '../state/startupTheme';
-import { PANE_BORDER_STYLES } from '../lib/paneSwitchBorder';
 import { CHAT_AGENTS } from '../lib/agents';
 import type { ShaderLayer } from '../generated/protocol';
 import { hasShaderWallpaper } from '../lib/wallpaperCatalog';
@@ -36,7 +35,6 @@ import {
   getToolbarBlur,
   getToolbarOpacity,
   getToolbarSaturate,
-  getPaneSwitchBorderSpeed,
   getShowPaneTitles,
   getVscodeKeys,
   getTerminalFontFamily,
@@ -147,8 +145,6 @@ type Draft = {
   toolbarOpacity: number;
   toolbarBlur: number;
   toolbarSaturate: number;
-  paneSwitchBorderStyle: string;
-  paneSwitchBorderSpeed: number;
 };
 
 type DraftKey = keyof Draft;
@@ -231,8 +227,6 @@ function initialDraft(config: ClientConfig): Draft {
     toolbarOpacity: getToolbarOpacity(config),
     toolbarBlur: getToolbarBlur(config),
     toolbarSaturate: getToolbarSaturate(config),
-    paneSwitchBorderStyle: config.pane_switch_border ?? 'none',
-    paneSwitchBorderSpeed: getPaneSwitchBorderSpeed(config),
   };
 }
 
@@ -303,8 +297,6 @@ function toConfigUpdate(draft: Partial<Draft>, dirty: Set<DraftKey>): ConfigUpda
   if (dirty.has('toolbarOpacity')) update.toolbar_opacity = draft.toolbarOpacity;
   if (dirty.has('toolbarBlur')) update.toolbar_blur = draft.toolbarBlur;
   if (dirty.has('toolbarSaturate')) update.toolbar_saturate = draft.toolbarSaturate;
-  if (dirty.has('paneSwitchBorderStyle')) update.pane_switch_border = draft.paneSwitchBorderStyle;
-  if (dirty.has('paneSwitchBorderSpeed')) update.pane_switch_border_speed = draft.paneSwitchBorderSpeed;
   return update;
 }
 
@@ -371,8 +363,6 @@ const COMPUTER_SETTINGS = new Set([
   'wallpaperFollowsMouse',
   'popupOpacity',
   'popupBlur',
-  'paneSwitchBorderStyle',
-  'paneSwitchBorderSpeed',
 ]);
 /** Too narrow or short for the section list beside a section. */
 const COMPACT_QUERY = `${NARROW_QUERY}, ${SHORT_QUERY}`;
@@ -452,8 +442,6 @@ const OPTION_NAMES: Record<DraftKey, string> = {
   toolbarOpacity: 'toolbar-opacity',
   toolbarBlur: 'toolbar-blur',
   toolbarSaturate: 'toolbar-saturate',
-  paneSwitchBorderStyle: 'pane-switch-border',
-  paneSwitchBorderSpeed: 'pane-switch-border-speed',
 };
 
 /** Whether every word of the query is in the entry's tab label, terms, or config option name. */
@@ -686,8 +674,6 @@ export function ConfigPage({ config, send, request }: Props) {
       toolbar_opacity: draft.toolbarOpacity,
       toolbar_blur: draft.toolbarBlur,
       toolbar_saturate: draft.toolbarSaturate,
-      pane_switch_border: draft.paneSwitchBorderStyle || null,
-      pane_switch_border_speed: draft.paneSwitchBorderSpeed,
     }),
     [config, draft, dirty, wallpaperCheck.url, previewFont, team, personal],
   );
@@ -914,13 +900,11 @@ export function ConfigPage({ config, send, request }: Props) {
         tip={tip}
       />,
     );
-  const none = { value: 'none', label: 'None' };
   const ordering = [
     { value: 'created', label: 'Created' },
     { value: 'mru', label: 'Recently used' },
     { value: 'alphabetical', label: 'Alphabetical' },
   ];
-  const paneBorderOff = !draft.paneSwitchBorderStyle || draft.paneSwitchBorderStyle === 'none';
 
   // Every tab's settings, which the search filters across tabs.
   const allEntries: Record<SettingsTab, Entry[]> = {
@@ -1007,11 +991,7 @@ export function ConfigPage({ config, send, request }: Props) {
       config.cli_shell == null &&
         shellChoice === SHELL_CUSTOM &&
         text('shell', 'Shell command', 'A program, with arguments on Windows (wsl.exe -d Ubuntu).'),
-      toggle(
-        'animations',
-        'Animations',
-        'Pane switch borders, panes growing and shrinking as they split and close, and shader wallpapers.',
-      ),
+      toggle('animations', 'Animations', 'Panes growing and shrinking as they split and close, and shader wallpapers.'),
       toggle('showPaneTitles', 'Show pane titles', 'Title bar with command, directory, and size above each pane.'),
       choose(
         'startView',
@@ -1258,13 +1238,6 @@ export function ConfigPage({ config, send, request }: Props) {
         ),
         TOOLBAR_TERMS,
       ),
-      choose(
-        'paneSwitchBorderStyle',
-        'Pane switch animation',
-        [none, ...PANE_BORDER_STYLES.map((item) => ({ value: item.id, label: item.label }))],
-        'Draws the line along the top of the pane you switch to, unless Animations is off.',
-      ),
-      range('paneSwitchBorderSpeed', 'Pane switch duration (s)', 0.05, 1, 0.01, undefined, paneBorderOff),
     ],
     keybinds: bindingRows.map((row) => {
       const field = row.group === 'pages' ? 'pageKeyOverrides' : 'keyOverrides';

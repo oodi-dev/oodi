@@ -5,6 +5,7 @@ import { chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, devices, webkit, type Locator, type Page } from 'playwright';
 import {
+  addMutedSchemes,
   checkContrast,
   command,
   dismissNotifications,
@@ -114,6 +115,7 @@ async function expectSectionsPressable(settings: Locator, what: string, scroll =
  */
 const expectReachable = (target: Locator, what: string) => expectPressable(target, what, true);
 
+addMutedSchemes();
 const browser = await launchBrowser(chromium, trustStack());
 const touch = await launchBrowser(webkit);
 try {
@@ -387,7 +389,7 @@ try {
         const surface = () => dialog.evaluate((el) => getComputedStyle(el).backgroundColor);
         const original = await surface();
         await checkContrast(dialog, 'General');
-        await pick(scheme === 'light' ? 'Light color scheme' : 'Dark color scheme', `kauz-${scheme}`);
+        await pick(scheme === 'light' ? 'Light color scheme' : 'Dark color scheme', `muted-${scheme}`);
         assert.notEqual(await surface(), original);
         await pick('Terminal font', 'Fira Code');
         await dialog.getByText('2 pending changes', { exact: true }).waitFor();

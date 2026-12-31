@@ -18,29 +18,55 @@ interface SpinnerProps extends VariantProps<typeof spinnerFrame> {
   className?: string;
 }
 
-type Pattern = (x: number, y: number, mid: number, phase: number) => keyof Dots | undefined;
+/** Frames in a loop, and the one shown first and at rest, with about half its dots lit. */
+const FRAMES = 16;
+const STILL_FRAME = 10;
 
-/** Lay out the frames of animate-dots side by side, with one frame in view. */
-function strip(cols: number, frames: number, pattern: Pattern) {
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+
+/** Light spreads from the center of a square and thins out in an even dither. */
+export function bloom(cols: number, frame: number): Dots {
   const dots: Dots = { lit: [], half: [], unlit: [] };
   const mid = (cols - 1) / 2;
-  for (let frame = 0; frame < frames; frame++) {
-    for (let y = 0; y < cols; y++) {
-      for (let x = 0; x < cols; x++) {
-        const level = pattern(x - mid, y - mid, mid, (frame + 0.5) / frames);
-        if (level) dots[level].push([frame * cols + x, y]);
-      }
+  for (let y = 0; y < cols; y++) {
+    for (let x = 0; x < cols; x++) {
+      const threshold = (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
+      const phase = frame / FRAMES - Math.hypot(x - mid, y - mid) / (cols * 1.1);
+      const density = 0.5 - 0.54 * Math.cos(2 * Math.PI * phase);
+      const level = density >= threshold ? 'lit' : density >= threshold - 0.07 ? 'half' : 'unlit';
+      dots[level].push([x, y]);
     }
+  }
+  return dots;
+}
+
+/** Lay out the frames of animate-dots side by side, with one frame in view. */
+function strip(cols: number) {
+  const dots: Dots = { lit: [], half: [], unlit: [] };
+  for (let i = 0; i < FRAMES; i++) {
+    const frame = bloom(cols, (STILL_FRAME + i) % FRAMES);
+    for (const level of ['lit', 'half', 'unlit'] as const)
+      for (const [x, y] of frame[level]) dots[level].push([i * cols + x, y]);
   }
   const side = cols * PITCH;
   return (
-    <svg aria-hidden viewBox={`0 0 ${side} ${side}`} {...dotStroke} className="size-full overflow-hidden">
-      <g className="animate-dots" style={{ '--dot-frames': frames } as CSSProperties}>
+    <svg
+      aria-hidden
+      viewBox={`0 0 ${side} ${side}`}
+      {...dotStroke}
+      className="block overflow-hidden"
+      // Inline, so no icon size of a button or token around it scales the dots.
+      style={{ width: side, height: side }}
+    >
+      <g className="animate-dots" style={{ '--dot-frames': FRAMES } as CSSProperties}>
         {dotPaths(dots)}
       </g>
     </svg>
   );
 }
+
+/** A larger spinner has more dots, never larger ones. */
+const STRIPS = { sm: strip(4), md: strip(6), lg: strip(12) };
 
 function watchViewport(node: HTMLSpanElement) {
   const observer = new IntersectionObserver((entries) => {
@@ -50,32 +76,18 @@ function watchViewport(node: HTMLSpanElement) {
   return () => observer.disconnect();
 }
 
-/** The gallery can compare other patterns without shipping them in the app. */
-export function createSpinner(pattern: Pattern) {
-  // One step per dot around the ring.
-  const small = strip(5, 12, pattern);
-  const regular = strip(7, 16, pattern);
-  return function Spinner({ label, size, color, className }: SpinnerProps) {
-    return (
-      <span
-        ref={watchViewport}
-        role={label ? 'progressbar' : undefined}
-        aria-label={label}
-        aria-hidden={label ? undefined : true}
-        data-spinner
-        className={cn(spinnerFrame({ size, color }), className)}
-      >
-        {size === 'sm' ? small : regular}
-      </span>
-    );
-  };
-}
-
 /** For loading, fetching, and submitting only. Ongoing work is a still StateDot. */
-export const Spinner = createSpinner((x, y, mid, phase) => {
-  const radius = Math.round(Math.hypot(x, y));
-  if (radius > mid) return;
-  if (radius < mid) return 'unlit';
-  const behind = (phase - Math.atan2(y, x) / (2 * Math.PI) + 2) % 1;
-  return behind < 0.25 ? 'lit' : behind < 0.5 ? 'half' : 'unlit';
-});
+export function Spinner({ label, size, color, className }: SpinnerProps) {
+  return (
+    <span
+      ref={watchViewport}
+      role={label ? 'progressbar' : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+      data-spinner
+      className={cn(spinnerFrame({ size, color }), 'inline-grid place-content-center', className)}
+    >
+      {STRIPS[size ?? 'md']}
+    </span>
+  );
+}

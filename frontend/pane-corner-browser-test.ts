@@ -1,6 +1,6 @@
 /** A pane's corner badges cover no terminal output. Run with `bun browser-test-stack.ts pane-corner-browser-test.ts`. */
 import assert from 'node:assert/strict';
-import { command, launchBrowser, settled, step, waitForAsync } from './browser-test-utils';
+import { command, launchBrowser, poll, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -151,33 +151,41 @@ try {
     assert.deepEqual([...numbers].sort(), ['Pane 0', 'Pane 1', 'Pane 2', 'Pane 3']);
   });
 
-  await step('badges clear the active line and stay put as focus moves', async () => {
+  await step('badges clear the zoom line and stay put as focus moves', async () => {
     const panes = await shownPanes(4);
-    const rows = () =>
-      page.evaluate(
-        (panes) =>
-          panes.map((pane) => {
-            const root = [...document.querySelectorAll(`[data-pane-id="${pane}"]`)].find((el) =>
-              el.querySelector('[data-pane-terminal]'),
-            )!;
-            const row = root.querySelector('[aria-label^="Pane "]')!.parentElement!;
-            const line = root.querySelector('[data-pane-line]');
-            return {
-              inset: row.getBoundingClientRect().top - root.getBoundingClientRect().top,
-              line: line && line.getBoundingClientRect().bottom - root.getBoundingClientRect().top,
-            };
-          }),
-        panes,
-      );
-    for (const [active, pane] of panes.entries()) {
-      await page.locator(`[data-pane-id="${pane}"] [data-pane-terminal]`).click();
-      await page.locator(`[data-pane-id="${pane}"] [data-pane-line]`).waitFor();
+    const inset = (pane: string) =>
+      page.evaluate((pane) => {
+        const root = [...document.querySelectorAll(`[data-pane-id="${pane}"]`)].find((el) =>
+          el.querySelector('[data-pane-terminal]'),
+        )!;
+        const row = root.querySelector('[aria-label^="Pane "]')!.parentElement!;
+        return row.getBoundingClientRect().top - root.getBoundingClientRect().top;
+      }, pane);
+    for (const active of panes) {
+      const pane = page.locator(`[data-pane-id="${active}"]`).filter({ has: page.locator('[data-pane-terminal]') });
+      await pane.locator('[data-pane-terminal]').click();
+      await poll(async () => (await pane.getAttribute('data-pane-inactive')) === null);
       await settled(page);
       assert.deepEqual(
-        await rows(),
-        panes.map((_, index) => ({ inset: 4, line: index === active ? 2 : null })),
+        await Promise.all(panes.map(inset)),
+        panes.map(() => 4),
       );
     }
+    const line = page.locator('[data-zoom-line]');
+    assert.equal(await line.count(), 0);
+    const zoomed = panes.at(-1)!;
+    const zoom = async () => {
+      await page.keyboard.press('Control+a');
+      await page.keyboard.press('z');
+    };
+    await zoom();
+    await line.waitFor();
+    await settled(page);
+    assert.equal(await inset(zoomed), 4);
+    assert.equal(await line.evaluate((el) => getComputedStyle(el).borderTopWidth), '2px');
+    await zoom();
+    await line.waitFor({ state: 'detached' });
+    await settled(page);
   });
 
   await step('search leaves the number clear and keeps keyboard focus', async () => {

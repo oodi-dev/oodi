@@ -90,15 +90,6 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # toolbar-blur = 40.0
 # toolbar-saturate = 1.00
 
-# How the line along the top of the switched-to pane is drawn. Disabled
-# entirely when `animations = false`.
-# "none" | "wipe" (right to left) | "sweep" (left to right, with a bright edge)
-# pane-switch-border = "wipe"
-
-# Seconds for the pane-switch border draw to complete (lower = faster).
-# Clamped to 0.05-1.0.
-# pane-switch-border-speed = 0.15
-
 # Sort order for the session list.
 # "created" = creation order, "mru" = most recently visited first (default),
 # "alphabetical" = sorted by name.
@@ -133,8 +124,8 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # Color schemes from $XDG_CONFIG_HOME/oodi/colors/<name>.yaml (falling back to
 # ~/.config/oodi/colors/; base16/base24 YAML files), an absolute or ~/relative
 # local path, or a URL to a base16/base24 YAML file.
-# Bundled: oodi-default-dark, oodi-default-light (the defaults), kauz-dark,
-# kauz-light. A colors-directory file of the same name takes precedence.
+# Bundled: oodi-default-dark and oodi-default-light (the defaults). A
+# colors-directory file of the same name takes precedence.
 # A `palette` wrapper is supported.
 # An inline [theme-dark] or [theme-light] below overrides these.
 # colors-dark = "catppuccin-mocha"

@@ -67,7 +67,6 @@ export function NativeEditor({
   rect,
   visible,
   focused,
-  zoomed,
   config,
   send,
   onActivate,
@@ -78,7 +77,6 @@ export function NativeEditor({
   visible: boolean;
   /** The pane is the active one. */
   focused: boolean;
-  zoomed?: boolean;
   config: ClientConfig | null;
   send: (msg: ClientMessage) => void;
   onActivate: () => void;
@@ -306,7 +304,7 @@ export function NativeEditor({
         onMouseDown={() => {
           if (!focused) onActivate();
         }}
-        style={surfaceStyle({ rect, visible, focused, zoomed, theme, transparent: appearance.transparent })}
+        style={surfaceStyle({ rect, visible, theme, transparent: appearance.transparent })}
       >
         {/* Held at its final size while the box moves. */}
         <Tabs

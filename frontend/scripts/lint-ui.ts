@@ -40,11 +40,6 @@ export const EXCEPTIONS: { file: string; text: string; why: string }[] = [
     '#FFEE48',
     '#fff',
   ].map((text) => ({ file: 'components/AgentIcon.tsx', text, why: "The agents' own brand colors, in their logos." })),
-  {
-    file: 'components/TerminalPane.tsx',
-    text: '#ffffff',
-    why: "Mixed into the focus line's own color, for the bright edge that runs along it.",
-  },
   ...allow(
     'components/FilePath.tsx',
     'Keep the first four characters before the file extension.',
@@ -156,14 +151,10 @@ export const EXCEPTIONS: { file: string; text: string; why: string }[] = [
   ),
   ...allow(
     'index.css',
-    'The terminal and opaque surfaces share the inactive tint and animated focus line.',
-    'opacity: 0.3',
-    'animation: btm-bloom 0.3s cubic-bezier(0.2, 0.8, 0.2, 1)',
+    'The terminal and opaque surfaces share the inactive tint.',
     '--btm-inactive-tint: color-mix(in srgb, var(--color-text-primary) var(--btm-inactive-shift), transparent)',
     'opacity: calc(1 - var(--btm-inactive-fade))',
     'background: color-mix( in srgb, var(--color-text-primary) calc(var(--btm-inactive-shift) / var(--btm-inactive-fade)), var(--color-background-body) )',
-    'background: linear-gradient( to right, transparent calc(var(--btm-bi-pct) - 20%), var(--btm-border-edge) var(--btm-bi-pct) )',
-    'animation: btm-fade-out 0.25s linear var(--btm-border-speed) forwards',
   ),
   ...allow(
     'index.css',

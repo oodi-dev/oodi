@@ -218,9 +218,6 @@ try {
       assert.equal(windows.length, 2);
       const other = windows.find(([left]) => left !== current[0])!;
       assert.equal(Math.sign(other[0] - current[0]), side, 'window 0 is left of window 1');
-      const line = (await page.locator('[data-pane-line]:visible').boundingBox())!;
-      const pane = (await page.locator('[data-pane-id]:visible').boundingBox())!;
-      assert.deepEqual([line.y, line.width, line.height], [pane.y, pane.width, 2]);
     }
     await shot(page, 'windows');
   });
@@ -229,11 +226,11 @@ try {
     assert.equal(await windowTabs(page).getByRole('button').count(), count);
     for (const scheme of ['dark', 'light'] as const) {
       await setColorScheme(page, scheme);
-      for (const pane of await page.locator('[data-pane-id]:visible').all()) {
+      const panes = await page.locator('[data-pane-id]:visible').all();
+      for (const pane of panes) {
         await pane.click();
-        const line = pane.locator('[data-pane-line]');
-        await line.waitFor();
-        assert.equal((await line.boundingBox())!.height, 2);
+        await poll(async () => (await pane.getAttribute('data-pane-inactive')) === null);
+        assert.equal(await page.locator('[data-pane-inactive]:visible').count(), panes.length - 1);
         assert.equal(await windowTabs(page).locator('[aria-current="true"]').innerText(), '0 · dev');
       }
       await shot(page, `windows-${count}-${scheme}`);

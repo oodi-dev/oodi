@@ -29,8 +29,6 @@ export const CONFIG_DEFAULTS = {
   toolbarOpacity: 0,
   toolbarBlur: 40,
   toolbarSaturate: 1,
-  paneSwitchBorder: 'wipe' as string | null,
-  paneSwitchBorderSpeed: 0.15,
   sessionSort: 'mru' as const,
   windowSort: 'created' as const,
   windowGridCount: 4,
@@ -175,16 +173,6 @@ export function getToolbarBlur(config: ConfigLike): number {
 
 export function getToolbarSaturate(config: ConfigLike): number {
   return config?.toolbar_saturate ?? CONFIG_DEFAULTS.toolbarSaturate;
-}
-
-export function getPaneSwitchBorderStyle(config: ConfigLike): string | null {
-  // Once connected, preserve an explicit null (border disabled). Fall back to
-  // the default style only before the first config message arrives.
-  return config ? config.pane_switch_border : CONFIG_DEFAULTS.paneSwitchBorder;
-}
-
-export function getPaneSwitchBorderSpeed(config: ConfigLike): number {
-  return config?.pane_switch_border_speed ?? CONFIG_DEFAULTS.paneSwitchBorderSpeed;
 }
 
 export function getSessionSort(config: ConfigLike): ClientConfig['session_sort'] {

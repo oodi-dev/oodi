@@ -277,22 +277,22 @@ async function galleryPosition(browser: Browser) {
   await page.close();
 }
 
-async function checkOrbit(browser: Browser) {
+async function checkSpinner(browser: Browser) {
   const page = await browser.newPage({ viewport: { width: 390, height: 780 }, hasTouch: true });
   await page.goto(`${url}/gallery.html?entry=Spinner`);
   const preview = page.getByTitle('Preview').contentFrame();
   const root = preview.locator('html');
-  const orbit = preview.locator('#Spinner').getByRole('group', { name: 'Orbit' });
-  const spinner = orbit.getByRole('progressbar', { name: 'Connecting to oodi' });
+  const entry = preview.locator('#Spinner');
+  const spinner = entry.getByRole('progressbar', { name: 'Connecting to oodi' });
   const moving = () =>
     spinner.evaluate((el) => el.getAnimations({ subtree: true }).some((a) => a.playState === 'running'));
   await poll(moving);
   const start = await spinner.screenshot();
-  await poll(async () => !start.equals(await spinner.screenshot()), { message: 'Orbit changes visible dots' });
+  await poll(async () => !start.equals(await spinner.screenshot()), { message: 'the spinner changes visible dots' });
 
-  await orbit.evaluate((el) => { el.style.transform = 'translateY(-100vh)'; });
+  await entry.evaluate((el) => { el.style.transform = 'translateY(-100vh)'; });
   await poll(async () => !(await moving()), { message: 'offscreen spinners stop' });
-  await orbit.evaluate((el) => el.style.removeProperty('transform'));
+  await entry.evaluate((el) => el.style.removeProperty('transform'));
   await poll(moving);
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -306,7 +306,7 @@ async function checkOrbit(browser: Browser) {
 
   if (browser.browserType().name() === 'chromium') {
     await page.emulateMedia({ forcedColors: 'active' });
-    const button = orbit.getByRole('button', { name: 'Syncing' });
+    const button = entry.getByRole('button', { name: 'Syncing' });
     for (const indicator of [spinner, button.locator('[data-spinner]')]) {
       const visible = await indicator.screenshot();
       await indicator.locator('[data-level="lit"]').evaluate((el) => { el.style.visibility = 'hidden'; });
@@ -424,7 +424,7 @@ try {
     for (const [engine, desktop, touch] of [[browser, 'dark', 'light'], [other, 'light', 'dark']] as const) {
       const name = engine.browserType().name();
       await step(`gallery links and touch resizing in ${name}`, () => galleryPosition(engine));
-      await step(`Orbit motion and visibility in ${name}`, () => checkOrbit(engine));
+      await step(`Spinner motion and visibility in ${name}`, () => checkSpinner(engine));
       await step(`progress chevrons in ${desktop} on desktop in ${name}`, () => checkChevrons(engine, desktop, false));
       await step(`progress chevrons in ${touch} on a phone in ${name}`, () => checkChevrons(engine, touch, true));
       await step(`pressing a tooltip takes precedence over hover in ${name}`, () => tooltipPresses(engine));
@@ -597,19 +597,27 @@ try {
           await main.getByRole('img', { name: /^Network upload/ }).locator('[data-dot-plot="network"]').waitFor();
         }
         if (name === 'Spinner') {
-          for (const pattern of ['Orbit', 'Sweep', 'Wave', 'Bloom']) {
-            const row = main.getByRole('group', { name: pattern });
-            assert.deepEqual(
-              await row.getByRole('progressbar').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width)),
-              [14, 20, 36],
+          const layoutOf = (spinners: Locator) =>
+            spinners.evaluateAll((els) =>
+              els.map((el) => {
+                const [box, grid] = [el, el.querySelector('svg')!].map((part) => part.getBoundingClientRect());
+                return [box.width, box.height, grid.width, grid.height, grid.x - box.x, grid.y - box.y];
+              }),
             );
-            const button = row.getByRole('button', { name: 'Syncing' });
-            assert.equal(await button.locator('[data-spinner]').getAttribute('aria-hidden'), 'true');
-            assert.equal(
-              await button.locator('[data-level="lit"]').evaluate((el) => getComputedStyle(el).stroke),
-              await button.evaluate((el) => getComputedStyle(el).color),
-            );
-          }
+          // Whole dots at the meters' 3px pitch, centered in the box.
+          assert.deepEqual(await layoutOf(main.getByRole('progressbar')), [
+            [14, 14, 12, 12, 1, 1],
+            [20, 20, 18, 18, 1, 1],
+            [36, 36, 36, 36, 0, 0],
+          ]);
+          const button = main.getByRole('button', { name: 'Syncing' });
+          assert.equal(await button.locator('[data-spinner]').getAttribute('aria-hidden'), 'true');
+          // The size of a button's icons leaves the dots alone.
+          assert.deepEqual(await layoutOf(button.locator('[data-spinner]')), [[14, 14, 12, 12, 1, 1]]);
+          assert.equal(
+            await button.locator('[data-level="lit"]').evaluate((el) => getComputedStyle(el).stroke),
+            await button.evaluate((el) => getComputedStyle(el).color),
+          );
         }
         if (name === 'LoadingText') {
           const statuses = main.getByRole('status');
@@ -753,9 +761,9 @@ try {
   await step('diff signs and lines on every surface', async () => {
     await show('Diff');
     for (const mode of ['dark', 'light']) {
-      await scheme.selectOption(`kauz-${mode}`);
+      await scheme.selectOption(`muted-${mode}`);
       await preview.locator(`html[data-theme="${mode}"]`).waitFor();
-      await checkContrast(main, `kauz-${mode} diff`);
+      await checkContrast(main, `muted-${mode} diff`);
     }
   });
   await step('scroll between live examples and keep the reading position across reflows', async () => {
@@ -1155,9 +1163,15 @@ try {
             assert.equal(pixel(-dx), pixel(0), 'the opposite position is empty');
             if (state === 'loading') {
               assert.equal(await control.getAttribute('aria-busy'), 'true');
-              // The still Orbit has a bright dot at the right and a dim center.
-              cue(pixel(dx + 5), pixel(dx), 'loading arc');
-              cue(pixel(dx + 5), pixel(-dx), 'loading position');
+              // The still spinner has a bright dot below the center and a dim one in the top right corner.
+              cue(pixel(dx + 1, 1), pixel(dx + 4, -5), 'loading dots');
+              cue(pixel(dx + 1, 1), pixel(-dx), 'loading position');
+              const [radius, corner] = await control.locator('[data-spinner]').evaluate((el) => {
+                const [box, grid] = [el, el.querySelector('svg')!].map((part) => part.getBoundingClientRect());
+                // From the center to the edge of a corner dot.
+                return [box.width / 2, Math.SQRT2 * (grid.width / 2 - 1.5) + 1.23];
+              });
+              assert(radius >= corner, `the thumb's radius ${radius} covers the corner dots at ${corner}`);
             } else {
               cue(pixel(dx), pixel(-dx), 'disabled switch thumb');
             }
@@ -1471,7 +1485,7 @@ try {
     const panel = (name: string) => main.getByRole('tabpanel', { name });
     await tab('Task').focus();
     // Arrows only move, and go around.
-    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowLeft');
     await focused(tab('Epic'));
     await panel('Task').getByText('The form for a new task.').waitFor();
     assert.equal(await tab('Epic').getAttribute('aria-selected'), 'false');
@@ -1481,25 +1495,25 @@ try {
     await page.keyboard.press('End');
     await focused(tab('Workspace'));
     await page.keyboard.press('ArrowRight');
-    await focused(tab('Task'));
+    await focused(tab('Epic'));
     await page.keyboard.press('ArrowLeft');
     await focused(tab('Workspace'));
     await page.keyboard.press('Home');
-    await focused(tab('Task'));
+    await focused(tab('Epic'));
+    await tab('Task').click();
     // Tab leaves the row from the focused tab, either way, without opening it. Back in, it goes to the open one.
-    await page.keyboard.press('ArrowRight');
     await page.keyboard.press('ArrowRight');
     await focused(tab('Workspace'));
     await page.keyboard.press('Shift+Tab');
     assert(!(await isWithin(list)), 'Shift+Tab leaves the row');
     await page.keyboard.press('Tab');
-    await focused(tab('Epic'));
-    await page.keyboard.press('ArrowLeft');
     await focused(tab('Task'));
+    await page.keyboard.press('ArrowLeft');
+    await focused(tab('Epic'));
     await page.keyboard.press('Tab');
     assert(!(await isWithin(list)), 'Tab leaves the row');
     await page.keyboard.press('Shift+Tab');
-    await focused(tab('Epic'));
+    await focused(tab('Task'));
     // Without an open one, the first that can open. Disabled ones are skipped, and don't open.
     const report = main.getByRole('tablist', { name: 'Report' });
     const reportTab = (name: string) => report.getByRole('tab', { name });
@@ -2270,7 +2284,7 @@ try {
     }
     await probe.evaluate((el) => el.remove());
   });
-  await step('bundled palettes and touch type on a narrow device', async () => {
+  await step('other palettes and touch type on a narrow device', async () => {
     const touch = await browser.newPage({ hasTouch: true, viewport: { width: 360, height: 720 } });
     await touch.goto(`${url}/gallery.html?entry=Slider`);
     const catalog = touch.getByTitle('Preview').contentFrame();
@@ -2287,12 +2301,19 @@ try {
     }
     const opacity = frame.getByRole('slider', { name: 'Layer opacity' });
     await opacity.waitFor();
-    for (const name of ['kauz-light', 'kauz-dark']) {
+    for (const name of ['muted-light', 'muted-dark']) {
       await schemes.selectOption(name);
       await catalog.locator(`html[data-theme="${name.split('-')[1]}"]`).waitFor();
-      const value = await frame.evaluate(el => getComputedStyle(el).getPropertyValue('--color-background-body').trim());
-      assert.equal(value, name === 'kauz-dark' ? '#0e333e' : '#ffffff');
-      // In kauz-light the ordinary accent falls below 3:1 on this track.
+      const value = await frame.evaluate((el) =>
+        getComputedStyle(el).getPropertyValue('--color-background-body').trim(),
+      );
+      assert.equal(value, name === 'muted-dark' ? '#1b2e2a' : '#fafcfa');
+      if (name === 'muted-light') {
+        const [accent, track] = await frame.evaluate((el) =>
+          ['--color-accent', '--color-track'].map((token) => getComputedStyle(el).getPropertyValue(token).trim()),
+        );
+        assert(contrastRatio(accent, track) < 3, 'the ordinary accent would not do on this track');
+      }
       await sliderContrast(frame, name);
     }
     await frame

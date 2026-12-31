@@ -24,7 +24,7 @@ export function StatusBar({ sessionId, send }: { sessionId: string; send: (messa
   return (
     <div
       className="btm-mono flex min-w-0 items-center gap-2 px-2"
-      // The current window's underline matches the active pane's line.
+      // The current window's underline.
       style={{ '--btm-tab-line': activeLineColor(palette) } as CSSProperties}
       role="toolbar"
       aria-label="Terminal controls"

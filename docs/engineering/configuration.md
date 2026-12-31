@@ -110,12 +110,7 @@ aren't config parameters: the renderer sets `cssWidth`, the canvas width in CSS 
 core's `logicalViewportSize` is that size times the capped device pixel ratio.
 `just test-frontend` checks that metadata is current. The session-only override replaces
 the whole `wallpaper_shaders` stack. GPU failure leaves the image or the theme background visible.
-Core rendering has no telemetry collector.
-
-`PANE_BORDER_STYLES` in `lib/paneSwitchBorder.ts` is a CSS-masked one-shot
-draw of the focus line on the pane you switch to, controlled by `pane-switch-border` and
-`pane-switch-border-speed`. Unknown border IDs fall back in the frontend, and `animations = false` disables
-both animated shader and border effects.
+Core rendering has no telemetry collector. `animations = false` stops the shaders' animation.
 
 **Modal backdrop.** Both dialog libraries share a `dialog::backdrop` rule in
 `index.css`, driven by `backdrop-blur` and `backdrop-dim`. `useModalBackdrop`

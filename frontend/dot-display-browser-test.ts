@@ -312,38 +312,53 @@ try {
   });
   await page.close();
 
-  await step('progress plots light up from the left once they come into view, and only then', async () => {
-    const { page, preview, main } = await open(browser, 'ProgressBar');
-    const plots = (root: Locator) => root.locator('div:has(> svg > [data-plot])');
-    const first = plots(main).first();
-    await poll(async () => (await first.locator('[data-off]').count()) === 0);
+  await step('progress plots light up once they come into view, each segment from its own left edge', async () => {
+    const { page, preview, main } = await open(browser, 'Banner');
     await page.clock.pauseAt(60_000);
-    assert(await first.locator('canvas').isHidden());
-    const later = plots(preview.locator('[data-entry="TaskProgress"]')).last();
-    assert.equal(await later.locator('[data-off]').count(), 1, 'one out of view is off');
-    await later.scrollIntoViewIfNeeded();
-    await later.locator('canvas').waitFor();
-    /** Lit dots in each half. */
-    const lit = async () => {
-      const dots = await readDots(later);
-      const half = dots[0].length >> 1;
-      return [dots.map((row) => row.slice(0, half)), dots.map((row) => row.slice(half))].map(
-        (side) => side.flat().filter(Boolean).length,
+    const inBar = preview.locator('[data-entry="ProgressBar"]').getByRole('progressbar', { name: 'Disk', exact: true });
+    const inTask = preview.locator('[data-entry="TaskProgress"]').getByRole('img').last();
+    // The last task's plot has six finished steps, one running and one remaining.
+    for (const [root, segments, finished, most] of [
+      [inBar, 1, 1, 600],
+      [inTask, 8, 6, 320],
+    ] as const) {
+      const plot = root.locator('div:has(> svg > [data-plot])');
+      assert.equal(await plot.locator('[data-off]').count(), 1, 'one out of view is off');
+      await plot.scrollIntoViewIfNeeded();
+      const canvas = plot.locator('canvas');
+      await canvas.waitFor();
+      /** Whether the first and last column of each finished segment is lit. */
+      const ends = async () => {
+        const [row] = await readDots(plot);
+        const stride = (row.length + 1) / segments;
+        return Array.from({ length: finished }, (_, i) => [!!row[i * stride], !!row[(i + 1) * stride - 2]]);
+      };
+      assert(
+        (await ends()).flat().every((lit) => !lit),
+        'all dots start off',
       );
-    };
-    assert.deepEqual(await lit(), [0, 0], 'all dots start off');
-    let [left, right] = [0, 0];
-    for (let i = 0; i < 50 && left < 12; i++) {
-      await page.clock.runFor(20);
-      [left, right] = await lit();
+      const until = async (end: 0 | 1) => {
+        for (let time = 0; time < 1500; time += 20) {
+          const now = await ends();
+          if (now.every((segment) => segment[end])) return { time, now };
+          await page.clock.runFor(20);
+        }
+        throw new Error('the plot stays off');
+      };
+      const { now } = await until(0);
+      assert(
+        now.every(([, last]) => !last),
+        `segments start together: ${now}`,
+      );
+      const { time } = await until(1);
+      assert(time >= 100 && time <= most, `the sweep took ${time}ms`);
+      await page.clock.runFor(1500);
+      assert(await canvas.isHidden(), 'the plot rests as an SVG');
+      await main.scrollIntoViewIfNeeded();
+      await plot.scrollIntoViewIfNeeded();
+      await page.clock.runFor(100);
+      assert(await canvas.isHidden(), 'once only');
     }
-    assert(left >= 12 && right === 0, `${left} lit on the left, ${right} on the right`);
-    await page.clock.runFor(1500);
-    assert(await later.locator('canvas').isHidden(), 'the plot rests as an SVG');
-    await main.scrollIntoViewIfNeeded();
-    await later.scrollIntoViewIfNeeded();
-    await page.clock.runFor(100);
-    assert(await later.locator('canvas').isHidden(), 'once only');
     await page.close();
   });
 

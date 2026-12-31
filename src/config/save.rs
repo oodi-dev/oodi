@@ -215,12 +215,6 @@ fn apply(doc: &mut DocumentMut, u: &ConfigUpdate) {
         ("toolbar-opacity", u.toolbar_opacity, 0.0, 1.0),
         ("toolbar-blur", u.toolbar_blur, 0.0, 80.0),
         ("toolbar-saturate", u.toolbar_saturate, 0.0, 3.0),
-        (
-            "pane-switch-border-speed",
-            u.pane_switch_border_speed,
-            0.05,
-            1.0,
-        ),
     ];
     for (key, v, min, max) in floats {
         if let Some(v) = v {
@@ -247,10 +241,6 @@ fn apply(doc: &mut DocumentMut, u: &ConfigUpdate) {
             "wallpaper-shader-follows-keyboard-input",
             Some(v.into()),
         );
-    }
-    if let Some(v) = &u.pane_switch_border {
-        let style = if v.is_empty() { "none" } else { v };
-        push(&mut root, "pane-switch-border", Some(style.into()));
     }
 
     if let Some(v) = &u.font_family {
@@ -593,14 +583,12 @@ mod tests {
             ConfigUpdate {
                 wallpaper: Some(String::new()),
                 colors_dark: Some("nord".into()),
-                pane_switch_border: Some(String::new()),
                 ..ConfigUpdate::default()
             },
         );
         assert!(!text.contains("wallpaper ="), "{text}");
         assert!(!text.contains("theme-dark"), "{text}");
         assert!(text.contains("colors-dark = \"nord\""), "{text}");
-        assert!(text.contains("pane-switch-border = \"none\""), "{text}");
     }
 
     #[test]

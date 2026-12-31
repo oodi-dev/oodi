@@ -14,7 +14,8 @@ import '../../fonts.css';
 import '@fontsource-variable/geist';
 import './gallery.css';
 
-const files = import.meta.glob<string>('../../../../extras/colors/*.yml', {
+// Besides the bundled ones, muted schemes whose colors need adjusting to read.
+const files = import.meta.glob<string>(['../../../../extras/colors/*.yml', '../../../test-fixtures/colors/*.yml'], {
   eager: true,
   query: '?raw',
   import: 'default',

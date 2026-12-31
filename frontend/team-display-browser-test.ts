@@ -4,6 +4,7 @@ import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { devices, type Page } from 'playwright';
 import {
+  addMutedSchemes,
   command,
   dismissNotifications,
   launchBrowser,
@@ -18,6 +19,7 @@ import {
 const url = process.env.OODI_TEST_URL!;
 const path = join(process.env.OODI_TEST_CONFIG_HOME!, 'oodi', 'config.toml');
 const file = () => readFileSync(path, 'utf8');
+addMutedSchemes();
 const original = file();
 const { Ada, Bob } = teamMembers();
 const browser = await launchBrowser();
@@ -78,9 +80,9 @@ try {
     await bob.keyboard.press('Enter');
     await bob.getByRole('button', { name: 'Appearance: Dark · This browser', exact: true }).waitFor();
     await bob.getByRole('button', { name: /Resume animations.*This browser/ }).click();
-    await choose('Choose colors', 'kauz-dark');
+    await choose('Choose colors', 'muted-dark');
     await choose('Choose appearance', 'Light');
-    await choose('Choose colors', 'kauz-light');
+    await choose('Choose colors', 'muted-light');
     await choose('Choose font', 'Fira Code (300–700)');
     await choose('Choose font weight', '600');
     await settled(bob);
@@ -88,13 +90,13 @@ try {
     assert.deepEqual(displayPreferences, {
       appearance: 'light',
       animations: true,
-      colors_dark: 'kauz-dark',
-      colors_light: 'kauz-light',
+      colors_dark: 'muted-dark',
+      colors_light: 'muted-light',
       font_family: 'Fira Code',
       font_weight: 600,
     });
-    assert.equal(config.color_scheme, 'kauz-light');
-    assert.deepEqual(config.theme, config.color_scheme_themes['kauz-light']);
+    assert.equal(config.color_scheme, 'muted-light');
+    assert.deepEqual(config.theme, config.color_scheme_themes['muted-light']);
     assert.equal(config.terminal.fontWeight, 600);
     await poll(async () => (await state(tab)).config.terminal.fontWeight === 600);
     assert.deepEqual((await state(tab)).displayPreferences, displayPreferences);
@@ -126,7 +128,7 @@ try {
     await loading.close();
     await bob.reload();
     await settled(bob);
-    assert.equal((await state(bob)).config.color_scheme, 'kauz-light');
+    assert.equal((await state(bob)).config.color_scheme, 'muted-light');
   });
 
   await step('live defaults fill unset fields and preserve personal drafts', async () => {
