@@ -465,16 +465,38 @@ impl<'a> AncestorPanes<'a> {
     }
 }
 
+/// A process and the parent it was started by, which may be gone.
+struct ParentLink {
+    pid: u32,
+    parent: u32,
+    start_time: u64,
+}
+
 /// The parents of all processes, to find the panes they run in.
-fn ancestor_panes<'a>(system: &System, shells: &'a HashMap<u32, Uuid>) -> AncestorPanes<'a> {
-    AncestorPanes::new(
-        system
-            .processes()
-            .values()
-            .filter_map(|process| Some((process.pid().as_u32(), process.parent()?.as_u32())))
-            .collect(),
-        shells,
+pub(crate) fn process_parents(system: &System) -> HashMap<u32, u32> {
+    live_parents(
+        system.processes().values().filter_map(|process| {
+            Some(ParentLink {
+                pid: process.pid().as_u32(),
+                parent: process.parent()?.as_u32(),
+                start_time: process.start_time(),
+            })
+        }),
+        |pid| Some(system.process(Pid::from_u32(pid))?.start_time()),
     )
+}
+
+/// Drops parents that are gone or started after the child: Windows keeps the
+/// PID of a parent that exited, which another process can get.
+fn live_parents(
+    links: impl IntoIterator<Item = ParentLink>,
+    start_time: impl Fn(u32) -> Option<u64>,
+) -> HashMap<u32, u32> {
+    links
+        .into_iter()
+        .filter(|link| start_time(link.parent).is_some_and(|parent| parent <= link.start_time))
+        .map(|link| (link.pid, link.parent))
+        .collect()
 }
 
 fn owner(panes: &mut AncestorPanes, process: &Process) -> Option<Uuid> {
@@ -533,11 +555,20 @@ impl ProcessSampler {
     }
 
     fn snapshot(&mut self, shells: &HashMap<u32, Uuid>) -> ProcessSnapshot {
+        let parents = process_parents(&self.system);
+        self.snapshot_with(parents, shells)
+    }
+
+    fn snapshot_with(
+        &mut self,
+        parents: HashMap<u32, u32>,
+        shells: &HashMap<u32, Uuid>,
+    ) -> ProcessSnapshot {
         let sampled_at = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        let mut panes = ancestor_panes(&self.system, shells);
+        let mut panes = AncestorPanes::new(parents, shells);
         let rate = |bytes: u64| (bytes as f64 / self.refresh_seconds) as u64;
         let mut processes = Vec::new();
         let mut outside = OutsidePanes::default();
@@ -565,7 +596,7 @@ impl ProcessSampler {
                 .join(" ");
             processes.push(ProcessInfo {
                 pid,
-                parent_pid: process.parent().map(Pid::as_u32),
+                parent_pid: panes.parents.get(&pid).copied(),
                 name: name.clone(),
                 command: if command.is_empty() { name } else { command },
                 cpu: process.cpu_usage(),
@@ -617,6 +648,16 @@ impl ProcessSampler {
 /// Signals a process in one of the panes of `shells`. It reads all processes
 /// itself, as a refresh between two samples would skew the sampler's CPU usage.
 fn kill(shells: &HashMap<u32, Uuid>, pid: u32, start_time: u64, signal: KillSignal) -> KillResult {
+    kill_with(process_parents, shells, pid, start_time, signal)
+}
+
+fn kill_with(
+    parents: impl FnOnce(&System) -> HashMap<u32, u32>,
+    shells: &HashMap<u32, Uuid>,
+    pid: u32,
+    start_time: u64,
+    signal: KillSignal,
+) -> KillResult {
     let result = |success: bool, message: &str| KillResult {
         message_type: "kill_result",
         pid,
@@ -646,7 +687,7 @@ fn kill(shells: &HashMap<u32, Uuid>, pid: u32, start_time: u64, signal: KillSign
     if process.start_time() != start_time {
         return result(false, "Process no longer exists (PID was reused)");
     }
-    if owner(&mut ancestor_panes(&system, shells), process).is_none() {
+    if owner(&mut AncestorPanes::new(parents(&system), shells), process).is_none() {
         return result(false, "Refusing to signal a process outside panes");
     }
 
@@ -1187,17 +1228,70 @@ mod tests {
             .expect("spawn sleeper")
     }
 
-    #[test]
-    fn kill_needs_the_start_time_and_a_pane() {
-        let mut child = spawn_sleeper();
-        let pid = child.id();
+    fn start_time_of(pid: u32) -> u64 {
         let mut system = System::new_with_specifics(RefreshKind::nothing()).unwrap();
         system.refresh_processes_specifics(
             ProcessesToUpdate::Some(&[Pid::from_u32(pid)]),
             true,
             ProcessRefreshKind::nothing(),
         );
-        let start_time = system.process(Pid::from_u32(pid)).unwrap().start_time();
+        system.process(Pid::from_u32(pid)).unwrap().start_time()
+    }
+
+    #[test]
+    fn parents_that_are_gone_or_newer_are_dropped() {
+        let links = [(2, 1, 50), (3, 1, 40), (4, 1, 39), (5, 9, 50)];
+        let links = links.map(|(pid, parent, start_time)| ParentLink {
+            pid,
+            parent,
+            start_time,
+        });
+        let parents = live_parents(links, |pid| (pid == 1).then_some(40));
+        assert_eq!(parents, HashMap::from([(2, 1), (3, 1)]));
+    }
+
+    #[test]
+    fn a_reused_parent_pid_gives_no_pane() {
+        let mut child = spawn_sleeper();
+        let (pid, shell) = (child.id(), std::process::id());
+        let start_time = start_time_of(pid);
+        let shells = HashMap::from([(shell, Uuid::new_v4())]);
+        // The child's recorded parent, now a pane's shell `age` seconds older.
+        let parents = |age: i64| {
+            let link = ParentLink {
+                pid,
+                parent: shell,
+                start_time,
+            };
+            live_parents([link], |_| start_time.checked_add_signed(-age))
+        };
+        let mut sampler = ProcessSampler::new().unwrap();
+        sampler.refresh();
+        let mut listed = |age| {
+            let snapshot = sampler.snapshot_with(parents(age), &shells);
+            snapshot.processes.iter().any(|p| p.pid == pid)
+        };
+        assert!(listed(1));
+        assert!(!listed(-1));
+
+        let refused = kill_with(|_| parents(-1), &shells, pid, start_time, KillSignal::Kill);
+        assert!(!refused.success);
+        assert!(
+            refused.message.contains("outside panes"),
+            "{}",
+            refused.message
+        );
+        assert!(child.try_wait().unwrap().is_none());
+        let sent = kill_with(|_| parents(1), &shells, pid, start_time, KillSignal::Kill);
+        assert!(sent.success, "{}", sent.message);
+        child.wait().unwrap();
+    }
+
+    #[test]
+    fn kill_needs_the_start_time_and_a_pane() {
+        let mut child = spawn_sleeper();
+        let pid = child.id();
+        let start_time = start_time_of(pid);
         let shells = HashMap::from([(std::process::id(), Uuid::new_v4())]);
 
         let stale = kill(&shells, pid, start_time + 1, KillSignal::Term);

@@ -90,7 +90,9 @@ derived from each browser tab's URL, so session navigation is per-tab.
    PIDs, new rows and changed fields keyed by PID. A different start time
    for the same PID always sends a full replacement row. A signal request
    reads all processes again. It needs the PID's start time to match and the
-   process to be in a pane.
+   process to be in a pane. A parent that started after its child is no
+   parent (`process_parents`), as Windows keeps the PID of one that exited,
+   which another process can get.
    Ports are sampled on the first tick and every third tick thereafter
    because Linux walks every process's open file descriptors. Remove
    indices from the previous sorted sample in descending order, then
