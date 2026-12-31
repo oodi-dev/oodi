@@ -1287,7 +1287,9 @@ The checked session starts in view. With an empty filter Down focuses
 that row and Enter stays in the session. With a query both keys target
 the first match. On resize keep the focused row or filter target visible.
 If a live update removes the focused session, return focus to the filter.
-Pane activation and replay leave focus in the open menu.
+Pane activation and replay leave focus in the open menu. An editor that loads
+meanwhile waits for it to close (`focusAfterMenus`), but not for a text field's
+suggestions, which close as the field loses focus.
 Picking a session follows `sessionPath` to its shared active window,
 including task and workspace windows, without sending `switch_window`.
 

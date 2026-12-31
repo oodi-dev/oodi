@@ -73,6 +73,9 @@ actions, saved state, and API types can change in any release.
 - After you delete an epic, task or workspace, focus always goes to its
   neighbor, so the keys keep working
   ([T584](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A584-fix-flaky-browser-tests)).
+- Switching from a chat with its suggestions open to a VS Code pane moves the
+  keyboard there too
+  ([T584](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A584-fix-flaky-browser-tests)).
 - An editor that finishes loading no longer closes an open menu
   ([T584](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A584-fix-flaky-browser-tests)).
 - Line blame updates after a commit with slow Git hooks, and language servers no
