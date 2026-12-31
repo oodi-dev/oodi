@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 import type { PaneTerminal, PaneTerminalOptions } from '../lib/paneTerminal';
 import { TerminalCover, TerminalViewport } from './TerminalViewport';
 import { usePaneTerminal } from '../hooks/usePaneTerminal';
@@ -6,19 +6,15 @@ import { chatOver, editorShown, recentWindowsCover, useStore } from '../state/st
 import { AgentStatus, LayoutRect, ClientConfig } from '../state/types';
 import { ClientMessage } from '../protocol/messages';
 import { STARTUP_THEME } from '../state/startupTheme';
-import { activeLineColor } from '../ui/tokens';
 import { PANE_HAIRLINE, ZOOMED_Z, paneRectStyle } from '../state/layout';
 import { usePaneMotion } from '../lib/paneMotion';
 import { PANE_CORNER_INSET, PaneCorner, PaneTitleBar } from './PaneTitleBar';
-import { mix, withAlpha } from '../ui/color';
-import { findPaneBorderStyle } from '../lib/paneSwitchBorder';
-import { PaneBorderDraw } from './PaneBorderDraw';
+import { withAlpha } from '../ui/color';
 import { useLatexScan, type PaneLatexMatch } from '../lib/latexScan';
 import { LatexOverlay } from './LatexOverlay';
 import { PaneWidget } from './PaneWidget';
 import { PaneSearch } from './PaneSearch';
 import { Button } from '../ui/Button';
-import { cn } from '../ui/cn';
 import { isKeyboardOpen } from '../ui/keyboard';
 import { sessionMenuOpen } from '../lib/location';
 import { PHONE_QUERY } from '../lib/touch';
@@ -28,9 +24,6 @@ import { desktopTransparency } from '../lib/desktopTransparency';
 import { hasShaderWallpaper } from '../lib/wallpaperCatalog';
 import {
   CONFIG_DEFAULTS,
-  getAnimations,
-  getPaneSwitchBorderSpeed,
-  getPaneSwitchBorderStyle,
   getShowPaneTitles,
   getTerminalFontFamily,
   getTerminalFontSize,
@@ -64,8 +57,6 @@ interface Props {
    * emulators. See SessionPane for the pool rationale.
    */
   visible: boolean;
-  /** Keep the zoom line through the unzoom animation. */
-  isZoomed?: boolean;
   /** Only the active pane shows on narrow screens and phones. */
   onePane?: boolean;
   /** Draft config applied locally while the settings overlay is open. */
@@ -132,7 +123,6 @@ export function TerminalPane({
   paneIndex,
   renderChat,
   visible,
-  isZoomed = false,
   onePane = false,
   previewConfig = null,
   registry,
@@ -230,28 +220,6 @@ export function TerminalPane({
     term?.setTransparent(allowTransparency);
   }, [allowTransparency, term]);
 
-  // One-shot draw of the focus line on the pane you switch to (`pane-switch-border`,
-  // style-selectable, `wipe` by default; null = disabled). Pure CSS, keyed
-  // on this nonce so the element remounts and replays on every activation:
-  // pane-to-pane nav, and a window/session switch (where the newly active pane
-  // goes visible+active in one update). The nonce doubles as a mounted flag — bumped on activation,
-  // cleared once the draw+fade has run so an idle pane carries no leftover node.
-  const paneSwitchBorderStyleId = getPaneSwitchBorderStyle(config);
-  const paneSwitchBorderStyle = paneSwitchBorderStyleId ? findPaneBorderStyle(paneSwitchBorderStyleId) : null;
-  const paneSwitchBorderSpeed = getPaneSwitchBorderSpeed(config);
-  const [borderTraceNonce, setBorderTraceNonce] = useState(0);
-  const prevIsActiveForBorderTrace = useRef(isActive);
-  // Layout effect so the line is hidden before the first paint of an activation.
-  useLayoutEffect(() => {
-    const wasActive = prevIsActiveForBorderTrace.current;
-    prevIsActiveForBorderTrace.current = isActive;
-    if (wasActive || !isActive || !visible) return;
-    if (!paneSwitchBorderStyle || !getAnimations(config)) return;
-    setBorderTraceNonce((nonce) => nonce + 1);
-    const done = setTimeout(() => setBorderTraceNonce(0), (paneSwitchBorderSpeed + 0.35) * 1000);
-    return () => clearTimeout(done);
-  }, [isActive, visible, config?.animations, paneSwitchBorderStyleId, paneSwitchBorderSpeed]);
-
   // Themes apply in place.
   useEffect(() => {
     term?.setTheme(config?.theme ?? STARTUP_THEME);
@@ -346,13 +314,6 @@ export function TerminalPane({
     if (!isActive) send({ type: 'select_pane', session_id: sessionId, pane_id: paneId });
   };
 
-  const borderActive = activeLineColor(config?.theme ?? STARTUP_THEME);
-  const borderInactive = config?.theme?.selectionBackground ?? STARTUP_THEME.selectionBackground;
-  const borderZoomed = config?.theme?.magenta ?? STARTUP_THEME.magenta;
-  const borderColor = isZoomed ? borderZoomed : isActive ? borderActive : borderInactive;
-  // Near-white leading edge for the `sweep` style.
-  const borderEdgeColor = mix(borderColor, '#ffffff', 0.7);
-  const animations = getAnimations(config);
   const showTitle = getShowPaneTitles(config) && !phone;
   const termFont = getTerminalFontSize(config);
   const notification = useStore(
@@ -362,8 +323,6 @@ export function TerminalPane({
         ?.windows.flatMap((win) => win.panes)
         .find((pane) => pane.id === paneId)?.unread ?? null,
   );
-
-  const borderPlaying = borderTraceNonce > 0 && animations && paneSwitchBorderStyle !== null;
 
   const titleProps = {
     index: paneIndex ?? 0,
@@ -425,31 +384,6 @@ export function TerminalPane({
           onToggleLatex={toggleLatex}
           onShowChat={onShowChat}
           owner={ownerName}
-        />
-      )}
-      {/* Focus line, along the top edge — only rendered on the active/zoomed pane so mounting it
-          replays its bloom on every focus change without needing a key trick. */}
-      {(isActive || isZoomed) && !phone && (
-        <div
-          data-pane-line
-          className={cn(
-            'pointer-events-none absolute inset-x-0 top-0 z-1 h-0.5',
-            animations && 'btm-pane-bloom',
-            borderPlaying && 'invisible',
-          )}
-          style={{ background: borderColor }}
-        />
-      )}
-      {/* One-shot pane-switch draw. Keyed on the nonce so React remounts
-          it (restarting its CSS animation) on each activation. It draws the
-          focus line itself, which stays hidden until the draw unmounts. */}
-      {borderPlaying && (isActive || isZoomed) && !phone && (
-        <PaneBorderDraw
-          key={borderTraceNonce}
-          className={paneSwitchBorderStyle.className}
-          color={borderColor}
-          edge={borderEdgeColor}
-          seconds={paneSwitchBorderSpeed}
         />
       )}
       {/* The terminal fills the space below the (optional) title bar. inset-style

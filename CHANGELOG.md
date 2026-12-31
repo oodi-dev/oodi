@@ -24,6 +24,22 @@ actions, saved state, and API types can change in any release.
 - Progress bars light up when they first come into view, and the task timeline
   shows unlit dots
   ([T569](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A569-dot-matrix-top-bar)).
+- Inactive panes are dimmed, and the active one no longer has a gray line along its
+  top. A zoomed pane keeps its magenta line. The `pane-switch-border` and
+  `pane-switch-border-speed` options are gone
+  ([T570](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A570-small-ui-changes)).
+- The New dialog lists **Epic** first, then **Task** and **Workspace**. It opens on
+  the same tab as before
+  ([T570](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A570-small-ui-changes)).
+- Each segment of a task's or epic's progress lights up on its own, all at once
+  and faster
+  ([T570](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A570-small-ui-changes)).
+- The loading spinner is a square dot-matrix display with light spreading from its
+  center
+  ([T570](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A570-small-ui-changes)).
+- The `kauz-dark` and `kauz-light` color schemes are no longer bundled. To keep
+  using one, save it as a YAML file in `~/.config/oodi/colors/`
+  ([T570](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A570-small-ui-changes)).
 
 ## [0.0.271] - 2026-12-30
 

@@ -646,7 +646,7 @@ shrink to 28px with a mouse or 44px on touchscreens before the row scrolls.
 outline preserves the image size. Keep tooltips off the previews so they
 can't cover permission buttons.
 Keep the action group right-aligned and the placeholder to one line,
-including suggestions. Below 180px of pane height the panel folds
+including suggestions. Below 182px of pane height the panel folds
 to one line unless a card or its answer box has focus. It can still be expanded.
 
 While the panel is mounted, `ChatScroller` has `data-chat-has-requests` so the scroll button floats above the dock. Keep this tied to
@@ -655,7 +655,7 @@ dock made Chromium recalculate styles throughout long streams.
 
 A call pending on the protocol or waiting for permission shows a still
 clock (`StatusIcon`), also in a folded group if it is the last call.
-The clock, check, cross and running Orbit share a 14px slot. The summary
+The clock, check, cross and spinner share a 14px slot. The summary
 names the state once. Only a visible running call takes over from the
 reconnecting header. The agent's own Working mark stays still.
 Match a permission to a running call by `toolCallId`. Requests without

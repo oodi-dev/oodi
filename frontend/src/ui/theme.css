@@ -407,7 +407,7 @@
   }
 }
 
-/* Each step advances one whole grid. Both motion opt-outs show frame zero. */
+/* Each step advances one whole grid. Both motion opt-outs show the first grid. */
 @keyframes oodi-dots {
   to {
     transform: translateX(calc(-100% * var(--dot-frames)));
@@ -416,7 +416,7 @@
 @utility animate-dots {
   @media (prefers-reduced-motion: no-preference) {
     :root:not([data-no-animations]) [data-spinner][data-in-view='true'] & {
-      animation: oodi-dots 1.2s steps(var(--dot-frames)) infinite;
+      animation: oodi-dots calc(var(--dot-frames) * 92ms) steps(var(--dot-frames)) infinite;
       animation-play-state: var(--spinner-play-state, running);
     }
   }

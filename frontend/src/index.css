@@ -116,7 +116,7 @@
       --request-controls: 284px;
     }
   }
-  @container (height < 180px) {
+  @container (height < 182px) {
     /* Leave one 44px row below the request header, even with a draft image. */
     [data-chat-dock] [data-chat-requests][data-expanded] + [data-chat-composer-row] {
       max-height: clamp(44px, 100cqh - 100px, 76px);
@@ -397,27 +397,6 @@
   font-weight: inherit;
 }
 
-@keyframes btm-fade-out {
-  to {
-    opacity: 0;
-  }
-}
-@keyframes btm-bloom {
-  0% {
-    opacity: 0.3;
-    transform: scale(1.015);
-  }
-  60% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-.btm-pane-bloom {
-  animation: btm-bloom 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
 /* Inactive panes: text fades by --btm-inactive-fade, and the background shifts
    toward it by --btm-inactive-shift, so darker in light mode and lighter in
    dark. Surfaces over a pane are opaque, so a veil does both. */
@@ -446,64 +425,6 @@
     var(--color-background-body)
   );
   opacity: var(--btm-inactive-fade);
-}
-/* ── Pane-switch effects (see lib/paneSwitchBorder.ts) ──────────────────────
-   One-shot, played on the pane you switch to. Each is a copy of the focus line
-   revealed by an animated mask. PaneBorderDraw sets --btm-border-speed /
-   --btm-border-color / --btm-border-edge inline. A registered custom property
-   so masks re-resolve each frame. */
-@property --btm-bi-pct {
-  syntax: '<percentage>';
-  initial-value: 0%;
-  inherits: false;
-}
-@keyframes btm-pane-border-draw {
-  from {
-    --btm-bi-pct: 0%;
-  }
-  to {
-    --btm-bi-pct: 100%;
-  }
-}
-.btm-pane-border {
-  position: absolute;
-  inset: 0 0 auto;
-  height: var(--pane-line-width);
-  pointer-events: none;
-  z-index: 2;
-  background: var(--btm-border-color);
-}
-/* `sweep` — drawn from left to right, with a bright tail behind the leading
-   edge that fades once the sweep completes. */
-.btm-pane-border--sweep {
-  mask-image: linear-gradient(to right, black var(--btm-bi-pct), transparent 0);
-  animation: btm-pane-border-draw var(--btm-border-speed) linear forwards;
-}
-.btm-pane-border--sweep::after {
-  --btm-bi-pct: inherit;
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    to right,
-    transparent calc(var(--btm-bi-pct) - 20%),
-    var(--btm-border-edge) var(--btm-bi-pct)
-  );
-  animation: btm-fade-out 0.25s linear var(--btm-border-speed) forwards;
-}
-/* `wipe` — drawn from right to left. */
-.btm-pane-border--wipe {
-  mask-image: linear-gradient(to left, black var(--btm-bi-pct), transparent 0);
-  animation: btm-pane-border-draw var(--btm-border-speed) linear forwards;
-}
-@media (prefers-reduced-motion: reduce) {
-  @keyframes btm-bloom {
-    from { opacity: 0.3; }
-    to   { opacity: 1; }
-  }
-  @keyframes btm-pane-border-draw {
-    from, to { --btm-bi-pct: 100%; }
-  }
 }
 
 /* Backdrop behind every modal. The values are the backdrop-blur/backdrop-dim

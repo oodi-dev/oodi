@@ -51,7 +51,6 @@ export function BrowserSurface({
   open,
   rect,
   focused,
-  zoomed,
   onActivate,
 }: {
   config: ClientConfig | null;
@@ -59,7 +58,6 @@ export function BrowserSurface({
   /** The pinned pane's rect, or null while it isn't shown. */
   rect: LayoutRect | null;
   focused: boolean;
-  zoomed: boolean;
   onActivate: () => void;
 }) {
   const visible = open && rect !== null;
@@ -461,7 +459,7 @@ export function BrowserSurface({
       aria-hidden={!visible}
       data-pane-tinted={!focused || undefined}
       className="flex flex-col"
-      style={surfaceStyle({ rect, visible, focused, zoomed, theme })}
+      style={surfaceStyle({ rect, visible, theme })}
     >
       <div
         data-browser-toolbar

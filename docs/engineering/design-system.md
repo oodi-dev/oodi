@@ -58,8 +58,9 @@ examples, or Tab to a section link above the preview and press Enter. The
 first scale, Colors, shows the lowest contrast for each sample. Expand a
 sample for ratios on every fill.
 
-**Scheme** switches between the bundled palettes. **Phone width** limits
-the iframe to 24rem (384px by default) and applies the touch type scale.
+**Scheme** switches between the bundled palettes and two muted test ones
+from `frontend/test-fixtures/colors`, whose colors need adjusting to read.
+**Phone width** limits the iframe to 24rem (384px by default) and applies the touch type scale.
 Media queries, dialogs and portals see that viewport. The pointer still
 belongs to the actual device. Both controls keep the examples mounted and
 preserve the position within the entry at the top of the preview.
@@ -167,7 +168,7 @@ new name but a color's also goes in `cn.ts`, or `cn` may keep both of two
 conflicting classes. Text and essential icons need contrast on every fill
 they are drawn on. Add the pair to `checks` in `src/ui/gallery/contrast.ts`,
 shared by the gallery and `frontend/tokens.test.ts`. The tests check all
-bundled schemes and random palettes.
+bundled and muted schemes and random palettes.
 
 Pass fixed fills to `readableColor` as a color or array so it can reuse their
 luminances throughout the contrast search. Use a callback only when a fill
@@ -434,7 +435,8 @@ immediate change such as including a document. While `loading` or `disabled` it
 keeps focus and ignores presses. Use a checkbox when a button applies the
 change, including **Planner may start tasks** in both forms.
 Keep the recess solid. In forced colors, both thumb positions use
-`ButtonText`. While loading, Orbit uses `ButtonText` on `ButtonFace`.
+`ButtonText`. While loading, the spinner uses `ButtonText` on `ButtonFace`, and
+the thumb is 1px wider on each side to go around its corner dots.
 
 For search, give `TextInput` a `type="search"`, an `icon`, and `clearable`.
 For typeahead on a list of choices use `Selector` with `search`, and to search
@@ -446,9 +448,9 @@ and label with the text. The **TextInput** gallery entry shows both uses.
 Page Down by ten, and Home and End go to the bounds. `formatValue` supplies
 the visible and spoken value. Keep `bg-thumb` against `bg-track` on both sides.
 The tokens check 3:1 contrast on every bundled scheme and the gallery test
-checks the rendered colors. Keep the track continuous. In forced colors,
-fill only the enabled thumb's interior with `CanvasText`. The disabled thumb
-stays hollow and the browser controls the focus outline on both components.
+checks the rendered colors, also in `muted-light`, whose accent is too faint.
+Keep the track continuous. In forced colors, fill only the enabled thumb's
+interior with `CanvasText`. The disabled thumb stays hollow and the browser controls the focus outline on both components.
 With touch and pen, a tap on the track applies
 on release and a horizontal drag updates live. Leave vertical swipes and
 pinch zoom to the browser. Keep Base UI on pointer events here, as its native touch listener
@@ -525,10 +527,13 @@ solid dots, so keep states clear from labels or counts.
 `ui/ProgressPlot.tsx` measures the width with a ResizeObserver,
 caps it at 512 columns and rounds to equal segments when given a step count.
 Use `dotPath` and `dotStroke` from `ui/dots.ts` for the same round caps as the meters.
-`dotPaths` groups dots by brightness for meters, progress and Orbit.
+`dotPaths` groups dots by brightness for meters, progress and spinners.
 
 Progress plots start with their dots off until they first come into view. Then the
-lit ones turn over from the left in 420ms, and plots that come into view
+lit ones turn over from the left. A `ProgressBar` takes 420ms. With `segmented`,
+as in `EpicProgress` and `TaskProgress`, each segment is a display of its own:
+all start together at their left edges and end together after 200ms, whatever
+their widths. A blank column separates two segments. Plots that come into view
 together follow each other by 60ms from the top (`ui/firstView.ts`). Later changes
 turn only the dots that differ. `ui/plotTurns.ts` reads the dots from the SVG and
 draws them on a canvas while they turn. Turning motion off on the way shows the
@@ -686,8 +691,8 @@ Pass `shape` for a failed turn or an informational usage limit notice. The log
 announces it. Keep the current pause or request in the chat header.
 `ToolCalls` takes a stable key per call and `openPath` for its file links. A
 pending call waits with a still clock. A check means complete and a cross
-means failed. These marks use fixed paths on Orbit's five-column grid via
-`dotPaths`. Keep the clock hands solid. Only a running call uses Orbit.
+means failed. These marks use fixed paths on a five-column grid via
+`dotPaths`. Keep the clock hands solid. Only a running call uses a `Spinner`.
 Keep every `StatusIcon` in the same 14px square and name the state once
 in the summary, including when folded. See [Chat](chat.md#transcript-rows).
 Use `MarkdownBody` in `AgentMarkdown` for chat and task reports. Its compact
@@ -723,8 +728,8 @@ from `useSidebarResize`.
 **Over a pane.** `Card` takes `elevation`, `focused` for the one of several with the
 keyboard, and `glass`: true for the editor's popups, or a percentage as in Neovim's
 'winblend'. A `CodeBlock` with `glass` in it blends as much. `Prose` with `dense` is
-for documentation in a popup. `surfaceStyle` (`state/layout.ts`) is the box and focus
-line of what covers a pane.
+for documentation in a popup. `surfaceStyle` (`state/layout.ts`) is the box of what
+covers a pane.
 
 **Code.** `NumberedCode` and `CodeBlock` use the syntax roles in
 `lib/syntax.ts` with readable palette tokens. In a file preview, pass
@@ -755,11 +760,14 @@ Use `announce={false}` inside an existing status or log. Give a standalone
 and centers a decorative spinner in the button’s ink over it. Use
 `color="inherit"` for a spinner on a fill.
 
-Orbit lights a short arc on the meter grid, five dots across at 14px and
-seven at 20px and 36px. The gallery compares Sweep, Wave and Bloom at the
-same sizes. Use Orbit for a short wait and a still `StateDot` for ongoing work.
-Both reduced motion and `animations = false` show Orbit's first frame with
-the same bright arc and dim trail. Keep the label meaningful without movement.
+The spinner is a full square of dots. Light spreads from its center to its
+edges, and a 4 × 4 Bayer matrix decides which dots are lit, so it thins out in
+an even dither. Its dots match the meters' at every size, so a larger one has
+more of them: 4 × 4 (12px) in the 14px box, 6 × 6 (18px) in 20px and 12 × 12 in
+36px. Never scale the grid. Each of the 16 frames lasts 92ms, like the
+chevrons. Use it for a short wait and a still `StateDot` for ongoing work.
+Reduced motion and `animations = false` show the strip's first frame, which has
+about half its dots lit. Keep the label meaningful without movement.
 
 **Tooltips** don't show on touchscreens, except with `onPress`, for an element that
 does nothing else when pressed. A click, tap, Enter or Space toggles that tooltip.

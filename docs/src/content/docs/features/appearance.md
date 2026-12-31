@@ -13,8 +13,8 @@ Preview colors, fonts, and wallpapers in
 
 ```toml
 appearance = "auto"   # or "dark", "light"
-colors-dark = "kauz-dark"
-colors-light = "kauz-light"
+colors-dark = "catppuccin-mocha"   # ~/.config/oodi/colors/catppuccin-mocha.yaml
+colors-light = "catppuccin-latte"  # ~/.config/oodi/colors/catppuccin-latte.yaml
 ```
 
 `"auto"` follows the system setting of the client that connected or was
@@ -30,8 +30,8 @@ the server scheme when they query colors.
 
 `colors-dark` and `colors-light` take base16 or base24 schemes, given as:
 
-- a bundled scheme: `oodi-default-dark`, `oodi-default-light` (the
-  defaults), `kauz-dark`, or `kauz-light`;
+- a bundled scheme: `oodi-default-dark` or `oodi-default-light`, the
+  defaults;
 - the name of a YAML file in `~/.config/oodi/colors/`, without its `.yaml` or
   `.yml` extension. It wins over a bundled scheme of the same name;
 - an absolute or `~/`-relative path to a YAML file; or
@@ -85,8 +85,6 @@ The server fetches remote images itself and serves them to the browser.
 
 - `show-pane-titles = true` adds a title bar to each pane with its title,
   directory, and size.
-- `pane-switch-border` animates the line along the top of the pane you switch
-  to: `"wipe"` (the default), `"sweep"`, or `"none"`.
 - `backdrop-blur` and `backdrop-dim` set the backdrop behind dialogs.
 - `popup-opacity` and `popup-blur` set the editor's popups (completions,
   hovers, pickers): how opaque their background is and how much they blur

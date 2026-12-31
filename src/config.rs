@@ -65,12 +65,6 @@ pub const DEFAULT_TOOLBAR_OPACITY: f32 = 0.0;
 pub const DEFAULT_TOOLBAR_BLUR: f32 = 40.0;
 /// Saturation multiplier behind the side bar, location and status bars, and pages.
 pub const DEFAULT_TOOLBAR_SATURATE: f32 = 1.0;
-/// Default pane-switch border-draw style (`"none"` disables it). The style
-/// registry lives in the frontend (`lib/paneSwitchBorder.ts`); an unknown name
-/// falls back there.
-pub const DEFAULT_PANE_SWITCH_BORDER_STYLE: &str = "wipe";
-/// Seconds for the pane-switch border draw to complete. Clamped to 0.05-3.0.
-pub const DEFAULT_PANE_SWITCH_BORDER_SPEED: f32 = 0.15;
 pub const DEFAULT_WINDOW_GRID_COUNT: u32 = 4;
 
 pub const DEFAULT_SCROLLBACK_LINES: u32 = 100_000;
@@ -1701,17 +1695,6 @@ pub struct FileConfig {
     /// pages: 0.0 = grayscale, 1.0 = unchanged. Defaults to 1.0.
     #[serde(rename = "toolbar-saturate")]
     pub toolbar_saturate: Option<f32>,
-    /// How the line along the top of the pane you switch to is drawn: `"none"`,
-    /// `"wipe"` (right to left), or `"sweep"` (left to right, with a bright
-    /// edge). The style registry lives in the frontend and an
-    /// unknown name falls back there. Disabled entirely when
-    /// `animations = false`. Defaults to `"wipe"`.
-    #[serde(rename = "pane-switch-border")]
-    pub pane_switch_border: Option<String>,
-    /// Seconds for the pane-switch border draw to complete (lower = faster).
-    /// Clamped to 0.05–3.0.
-    #[serde(rename = "pane-switch-border-speed")]
-    pub pane_switch_border_speed: Option<f32>,
     /// Sort order for the session list.
     #[serde(rename = "session-sort", default)]
     pub session_sort: SessionSort,
@@ -1835,8 +1818,6 @@ impl Default for FileConfig {
             toolbar_opacity: None,
             toolbar_blur: None,
             toolbar_saturate: None,
-            pane_switch_border: Some(DEFAULT_PANE_SWITCH_BORDER_STYLE.to_string()),
-            pane_switch_border_speed: Some(DEFAULT_PANE_SWITCH_BORDER_SPEED),
             session_sort: SessionSort::default(),
             window_sort: WindowSort::default(),
             start_view: StartView::default(),
@@ -2738,12 +2719,6 @@ pub struct ClientConfig {
     pub toolbar_blur: f32,
     /// Saturation multiplier behind the side bar, location and status bars, and pages (0–3).
     pub toolbar_saturate: f32,
-    /// Resolved pane-switch border-draw style, or `null` when disabled (`"none"`
-    /// in the file). The frontend also gates this on `animations`.
-    pub pane_switch_border: Option<String>,
-    /// Resolved seconds for the pane-switch border draw (default 0.15, clamped
-    /// 0.05–1.0).
-    pub pane_switch_border_speed: f32,
     /// Sort order for the session list.
     pub session_sort: SessionSort,
     /// Sort order for the window tabs.
@@ -2966,11 +2941,6 @@ const BUNDLED_COLOR_SCHEMES: &[(&str, &str)] = &[
     (
         "oodi-default-light",
         include_str!("../extras/colors/oodi-default-light.yml"),
-    ),
-    ("kauz-dark", include_str!("../extras/colors/kauz-dark.yml")),
-    (
-        "kauz-light",
-        include_str!("../extras/colors/kauz-light.yml"),
     ),
 ];
 
@@ -3317,15 +3287,6 @@ pub fn generate_config_toml() -> String {
 # toolbar-blur = {DEFAULT_TOOLBAR_BLUR:.1}
 # toolbar-saturate = {DEFAULT_TOOLBAR_SATURATE:.2}
 
-# How the line along the top of the switched-to pane is drawn. Disabled
-# entirely when `animations = false`.
-# "none" | "wipe" (right to left) | "sweep" (left to right, with a bright edge)
-# pane-switch-border = "{DEFAULT_PANE_SWITCH_BORDER_STYLE}"
-
-# Seconds for the pane-switch border draw to complete (lower = faster).
-# Clamped to 0.05-1.0.
-# pane-switch-border-speed = {DEFAULT_PANE_SWITCH_BORDER_SPEED:.2}
-
 # Sort order for the session list.
 # "created" = creation order, "mru" = most recently visited first (default),
 # "alphabetical" = sorted by name.
@@ -3360,8 +3321,8 @@ pub fn generate_config_toml() -> String {
 # Color schemes from $XDG_CONFIG_HOME/oodi/colors/<name>.yaml (falling back to
 # ~/.config/oodi/colors/; base16/base24 YAML files), an absolute or ~/relative
 # local path, or a URL to a base16/base24 YAML file.
-# Bundled: oodi-default-dark, oodi-default-light (the defaults), kauz-dark,
-# kauz-light. A colors-directory file of the same name takes precedence.
+# Bundled: oodi-default-dark and oodi-default-light (the defaults). A
+# colors-directory file of the same name takes precedence.
 # A `palette` wrapper is supported.
 # An inline [theme-dark] or [theme-light] below overrides these.
 # colors-dark = "catppuccin-mocha"
@@ -3842,18 +3803,6 @@ pub fn resolve_binds(file: &FileConfig, system: ColorMode) -> ClientConfig {
     } else {
         None
     };
-    let pane_switch_border_speed = file
-        .pane_switch_border_speed
-        .unwrap_or(DEFAULT_PANE_SWITCH_BORDER_SPEED)
-        .clamp(0.05, 1.0);
-    // `None` in the file means "unset" → the default style; `"none"`/empty means
-    // the user explicitly turned it off → `None` on the wire.
-    let pane_switch_border = file
-        .pane_switch_border
-        .clone()
-        .unwrap_or_else(|| DEFAULT_PANE_SWITCH_BORDER_STYLE.to_string());
-    let pane_switch_border = (!pane_switch_border.is_empty() && pane_switch_border != "none")
-        .then_some(pane_switch_border);
     let backdrop_blur = file
         .backdrop_blur
         .unwrap_or(DEFAULT_BACKDROP_BLUR)
@@ -4010,8 +3959,6 @@ pub fn resolve_binds(file: &FileConfig, system: ColorMode) -> ClientConfig {
         toolbar_opacity,
         toolbar_blur,
         toolbar_saturate,
-        pane_switch_border,
-        pane_switch_border_speed,
         session_sort: file.session_sort.clone(),
         window_sort: file.window_sort.clone(),
         start_view: file.start_view,
@@ -4160,9 +4107,6 @@ pub struct ConfigUpdate {
     pub toolbar_opacity: Option<f32>,
     pub toolbar_blur: Option<f32>,
     pub toolbar_saturate: Option<f32>,
-    /// Border-draw style name; `"none"` (or the empty string) disables it.
-    pub pane_switch_border: Option<String>,
-    pub pane_switch_border_speed: Option<f32>,
 }
 
 impl ConfigUpdate {
@@ -4354,12 +4298,6 @@ impl ConfigUpdate {
         if other.toolbar_saturate.is_some() {
             self.toolbar_saturate = other.toolbar_saturate;
         }
-        if other.pane_switch_border.is_some() {
-            self.pane_switch_border = other.pane_switch_border.clone();
-        }
-        if other.pane_switch_border_speed.is_some() {
-            self.pane_switch_border_speed = other.pane_switch_border_speed;
-        }
     }
 }
 
@@ -4541,13 +4479,6 @@ pub fn resolve_with_overrides(
     if let Some(saturate) = overrides.toolbar_saturate {
         file.toolbar_saturate = Some(saturate.clamp(0.0, 3.0));
     }
-    if let Some(style) = &overrides.pane_switch_border {
-        // Kept verbatim (including `"none"`); resolve_binds maps it to the wire.
-        file.pane_switch_border = Some(style.clone());
-    }
-    if let Some(speed) = overrides.pane_switch_border_speed {
-        file.pane_switch_border_speed = Some(speed.clamp(0.05, 1.0));
-    }
 
     resolve_binds(&file, system)
 }
@@ -4616,20 +4547,33 @@ palette:
         assert_eq!(resolved.color_mode, ColorMode::Light);
         assert_eq!(resolved.color_palette, light);
 
-        let file: FileConfig = toml::from_str(
-            "appearance = \"dark\"\ncolors-dark = \"kauz-dark\"\ncolors-light = \"kauz-light\"",
-        )
-        .unwrap();
+        let dir = std::env::temp_dir().join(format!("oodi-appearance-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let scheme = |name: &str, background: &str| {
+            let path = dir.join(name).to_string_lossy().into_owned();
+            std::fs::write(&path, BASE24_YAML.replacen("#000000", background, 1)).unwrap();
+            path
+        };
+        let (dark_path, light_path) = (
+            scheme("dark.yml", "#010203"),
+            scheme("light.yml", "#fdfeff"),
+        );
+        let file = FileConfig {
+            appearance: Appearance::Dark,
+            colors_dark: Some(dark_path.clone()),
+            colors_light: Some(light_path.clone()),
+            ..FileConfig::default()
+        };
         let resolved = resolve_binds(&file, ColorMode::Light);
         assert_eq!(resolved.color_mode, ColorMode::Dark);
         assert_eq!(
             resolved.color_palette,
-            load_color_scheme("kauz-dark").unwrap()
+            load_color_scheme(&dark_path).unwrap()
         );
         assert_eq!(resolved.theme, resolved.dark_theme);
         assert_eq!(
             resolved.light_theme,
-            load_color_scheme("kauz-light").unwrap().to_theme()
+            load_color_scheme(&light_path).unwrap().to_theme()
         );
 
         let resolved = resolve_with_overrides(
@@ -4641,12 +4585,13 @@ palette:
             ColorMode::Dark,
         );
         assert_eq!(resolved.color_mode, ColorMode::Light);
-        assert_eq!(resolved.colors_light.as_deref(), Some("kauz-light"));
+        assert_eq!(resolved.colors_light.as_deref(), Some(light_path.as_str()));
         assert_eq!(
             resolved.color_palette,
-            load_color_scheme("kauz-light").unwrap()
+            load_color_scheme(&light_path).unwrap()
         );
-        assert_eq!(resolved.color_scheme, "kauz-light");
+        assert_eq!(resolved.color_scheme, light_path);
+        std::fs::remove_dir_all(&dir).unwrap();
         assert!(toml::from_str::<FileConfig>("appearance = \"dim\"").is_err());
     }
 
@@ -4832,8 +4777,6 @@ palette:
         assert_eq!(resolved.start_view, StartView::Window);
         assert_eq!(resolved.session_sort, SessionSort::Mru);
         assert_eq!(resolved.editor, Editor::Native);
-        assert_eq!(resolved.pane_switch_border.as_deref(), Some("wipe"));
-        assert_eq!(resolved.pane_switch_border_speed, 0.15);
         assert_eq!(resolved.terminal.scrollback, Some(100_000));
     }
 
@@ -5885,8 +5828,6 @@ opencode-args = ["--auto"]"#
                 wallpaper_shader_follows_keyboard_input: Some(false),
                 backdrop_blur: Some(12.0),
                 backdrop_dim: Some(0.25),
-                pane_switch_border: Some("none".to_string()),
-                pane_switch_border_speed: Some(1.2),
                 ..ConfigUpdate::default()
             },
             ColorMode::Dark,
@@ -5919,8 +5860,6 @@ opencode-args = ["--auto"]"#
         assert!(!resolved.wallpaper_shader_follows_keyboard_input);
         assert_eq!(resolved.backdrop_blur, 12.0);
         assert_eq!(resolved.backdrop_dim, 0.25);
-        assert_eq!(resolved.pane_switch_border, None);
-        assert_eq!(resolved.pane_switch_border_speed, 1.0);
 
         assert!(file.wallpaper_shaders.is_empty());
         assert_eq!(file.terminal.font_size, Some(18.0));

@@ -1,5 +1,4 @@
 import type { CSSProperties } from 'react';
-import { activeLineColor } from '../ui/tokens';
 import { LayoutNode, LayoutRect, type Theme } from './types';
 
 export interface Bounds {
@@ -186,27 +185,21 @@ function surfaceRectStyle(rect: Bounds | null | undefined) {
   return rect ? { ...paneRectStyle(rect), boxShadow: PANE_HAIRLINE } : { inset: 0 };
 }
 
-/** The box of a surface over a pane, with the focus line that `TerminalPane` draws. */
+/** The box of a surface over a pane. */
 export function surfaceStyle({
   rect,
   visible,
-  focused,
-  zoomed = false,
   theme,
   transparent = false,
 }: {
   rect: LayoutRect | null | undefined;
   visible: boolean;
-  focused: boolean;
-  zoomed?: boolean;
   theme: Theme;
   transparent?: boolean;
 }): CSSProperties {
-  const line = zoomed ? theme.magenta : focused ? activeLineColor(theme) : 'var(--btm-inactive-tint, transparent)';
   return {
     position: 'absolute',
     ...surfaceRectStyle(rect),
-    borderTop: `2px solid ${line}`,
     zIndex: rect?.raised ? ZOOMED_Z + 1 : 30,
     overflow: 'hidden',
     // Hidden surfaces can still intersect the viewport.

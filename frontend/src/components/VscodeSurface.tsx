@@ -80,7 +80,6 @@ export function VscodeSurface({
   paneId,
   rect,
   focused,
-  zoomed,
   onActivate,
 }: {
   config: ClientConfig | null;
@@ -89,7 +88,6 @@ export function VscodeSurface({
   /** The pinned pane's rect, or null while it isn't shown. */
   rect: LayoutRect | null;
   focused: boolean;
-  zoomed: boolean;
   onActivate: () => void;
 }) {
   const visible = open && rect !== null;
@@ -320,7 +318,7 @@ export function VscodeSurface({
       onPointerLeave={() => {
         pointerEntered.current = false;
       }}
-      style={surfaceStyle({ rect, visible, focused, zoomed, theme })}
+      style={surfaceStyle({ rect, visible, theme })}
     >
       {ready && (
         <iframe
