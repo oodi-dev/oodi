@@ -565,8 +565,9 @@ when it goes on, such as `Usage limit reached · resumes at 4:51 PM`.
 - **New agents** of that CLI wait too, for every step: planners,
   implementers, reviewers, and fixes. So do follow-ups to an agent that is
   paused. A CLI counts as out of its limit while one of its chats is paused
-  on it, or while the [Usage](usage.md) page last read one of its limits at
-  100%. Copilot can still run if its plan permits further usage after
+  on it, or while one of its [plan limits](usage.md#plan-limits) was last read
+  at 100%. The server refreshes old readings before it starts an agent, also
+  with **Usage** closed. Copilot can still run if its plan permits further usage after
   the monthly allowance runs out. The task shows when it will continue.
 
 The time spent waiting shows on the [timeline](#timeline) as **Waiting on a

@@ -198,17 +198,17 @@ On touchscreens every row has 44px of its own, and so do the rail's icons,
 so it scrolls sooner.
 Inset dividers separate the expanded desktop navigation groups and the status
 below them. Recent renders its own only when present. `FrameStatus` takes no
-room, not even for its divider, without plan limits or a reconnect.
+room, not even for its divider, without a reconnect.
 When the space above pinned status is too short for all seven
 Recent links, navigation uses 6px around its dividers and removes row gaps.
 Up to 759px high the scroll fade shortens to 8px. At 600px high,
-six full Recent rows fit above the fade, four with a pinned account or plan
-limits. In drawers at least 600px wide and at most 500px high, pages and
+six full Recent rows fit above the fade, four with a pinned account.
+In drawers at least 600px wide and at most 500px high, pages and
 Recent share a scroller in two columns.
 Below 480px high the drawer uses small navigation items above Recent so
 the selected link fits alongside Recent.
 The drawer closes when the window gets too wide for it.
-The drawer enables the tooltips of its footer and plan limits on a pointer
+The drawer enables the tooltips of its footer on a pointer
 press, pointer movement or keypress. Opening under a stationary pointer leaves
 them closed.
 
@@ -784,7 +784,7 @@ since toasts are dismissed sooner or later. Don't move it out of the way of
 controls, and never reserve space for it. Showing, expiring or dismissing a
 toast must not change the layout, scroll position or terminal grid of what is
 underneath. `toast-stack-browser-test.ts` compares every box outside the side
-nav, whose plan limits update on their own.
+nav.
 
 `useToastLayer` keeps one host, so moving it keeps the cards and their timers.
 The host is a manual popover. In the top layer no dialog can clip it, lay out
@@ -1466,12 +1466,13 @@ over.
 In `AppFrame`, changing the page, resizing the window or toggling the
 sidebar reveals the selected link. Give a focused Recent link priority
 during resize so it stays visible across drawer column changes.
-Keep following the selected link as the account and the
-status move in or out of the scroller. Scroll padding clears both fades. Scrolling
+Keep following the selected link as the account moves in or out of the
+scroller. Scroll padding clears both fades. Scrolling
 away suspends tracking through background changes.
 Scrolling the link fully back into view resumes it.
 Compare only the observed sizes to distinguish reflow from manual scrolling.
-A reconnect indicator below the link can change the scroll height alone.
+The reconnect indicator stays above the footer icons, on the rail too, so it
+changes the height of the scroller.
 
 Needs you, Workspaces and Live agents use `paneOwner` on visible snapshots.
 Task ownership follows `ownsAgentPane` through merged cleanup. Only the
@@ -1578,8 +1579,7 @@ Keep task actions inactive while an agent row has focus.
 
 A selected task that leaves Needs you hands the selection to its neighbor
 (`TasksView`), or, while its agent had focus or for a link to one that doesn't
-need you, moves its route to Tasks. On short windows the shared status
-scrolls with the nav body instead of staying above the footer icons. `useKeybindings` runs in `App.tsx` for this tab's last session. Keys
+need you, moves its route to Tasks. `useKeybindings` runs in `App.tsx` for this tab's last session. Keys
 after the prefix differ between pages and windows: on pages, `ClientConfig.page_binds`, the
 whole table the server resolves (`resolve_page_binds`: `[page-keys]`,
 then `[keys]`' shared actions, over `PAGE_BINDS` and shared defaults);
