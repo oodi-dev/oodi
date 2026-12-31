@@ -51,6 +51,7 @@ import { usePageFocus, usePageKeys, usePageKeysHost } from '../../hooks/usePageK
 import {
   controlStep,
   focusedRow,
+  focusIsLoose,
   focusSection,
   referenceKeys,
   sectionStep,
@@ -761,15 +762,17 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
         .map(listed)
         .find(Boolean) ?? last.ids.slice(0, at).reverse().map(listed).find(Boolean);
     onSelect(neighbor?.id ?? null, true);
-    // Once it shows; focus left on the view or dropped out of it comes here.
+    // Once it shows; focus left on the view or list, or dropped out of it, comes here.
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
-        const root = rootRef.current;
-        const active = document.activeElement;
-        if (!root || (active && root.contains(active) && active !== root)) return;
-        if (active && active !== document.body && !active.matches('[data-pages-view]')) return;
-        const to = sectionNamed('list') ?? sectionNamed('detail');
-        if (to) focusSection(to);
+        const list = sectionNamed('list');
+        if (!rootRef.current || !focusIsLoose(list)) return;
+        const row = list?.querySelector<HTMLElement>(`[data-workspace-row="${neighbor?.id}"] button`);
+        const to = list ?? sectionNamed('detail');
+        if (row) {
+          row.focus();
+          row.scrollIntoView({ block: 'nearest' });
+        } else if (to) focusSection(to);
       }),
     );
   }, [selected, ordered, visible, inReference, workspaces, onSelect]);

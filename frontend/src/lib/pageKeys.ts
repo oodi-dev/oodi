@@ -224,6 +224,15 @@ export function focusSection(section: HTMLElement) {
   target.scrollIntoView({ block: 'nearest' });
 }
 
+/**
+ * Whether focus dropped out of the page or was left on the view or on a section itself, as when a dialog closes
+ * before the next selection shows.
+ */
+export function focusIsLoose(...sections: (Element | null)[]) {
+  const active = document.activeElement;
+  return !active || active === document.body || active.matches('[data-pages-view]') || sections.includes(active);
+}
+
 // The shown page's table, for browser tests (`expectActionKeys`).
 let shownTable: (() => PageKeyInfo[]) | null = null;
 
