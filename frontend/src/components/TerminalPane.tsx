@@ -57,7 +57,6 @@ interface Props {
    * emulators. See SessionPane for the pool rationale.
    */
   visible: boolean;
-  /** Keep the zoom line through the unzoom animation. */
   /** Only the active pane shows on narrow screens and phones. */
   onePane?: boolean;
   /** Draft config applied locally while the settings overlay is open. */

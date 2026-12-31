@@ -120,9 +120,9 @@ export const covered = (background: string) =>
   ['#000000', '#ffffff'].map((content) => mix(content, background, BACKDROP));
 
 /**
- * The active pane's top line, the status bar's window underline, and the
- * active pane's frame in window thumbnails: the text color, quieter, at 3:1 on
- * the panes, on dialogs, and on the bars, hovered and pressed.
+ * The status bar's window underline and the active pane's frame in window
+ * thumbnails: the text color, quieter, at 3:1 on the background, on dialogs,
+ * and on the bars, hovered and pressed.
  */
 export function activeLineColor(palette: Theme): string {
   let line = activeLines.get(palette);

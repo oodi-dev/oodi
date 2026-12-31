@@ -597,21 +597,23 @@ try {
           await main.getByRole('img', { name: /^Network upload/ }).locator('[data-dot-plot="network"]').waitFor();
         }
         if (name === 'Spinner') {
-          const spinners = main.getByRole('progressbar');
-          const layout = await spinners.evaluateAll((els) =>
-            els.map((el) => {
-              const [box, grid] = [el, el.querySelector('svg')!].map((part) => part.getBoundingClientRect());
-              return [box.width, box.height, grid.width, grid.height, grid.x - box.x, grid.y - box.y];
-            }),
-          );
+          const layoutOf = (spinners: Locator) =>
+            spinners.evaluateAll((els) =>
+              els.map((el) => {
+                const [box, grid] = [el, el.querySelector('svg')!].map((part) => part.getBoundingClientRect());
+                return [box.width, box.height, grid.width, grid.height, grid.x - box.x, grid.y - box.y];
+              }),
+            );
           // Whole dots at the meters' 3px pitch, centered in the box.
-          assert.deepEqual(layout, [
+          assert.deepEqual(await layoutOf(main.getByRole('progressbar')), [
             [14, 14, 12, 12, 1, 1],
             [20, 20, 18, 18, 1, 1],
             [36, 36, 36, 36, 0, 0],
           ]);
           const button = main.getByRole('button', { name: 'Syncing' });
           assert.equal(await button.locator('[data-spinner]').getAttribute('aria-hidden'), 'true');
+          // The size of a button's icons leaves the dots alone.
+          assert.deepEqual(await layoutOf(button.locator('[data-spinner]')), [[14, 14, 12, 12, 1, 1]]);
           assert.equal(
             await button.locator('[data-level="lit"]').evaluate((el) => getComputedStyle(el).stroke),
             await button.evaluate((el) => getComputedStyle(el).color),

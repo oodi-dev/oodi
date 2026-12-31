@@ -52,11 +52,11 @@ function strip(cols: number) {
   return (
     <svg
       aria-hidden
-      width={side}
-      height={side}
       viewBox={`0 0 ${side} ${side}`}
       {...dotStroke}
       className="block overflow-hidden"
+      // Inline, so no icon size of a button or token around it scales the dots.
+      style={{ width: side, height: side }}
     >
       <g className="animate-dots" style={{ '--dot-frames': FRAMES } as CSSProperties}>
         {dotPaths(dots)}
