@@ -1466,6 +1466,12 @@ try {
     }
     await resizeTo({ width: 1440, height: 900 });
   }
+  // Its earlier size, for the scale of the steps below.
+  mixed[0].ws.send(JSON.stringify({ type: 'resize', cols: 65, rows: 80 }));
+  await waitForAsync(page, () => {
+    const term = document.querySelector<HTMLElement>('[data-agent-mirror] .btm-wterm');
+    return !!term && term.offsetHeight > 900 && term.offsetWidth > 400;
+  });
   for (const agent of mixed.slice(1)) await eye(agent.id).click();
   await replaysShown(page, 4);
 
