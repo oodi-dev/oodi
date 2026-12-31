@@ -840,6 +840,9 @@ export async function openSettingsSection(settings: Locator | Page, name: string
 
 export async function setColorScheme(page: Page, colorScheme: 'light' | 'dark') {
   await page.emulateMedia({ colorScheme });
+  // The server follows the last focused client. Every page here counts as
+  // focused, so moving between them sends no event.
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await waitForAsync(
     page,
     async (scheme) => {
