@@ -1109,7 +1109,7 @@ pub(super) mod link_tests {
     async fn next(rx: &mut mpsc::UnboundedReceiver<LinkIn>) -> LinkIn {
         loop {
             match next_any(rx).await {
-                LinkIn::TaskStep(_) => {}
+                LinkIn::TaskStep(_) | LinkIn::Dropped => {}
                 message => return message,
             }
         }
@@ -1645,10 +1645,7 @@ pub(super) mod link_tests {
             limit: None,
         };
         state.read().await.chats.attach(pane, info, true, other);
-        assert!(matches!(
-            next_any(&mut from_link).await,
-            LinkIn::TaskStep(None)
-        ));
+        assert!(matches!(next_any(&mut from_link).await, LinkIn::Dropped));
         let LinkIn::Welcome { replay, .. } = next_any(&mut from_link).await else {
             panic!("no second welcome")
         };

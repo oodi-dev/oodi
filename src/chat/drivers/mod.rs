@@ -78,16 +78,62 @@ pub struct Options {
     pub prompt_suggestions: bool,
     /// Directories outside `cwd` the agent may work in too.
     pub add_dirs: Vec<String>,
-    /// The number of the task step the chat runs now, whose report needs no
-    /// approval.
-    pub task_step: Option<usize>,
+    /// The task step the chat runs now, whose report needs no approval.
+    pub task_step: TaskStep,
+}
+
+/// What the host knows of its chat's task step.
+#[derive(Clone, Debug, Default)]
+pub struct TaskStep {
+    known: Known,
+    /// Approvals asked for while the server had yet to name the step. Only
+    /// these may turn out to be its report.
+    early: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Known {
+    /// The server hasn't named one since the launch.
+    #[default]
+    Launching,
+    /// The step by its number, if any.
+    Step(Option<usize>),
+    /// The link dropped, and the step may have ended since.
+    Dropped(Option<usize>),
+}
+
+impl TaskStep {
+    /// The user is asked for approval of `request`.
+    fn asked(&mut self, request: &str) {
+        if !matches!(self.known, Known::Step(_)) {
+            self.early.push(request.into());
+        }
+    }
+
+    /// The server named the step. Returns the requests that may be its
+    /// report: early ones, unless it changed while the link was down.
+    fn name(&mut self, step: Option<usize>) -> Vec<String> {
+        let early = std::mem::take(&mut self.early);
+        let was = std::mem::replace(&mut self.known, Known::Step(step));
+        match was {
+            Known::Launching => early,
+            Known::Dropped(was) if was == step => early,
+            _ => Vec::new(),
+        }
+    }
+
+    fn drop_link(&mut self) {
+        if let Known::Step(step) = self.known {
+            self.known = Known::Dropped(step);
+        }
+    }
 }
 
 impl Options {
     /// Whether `command` is the running task step's own report.
     fn reports_step(&self, command: &str) -> bool {
-        self.task_step
-            .is_some_and(|step| super::report_command::reports(command, step))
+        matches!(self.task_step.known, Known::Step(Some(step))
+            if super::report_command::reports(command, step))
     }
 }
 
@@ -102,7 +148,7 @@ impl Default for Options {
             extra_args: Vec::new(),
             prompt_suggestions: true,
             add_dirs: Vec::new(),
-            task_step: None,
+            task_step: TaskStep::default(),
         }
     }
 }
@@ -167,9 +213,11 @@ pub trait Driver: Send {
     fn command(&mut self, command: HostCommand, out: &mut Out) -> Result<(), String> {
         self.host_command(command, false, out)
     }
-    /// The task step the chat runs changed. Its report may already wait for
-    /// approval, as an agent can be quicker than the server's word.
+    /// The server named the task step the chat runs. Its report may already
+    /// wait for approval, as an agent can be quicker than the server's word.
     fn set_task_step(&mut self, step: Option<usize>, out: &mut Out);
+    /// The link to the server dropped: reports ask until it names the step.
+    fn drop_task_step(&mut self);
     fn running(&self) -> bool;
     /// When the driver wants `wake` called, if ever.
     fn deadline(&self) -> Option<std::time::Instant> {

@@ -1486,6 +1486,7 @@ impl Acp {
         };
         self.pending
             .insert(key.clone(), (id, Request::Permission(params.clone())));
+        self.options.task_step.asked(&key);
         out.event(ChatEvent::Permission {
             request_id: key,
             title: tool["title"].as_str().unwrap_or("Use a tool").into(),
@@ -1691,25 +1692,23 @@ fn usage(usage: &Value) -> Option<TurnUsage> {
 
 impl Driver for Acp {
     fn set_task_step(&mut self, step: Option<usize>, out: &mut Out) {
-        self.options.task_step = step;
-        let reports: Vec<_> = self
-            .pending
-            .iter()
-            .filter_map(|(id, (_, request))| {
-                let Request::Permission(params) = request else {
-                    return None;
-                };
-                let tool = &params["toolCall"];
-                let option = self
-                    .reports_step(tool, self.tool_kind(tool))
-                    .then(|| self.approved_option(params))??;
-                Some((id.clone(), option))
-            })
-            .collect();
-        for (request_id, option) in reports {
-            let answer = Answer::option(&option);
-            let _ = self.host_command(HostCommand::Answer { request_id, answer }, true, out);
+        for request_id in self.options.task_step.name(step) {
+            let Some((_, Request::Permission(params))) = self.pending.get(&request_id) else {
+                continue;
+            };
+            let tool = &params["toolCall"];
+            if !self.reports_step(tool, self.tool_kind(tool)) {
+                continue;
+            }
+            if let Some(option) = self.approved_option(params) {
+                let answer = Answer::option(&option);
+                let _ = self.host_command(HostCommand::Answer { request_id, answer }, true, out);
+            }
         }
+    }
+
+    fn drop_task_step(&mut self) {
+        self.options.task_step.drop_link();
     }
 
     fn args(&self) -> Vec<String> {
@@ -4082,6 +4081,22 @@ mod tests {
                     assert!(out.writes.is_empty(), "{name}: {request}");
                 }
             }
+
+            // One asked for during another step isn't this step's report.
+            let mut acp = Acp::new(
+                flavor,
+                Options {
+                    permissions: Permissions::Ask,
+                    ..Options::default()
+                },
+            );
+            let mut out = Out::default();
+            acp.set_task_step(Some(1), &mut out);
+            acp.receive(request.clone(), &mut out);
+            acp.set_task_step(None, &mut out);
+            acp.set_task_step(Some(2), &mut out);
+            assert!(out.writes.is_empty(), "{name}");
+            assert_eq!(acp.pending.len(), 1);
         }
     }
 }

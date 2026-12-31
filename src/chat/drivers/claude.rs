@@ -697,6 +697,7 @@ impl Claude {
                 question: false,
             },
         );
+        self.options.task_step.asked(id);
         out.event(ChatEvent::Permission {
             request_id: id.into(),
             title,
@@ -945,16 +946,19 @@ fn tool_use(block: &Value, out: &mut Out) {
 
 impl Driver for Claude {
     fn set_task_step(&mut self, step: Option<usize>, out: &mut Out) {
-        self.options.task_step = step;
-        let reports: Vec<_> = self
-            .pending
-            .iter()
-            .filter(|(_, pending)| self.reports_step(&pending.tool, &pending.input))
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in reports {
-            let _ = self.answer(&id, Answer::option("allow"), out);
+        for id in self.options.task_step.name(step) {
+            if self
+                .pending
+                .get(&id)
+                .is_some_and(|pending| self.reports_step(&pending.tool, &pending.input))
+            {
+                let _ = self.answer(&id, Answer::option("allow"), out);
+            }
         }
+    }
+
+    fn drop_task_step(&mut self) {
+        self.options.task_step.drop_link();
     }
 
     fn args(&self) -> Vec<String> {
@@ -2502,6 +2506,7 @@ mod tests {
                 "response": { "behavior": "allow", "updatedInput": request["request"]["input"] },
             })
         );
+        let request_id = request["request_id"].as_str().unwrap().to_owned();
         let mut chained = request.clone();
         chained["request"]["input"]["command"] = json!("git status && oodi task report done x");
         let mut other_tool = request.clone();
@@ -2547,6 +2552,27 @@ mod tests {
                 );
                 assert!(matches!(out.events[..], [ChatEvent::RequestDone { .. }]));
             }
+        }
+
+        // One asked for during another step isn't this step's report.
+        let mut claude = driver();
+        let mut out = Out::default();
+        claude.set_task_step(Some(1), &mut out);
+        claude.receive(request.clone(), &mut out);
+        claude.set_task_step(None, &mut out);
+        claude.set_task_step(Some(2), &mut out);
+        assert!(out.writes.is_empty());
+        assert!(claude.pending.contains_key(&request_id));
+        // Nor is one asked for while the link was down, if the step changed.
+        for (before, approved) in [(Some(1), false), (None, false), (Some(2), true)] {
+            let mut claude = driver();
+            let mut out = Out::default();
+            claude.set_task_step(before, &mut out);
+            claude.drop_task_step();
+            claude.receive(request.clone(), &mut out);
+            assert!(out.writes.is_empty());
+            claude.set_task_step(Some(2), &mut out);
+            assert_eq!(claude.pending.is_empty(), approved, "{before:?}");
         }
     }
 }

@@ -55,6 +55,8 @@ pub struct Codex {
     superseding_request: Option<u64>,
     /// `turn/interrupt` requests by id: the turn each stops.
     interrupts: HashMap<u64, String>,
+    /// The turn Codex agreed to stop, which ends with `turn/completed`.
+    interrupted: Option<String>,
     images: Option<crate::ws::nvim::PrivateDir>,
     usage: Option<TurnUsage>,
     context: Option<ContextUsage>,
@@ -187,6 +189,7 @@ impl Codex {
             superseding: Vec::new(),
             superseding_request: None,
             interrupts: HashMap::new(),
+            interrupted: None,
             failed: None,
             images: None,
             usage: None,
@@ -516,6 +519,7 @@ impl Codex {
         if method == "turn/interrupt" {
             let target = self.interrupts.remove(&id);
             let Some(error) = message.get("error") else {
+                self.interrupted = target;
                 return;
             };
             let superseding = self.superseding_request == Some(id);
@@ -716,6 +720,7 @@ impl Codex {
     fn reports_step(&self, params: &Value) -> bool {
         !self.halting
             && self.interrupts.is_empty()
+            && (self.turn.is_none() || self.interrupted != self.turn)
             && matches!(params["kind"].as_str(), None | Some("command"))
             && [
                 "additionalPermissions",
@@ -768,6 +773,7 @@ impl Codex {
                 let command = params["command"].as_str().unwrap_or("a command");
                 self.pending
                     .insert(key.clone(), (id, Pending::Decision(Some(params.clone()))));
+                self.options.task_step.asked(&key);
                 out.event(ChatEvent::Permission {
                     request_id: key,
                     title: format!("Run {}", headline(unwrap_shell(command))),
@@ -1699,18 +1705,17 @@ fn unwrap_shell(command: &str) -> &str {
 
 impl Driver for Codex {
     fn set_task_step(&mut self, step: Option<usize>, out: &mut Out) {
-        self.options.task_step = step;
-        let reports: Vec<_> = self
-            .pending
-            .iter()
-            .filter(|(_, (_, pending))| {
-                matches!(pending, Pending::Decision(Some(params)) if self.reports_step(params))
-            })
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in reports {
-            let _ = self.answer(&id, Answer::option("accept"), out);
+        for id in self.options.task_step.name(step) {
+            if matches!(self.pending.get(&id),
+                Some((_, Pending::Decision(Some(params)))) if self.reports_step(params))
+            {
+                let _ = self.answer(&id, Answer::option("accept"), out);
+            }
         }
+    }
+
+    fn drop_task_step(&mut self) {
+        self.options.task_step.drop_link();
     }
 
     fn args(&self) -> Vec<String> {
@@ -3719,6 +3724,37 @@ mod tests {
         assert!(late(Some(1), &request).writes.is_empty());
         for request in &asked {
             assert!(late(Some(2), request).writes.is_empty(), "{request}");
+        }
+
+        // One asked for during another step isn't this step's report.
+        let mut codex = Codex::new(Options::default());
+        let mut out = Out::default();
+        codex.set_task_step(Some(1), &mut out);
+        codex.receive(request.clone(), &mut out);
+        codex.set_task_step(None, &mut out);
+        codex.set_task_step(Some(2), &mut out);
+        assert!(out.writes.is_empty());
+        assert_eq!(codex.pending.len(), 1);
+
+        // Codex agreed to stop its turn, which hasn't ended yet, or refused.
+        for (reply, approved) in [
+            (json!({"result": {}}), false),
+            (json!({"error": {"message": "no"}}), true),
+        ] {
+            let mut codex = Codex::new(Options::default());
+            codex.thread = Some("t".into());
+            codex.turn = Some("u".into());
+            codex.running = true;
+            codex.receive(request.clone(), &mut Out::default());
+            let mut out = Out::default();
+            codex.command(HostCommand::Interrupt, &mut out).unwrap();
+            let mut reply = reply;
+            reply["id"] = out.writes[0]["id"].clone();
+            codex.receive(reply, &mut out);
+            let mut out = Out::default();
+            codex.set_task_step(Some(2), &mut out);
+            assert_eq!(out.writes.len(), usize::from(approved));
+            assert_eq!(codex.pending.is_empty(), approved);
         }
     }
 }
