@@ -15,6 +15,7 @@ import {
   Terminal,
   type LucideIcon,
 } from 'lucide-react';
+import { useMemoryPressure } from '../hooks/useSysStats';
 import { useStore } from '../state/store';
 import { needsYouItems } from '../lib/needsYou';
 import { taskCounts } from '../lib/tasks';
@@ -32,7 +33,7 @@ import {
   type PageRoute,
   type PageName,
 } from '../lib/views';
-import { Badge, CornerCount } from '../ui/Badge';
+import { Badge, CornerCount, CornerSign } from '../ui/Badge';
 import { IconButton } from '../ui/Button';
 import { Menu, MenuGroup, MenuItem } from '../ui/Menu';
 import { NavDivider, NavItem, NavSection, useRail } from '../ui/SideNav';
@@ -82,6 +83,7 @@ export function AppNav({
   const rail = useRail();
   const size = compact ? 'sm' : 'md';
   const counts = usePageCounts();
+  const pressure = useMemoryPressure();
   const tasks = useStore((s) => s.tasks);
   const { started, summary } = useMemo(() => taskCounts(tasks), [tasks]);
   const tab = route?.page;
@@ -113,21 +115,25 @@ export function AppNav({
             const warning = page === 'needs-you';
             const isTasks = page === 'tasks';
             const count = isTasks ? started : counts[page];
+            const alert =
+              page === 'resources' && pressure ? (pressure === 'critical' ? 'error' : 'warning') : undefined;
+            const status = isTasks ? summary : alert && `Memory pressure: ${pressure}`;
             return (
               <NavItem
                 size={size}
                 key={page}
                 label={PAGE_TITLES[page]}
                 armedKey={keyFor(`page-${page}`) ?? (returnPage === page ? toggle : undefined)}
-                details={isTasks ? summary : count?.toString()}
+                details={isTasks || alert ? status : count?.toString()}
                 // On the whole row, since the number hides at zero.
-                tooltip={isTasks ? summary : undefined}
+                tooltip={status}
                 data-nav-page={page}
                 icon={
                   // The rail has no room for a count at the end.
                   <CornerCount count={rail && warning ? (count ?? 0) : 0} data-page-count={page}>
-                    <Text variant="inherit" color={warning && count ? 'warning' : 'inherit'}>
+                    <Text variant="inherit" color={alert ?? (warning && count ? 'warning' : 'inherit')}>
                       <Icon />
+                      {alert && <CornerSign alert={alert} />}
                     </Text>
                   </CornerCount>
                 }

@@ -29,10 +29,10 @@ session's active window in this tab. **Recent** lists your latest epics,
 tasks, workspaces, and windows. A window shows its session first, as in
 `oodi:main`.
 
-The meters at the bottom of the nav show the server's CPU, memory, disk,
-and network use. Hover or tap a meter for details. The memory meter shows
-the pressure level reported by the server's operating system with a triangle
-for warning or an octagon for critical.
+While the server is short of memory, the Resources icon shows a triangle for
+warning or an octagon for critical. The page has the server's CPU, memory,
+disk, and network use. The bottom of the nav shows your agents'
+[plan limits](../agents/usage.md#plan-limits).
 
 The nav also shows a reconnecting spinner and the
 [tailnet](../features/remote-access.mdx) button when they apply, and buttons

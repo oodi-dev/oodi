@@ -1477,7 +1477,7 @@ try {
   assert.equal(await nav.locator('a[href^="/s/"]:not([data-recent-item])').count(), 1);
   const recentShown = await nav.locator('[data-recent-item]').count();
   assert(recentShown > 0 && recentShown <= 7, `Recent lists ${recentShown}`);
-  await step('a short sidebar leaves four full Recent links above the meters', async () => {
+  await step('a short sidebar leaves six full Recent links', async () => {
     const saved = await page.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       const saved = localStorage.getItem('oodi-recent');
@@ -1491,14 +1491,8 @@ try {
     const links = nav.locator('[data-recent-item]');
     await links.nth(6).waitFor();
     await page.setViewportSize({ width: 1280, height: 600 });
-    await nav.getByRole('img', { name: /^Network:/ }).waitFor();
     await settled(page);
-    const stats = nav.locator('[data-sys-stats]');
-    assert(await stats.evaluate((el) => el.scrollWidth <= el.clientWidth && el.clientHeight <= 34));
-    await stats.getByRole('meter', { name: 'Memory' }).hover();
-    await page.getByRole('tooltip').filter({ hasText: /^Memory: / }).waitFor();
-    await page.mouse.move(500, 300);
-    assert(await fullRecentRows(page) >= 4, 'four full Recent links at 600px');
+    assert(await fullRecentRows(page) >= 6, 'six full Recent links at 600px');
     for (const height of [699, 700, 720, 759]) {
       await page.setViewportSize({ width: 1280, height });
       await settled(page);
@@ -1514,7 +1508,6 @@ try {
       return link.contains(document.elementFromPoint(x + width / 2, y + height - 1));
     });
     await page.setViewportSize({ width: 1440, height: 900 });
-    await nav.locator('[data-dot-plot="network"]:visible').waitFor();
     await page.evaluate((saved) => {
       if (saved === null) localStorage.removeItem('oodi-recent');
       else localStorage.setItem('oodi-recent', saved);
@@ -1819,8 +1812,7 @@ try {
   await taskForm.getByRole('button', { name: 'Close' }).click();
   await taskForm.waitFor({ state: 'hidden' });
   section('the rail');
-  // Collapsed, the rail has the same items as icons, and the stats are a column of icons
-  // over small bars, each with its full numbers.
+  // Collapsed, the rail has the same items as icons.
   await expanded(false);
   assert.deepEqual(
     (await navItems()).map((name) => name!.split(/[,·]/)[0].trim()),
@@ -1829,10 +1821,6 @@ try {
   await nav.getByRole('button', { name: 'Recent', exact: true }).waitFor();
   assert.equal(await nav.locator('[data-recent-item]:visible').count(), 0, 'the rail shows individual places');
   assert.equal(await nav.locator('[data-page-count]:not([data-page-count="needs-you"])').count(), 0);
-  for (const name of ['Memory', 'Server home volume'])
-    assert.match((await nav.getByRole('meter', { name, exact: true }).getAttribute('aria-valuetext')) ?? '', /^\d+%, /);
-  await nav.getByRole('img', { name: /^CPU: \d+%/ }).waitFor();
-  await nav.getByRole('img', { name: /^Network: / }).waitFor();
   await expanded(true);
   await nav.locator('a[data-nav-page="live"]').click();
   await page.waitForURL(/\/live$/);
@@ -1949,16 +1937,16 @@ try {
   await expanded(true);
 
   section('the nav in short windows');
-  // In a short window the global status scrolls with the nav body, which would
-  // otherwise be squeezed between it and the footer icons.
+  // On a short rail the global status scrolls with the nav body, which would
+  // otherwise be squeezed between it and the footer icons. The sidebar has it in one row.
   const navBody = nav.locator('div:has(> .btm-nav-body)');
   for (const collapsedNav of [true, false]) {
     await expanded(!collapsedNav);
     await page.setViewportSize({ width: 1000, height: 320 });
-    await waitForAsync(page, () => {
+    await waitForAsync(page, (scrolls) => {
       const status = document.querySelector('[data-frame-status]');
-      return !!status && !!status.parentElement?.querySelector(':scope > .btm-nav-body');
-    });
+      return !!status && !!status.parentElement?.querySelector(':scope > .btm-nav-body') === scrolls;
+    }, collapsedNav);
     // The tailnet button, a footer icon, takes one more row on the rail.
     for (const tailscale of [null, { state: 'serving', url }]) {
       await setTailscale(tailscale);
@@ -2027,7 +2015,7 @@ try {
     await page.waitForURL(/\/resources$/);
     await expectLastInView();
     // Changing counts on the rail must preserve the scroll position.
-    for (const height of expand ? [330] : [330, 450]) {
+    for (const height of expand ? [260] : [330, 450]) {
       await page.setViewportSize({ width: 900, height });
       await expectLastInView();
       assert(await navBody.evaluate((body) => body.scrollTop > 0), 'Resources requires scrolling in a short window');
@@ -2070,8 +2058,8 @@ try {
   }
   await expanded(true);
 
-  section('system meters');
-  // Many cores: the CPU plot groups them so its bars stay left of the average.
+  section('system readings on Resources');
+  // Many cores: the plot groups them to fit.
   const cores = await context.newPage();
   await cores.routeWebSocket(/\/ws\/sysstat/, (ws) => {
     const frame = JSON.stringify({
@@ -2086,34 +2074,26 @@ try {
     const id = setInterval(() => ws.send(frame), 1000);
     ws.onClose(() => clearInterval(id));
   });
-  await cores.goto(`${url}/live`);
-  await cores.locator('[data-dot-plot="cpu"]').waitFor();
+  await cores.goto(`${url}/resources`);
+  await cores.getByRole('img', { name: /^Load of each core: .* across 128/ }).waitFor();
   const plot = await cores.evaluate(() => {
-    const plot = document.querySelector('[data-dot-plot="cpu"]')!;
+    const plot = document.querySelector('[data-dot-plot="cores"]')!;
     const dots = [...plot.querySelectorAll('path')].flatMap((path) =>
       [...path.getAttribute('d')!.matchAll(/M([\d.]+) /g)].map((match) => Number(match[1])),
     );
     const columns = [...new Set(dots)].sort((a, b) => a - b);
-    const value = document.createRange();
-    value.selectNodeContents(plot.nextElementSibling!);
     return {
       columns: columns.length,
       first: columns[0],
       last: columns[columns.length - 1],
       width: plot.clientWidth,
-      right: plot.getBoundingClientRect().right,
-      average: value.getBoundingClientRect().left,
-      averageRight: value.getBoundingClientRect().right,
-      nav: document.querySelector('nav.btm-side-nav')!.getBoundingClientRect().right,
     };
   });
   // 128 cores share 43 one-dot bars, in groups across the 53 columns.
   assert.equal(plot.columns, 43);
   assert(plot.first === 1.5 && plot.last === plot.width - 1.5, `CPU bars span the plot: ${JSON.stringify(plot)}`);
-  assert(plot.right < plot.average && plot.averageRight <= plot.nav, `CPU bars overflow: ${JSON.stringify(plot)}`);
   await cores.close();
 
-  // Few cores: the plot still spans its row, ending where the memory meter does.
   const few = await context.newPage();
   let sockets = 0;
   let statSocket!: WebSocketRoute;
@@ -2124,6 +2104,7 @@ try {
         cpu: [5, 80, 0, 40, 100, 20, 60, 10],
         mem_used: 8e9,
         mem_total: 16e9,
+        swap_used: 0,
         net_rx: 1e7,
         net_tx: 0,
         disk: null,
@@ -2135,66 +2116,54 @@ try {
     statSocket = ws;
     sendStats();
   });
-  await few.goto(`${url}/live`);
-  await few.locator('[data-dot-plot="cpu"]').waitFor();
-  const fewPlot = await few.evaluate(() => {
-    // The right edge of what is drawn, not of the SVG.
-    const right = (plot: Element) => {
-      const dots = [...plot.querySelectorAll('path')].flatMap((path) =>
-        [...path.getAttribute('d')!.matchAll(/M([\d.]+) /g)].map((match) => Number(match[1])),
-      );
-      return plot.getBoundingClientRect().left + Math.max(...dots);
-    };
-    return {
-      cpu: right(document.querySelector('[data-dot-plot="cpu"]')!),
-      memory: right(document.querySelector('[role="meter"][aria-label="Memory"] [data-dot-plot]')!),
-    };
-  });
-  assert(Math.abs(fewPlot.cpu - fewPlot.memory) < 0.5, `the CPU plot ends short of the memory meter: ${JSON.stringify(fewPlot)}`);
-
-  // Each frame is one sample of the network plot, whose history outlives the nav's remounts.
-  // Upload is idle, so the baseline's half-lit dots count the samples.
+  await few.goto(`${url}/resources`);
   const fewNav = few.locator('.btm-side-nav:visible');
-  const networkPlot = fewNav.locator('[data-dot-plot="network"]');
-  const expectSamples = async (count: number) => {
-    await fewNav.locator('[data-dot-plot="cpu"][width="159"]').waitFor();
-    await poll(
-      async () => ((await networkPlot.locator('[data-level="half"]').getAttribute('d')) ?? '').split('M').length - 1 === count,
+  const networkPlot = few.locator('[data-dot-plot="network"]');
+  // Each frame is one sample of the network plot, which half lights a dot of the middle row.
+  const expectSamples = (count: number) =>
+    poll(
+      async () =>
+        ((await networkPlot.locator('[data-level="half"]').getAttribute('d')) ?? '').split(' 16.5h').length - 1 === count,
       { message: `the network plot doesn't show ${count} samples` },
     );
-  };
   await expectSamples(1);
   for (let i = 0; i < 4; i++) sendStats();
   await expectSamples(5);
-  await fewNav.getByRole('button', { name: 'Collapse sidebar' }).click();
-  await fewNav.locator('[data-dot-plot="network"][width="24"]').waitFor();
-  // Both are 9.4%, which is a full dot. Rounded to 9% first, it would be half of one.
-  sendStats({ cpu: [9, 9, 9, 10, 10], mem_used: 47, mem_total: 500 });
-  await fewNav.getByRole('img', { name: /^CPU: 9% average across 5 cores/ }).waitFor();
-  for (const name of ['cpu', 'meter'])
-    assert.deepEqual(
-      await fewNav
-        .locator(`[data-dot-plot="${name}"] path`)
-        .evaluateAll((paths) => paths.map((path) => path.getAttribute('d')!.split('M').length - 1)),
-      [7, 0, 1],
-      `the rail's ${name} dots, unlit, half lit, and lit`,
-    );
-  await fewNav.getByRole('button', { name: 'Expand sidebar' }).click();
-  await expectSamples(6);
-  await fewNav.locator('a[data-nav-page="sessions"]').click();
-  await few.waitForURL(/\/s\//);
-  sendStats();
-  await expectSamples(7);
-  // Short windows scroll the status with the nav body, which remounts it.
-  await few.setViewportSize({ width: 1440, height: 400 });
-  await fewNav.locator('.btm-nav-body ~ [data-frame-status]').waitFor();
-  sendStats();
-  await expectSamples(8);
-  await few.setViewportSize({ width: 1440, height: 900 });
-  await fewNav.locator('.btm-nav-body ~ [data-frame-status]').waitFor({ state: 'detached' });
-  await expectSamples(8);
-  assert.equal(sockets, 1, 'remounts keep the stats socket');
-  // The drawer's status stops listening while it is closed, and keeps the history.
+  // Every dot shows, whatever its level.
+  assert.equal(
+    await networkPlot.locator('path').evaluateAll((paths) => paths.map((path) => path.getAttribute('d')).join('').split('M').length - 1),
+    53 * 11,
+  );
+  // The history fills on every other page and in windows, over the same socket.
+  const samplesElsewhere = async (page: string, samples: number) => {
+    await fewNav.locator(`a[data-nav-page="${page}"]`).click();
+    await networkPlot.waitFor({ state: 'hidden' });
+    sendStats();
+    sendStats();
+    await fewNav.locator('a[data-nav-page="resources"]').click();
+    await networkPlot.waitFor();
+    await expectSamples(samples);
+  };
+  await samplesElsewhere('live', 7);
+  await samplesElsewhere('sessions', 9);
+  assert.equal(sockets, 1, 'changing pages keeps the stats socket');
+
+  // A drop freezes the last frame a level dimmer, without readings.
+  const litOpacity = () => networkPlot.locator('[data-level="lit"]').getAttribute('stroke-opacity');
+  const reading = (name: string, value: string) =>
+    few.getByRole('region', { name, exact: true }).getByText(value, { exact: true }).waitFor();
+  assert.equal(await litOpacity(), '1');
+  await reading('Cores', 'max 100%');
+  await reading('Network', '↑   0B ↓  10M');
+  await statSocket.close();
+  await poll(async () => (await litOpacity()) === '0.35');
+  await reading('Cores', 'max –');
+  await reading('Network', '↑   – ↓   –');
+  await few.getByRole('img', { name: 'Load of each core: Reconnecting…' }).waitFor();
+  // It reconnects by itself.
+  await poll(async () => (await litOpacity()) === '1');
+
+  // With neither the drawer nor Resources open, nothing reads the stats in a narrow window.
   const setDrawer = (open: boolean) =>
     few.evaluate(async (open) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
@@ -2208,28 +2177,17 @@ try {
     await stop();
     await poll(() => closed, { timeout: 5000, message: `stats socket ${sockets} stayed open without a reader` });
   };
+  await fewNav.locator('a[data-nav-page="live"]').click();
+  await few.waitForURL(/\/live$/);
   sendStats();
-  await expectSamples(9);
   await expectDisconnect(() => few.setViewportSize({ width: 700, height: 900 }));
-  for (const samples of [10, 11]) {
-    await setDrawer(true);
-    await expectSamples(samples);
-    await expectDisconnect(() => setDrawer(false));
-  }
-  await few.setViewportSize({ width: 1440, height: 900 });
-  await expectSamples(12);
-
-  // A drop freezes the last frame a level dimmer, without readings.
-  const litOpacity = () => networkPlot.locator('[data-level="lit"]').getAttribute('stroke-opacity');
-  await poll(async () => (await litOpacity()) === '1');
-  const readings = () =>
-    fewNav.locator('[data-dot-plot] + span').evaluateAll((values) => values.map((value) => value.textContent));
-  assert.deepEqual(await readings(), ['39%', '50%', '↑   0B↓  10M']);
-  await statSocket.close();
-  await poll(async () => (await litOpacity()) === '0.35');
-  assert.deepEqual(await readings(), ['–', '–', '↑    –↓    –']);
-  await fewNav.getByRole('img', { name: 'CPU: Reconnecting…' }).waitFor();
-  // It reconnects by itself.
+  const connections = sockets;
+  await setDrawer(true);
+  await poll(() => sockets === connections + 1);
+  await expectDisconnect(() => setDrawer(false));
+  await setDrawer(true);
+  await fewNav.locator('a[data-nav-page="resources"]').click();
+  await networkPlot.waitFor();
   await poll(async () => (await litOpacity()) === '1');
   await few.close();
 
@@ -2243,7 +2201,7 @@ try {
   const menu = page.locator('[data-pages-view]').getByRole('button', { name: 'Menu' });
   const drawer = page.locator('dialog.btm-side-nav');
   await menu.click();
-  await drawer.locator('[data-frame-status]').waitFor();
+  await drawer.locator('[data-frame-status]').waitFor({ state: 'attached' });
   assert.equal(await drawer.locator('[data-frame-status] + .btm-nav-body, .btm-nav-body ~ [data-frame-status]').count(), 0, 'the drawer scrolls the status');
   await drawer.locator('a[data-nav-page="epics"]').focus();
   await page.keyboard.press('Enter');

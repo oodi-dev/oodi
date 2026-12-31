@@ -156,7 +156,6 @@ spinner in place while a body spinner intersects the viewport
 (`data-in-view` in `index.css`). Until the first observation, give the
 body the spinner so two don't flash together. Folding a group or scrolling
 the last running call out of view brings the header spinner back.
-`SysStatBar` defers to the frame while it reconnects.
 While Files or Git loads its list, the preview beside it is empty; it has the
 spinner only where it hides the list. Until the process viewer's first snapshot,
 its list says "Loading processes" and the header has no count. That spinner sits
@@ -180,7 +179,7 @@ one for all its checks, whose rows say "Checking…".
 
 ## Navigation and status
 
-`SidebarLimits` sits directly above the system stats. It shares
+`SidebarLimits` sits directly above the footer icons. It shares
 [plan limits](agents.md#plan-limits) with Usage. Each agent links to Usage
 and shows every limit with positive usage. A partial meter keeps at least
 one step from either endpoint, a column when expanded and half a dot on the
@@ -193,46 +192,44 @@ allow for the five-minute refresh and retries. Usage shows it after three
 minutes. Touch goes straight to Usage.
 
 The expanded sidebar and drawer stack two-dot bars. The rail stacks
-eight-dot meters under each agent. At 480–759px the expanded desktop
-sidebar shows the highest percentage per agent in one row. Where stats
+eight-dot meters under each agent. Up to 759px high the expanded desktop
+sidebar shows the highest percentage per agent in one row. Where they
 stay pinned, stacked limits use the available height, reserving at least
 120px for navigation. Overflow fades at the edges like the navigation list.
-The rail hides the scrollbar.
+The rail hides the scrollbar. Up to 603px high (731px on touchscreens), the
+rail's limits scroll with the pages, as they stack with the footer icons.
 
-`SysStatBar` uses `ui/MeterRow.tsx` and `ui/dots.ts` to draw stats on a 3px
-grid. `lib/sysStats.ts` lays out the CPU and network plots. Dots use the text
-color at three levels of brightness (lit, half lit, and unlit). Load never
-changes the color. Only memory pressure colors the memory icon and percentage.
-Warning adds a triangle and critical an octagon, before the percentage or on
-the icon in the short sidebar and rail. The dots always keep the text color.
-The tooltip and accessible value include known pressure and swap used.
-Swap alone never triggers a warning. Memory and swap share the process
-viewer's 1024-based units. Disk and network use decimal units.
-When the socket drops, the pressure sign and color disappear. The last frame
-stays a level dimmer, without readings. `useSysStats` keeps one socket and
-the last minute of network samples for all its readers outside React, so the
-history survives the nav's remounts. With no reader, as while the mobile
-drawer is closed, the socket closes and the history pauses.
+The Resources item is the only place outside its page for the server's
+readings. While memory pressure is warning or critical, its icon gets the
+color and a `CornerSign`, a triangle or an octagon, and its name and tooltip
+say the level. Normal, unknown and stale pressure show nothing, and swap alone
+never does. `useMemoryPressure` renders the nav only when the level changes.
 
-At 480–759px high, the expanded sidebar keeps CPU, memory, disk and
-network readings in one row with the same accessible details and tooltips.
-The page links use `NavItem`'s small size. Recent keeps its 32px rows.
+`useSysStats` keeps one `/ws/sysstat` socket and the last minute of network
+samples for all readers outside React. The nav reads it on every page, so the
+history fills while Resources is closed. With no reader, as with the drawer
+closed in a narrow window, the socket closes. Phones have no nav and never
+open it.
+
+Up to 759px high, the page links of the expanded sidebar use `NavItem`'s small
+size. Recent keeps its 32px rows.
 On touchscreens every row has 44px of its own, and so do the rail's icons,
 so it scrolls sooner.
-Inset dividers separate the expanded desktop navigation groups, status
-and plan limits. Recent and plan limits render their own dividers only
-when present. When the space above pinned status is too short for all seven
+Inset dividers separate the expanded desktop navigation groups and the status
+below them. Recent renders its own only when present. `FrameStatus` takes no
+room, not even for its divider, without plan limits or a reconnect.
+When the space above pinned status is too short for all seven
 Recent links, navigation uses 6px around its dividers and removes row gaps.
-With one-row stats the scroll fade shortens to 8px. At 600px high,
-four full Recent rows fit above the fade, three with a pinned account. Below
-480px the full meters scroll with the list. In drawers at least 600px wide
-and at most 500px high, pages and Recent share a scroller in two columns.
+Up to 759px high the scroll fade shortens to 8px. At 600px high,
+six full Recent rows fit above the fade, four with a pinned account or plan
+limits. In drawers at least 600px wide and at most 500px high, pages and
+Recent share a scroller in two columns.
 Below 480px high the drawer uses small navigation items above Recent so
 the selected link fits alongside Recent.
 The drawer closes when the window gets too wide for it.
-The drawer enables footer and meter tooltips on a pointer press, pointer
-movement or keypress. Opening under a stationary pointer leaves them
-closed. A first tap on a meter still reveals its details.
+The drawer enables the tooltips of its footer and plan limits on a pointer
+press, pointer movement or keypress. Opening under a stationary pointer leaves
+them closed.
 
 Icon buttons have a tooltip, with the key if one does the same (`Close (Esc)`),
 except the phone controls. A button shows `loading` while its own request runs,
@@ -295,7 +292,7 @@ labels stay a `Selector`.
 Body text and headings use Geist Sans. The code role and `KeyCap` use the
 configured terminal font. Use `mono` on text components or `.btm-mono` on a
 group of identifiers. It sets the terminal weight and tabular numerals.
-It covers the narrow status bar, system stats, pane titles,
+It covers the narrow status bar, plan limits, pane titles,
 file browser, process viewer, Neovim surface, command palette labels, and
 session/window names; prose, labels, and descriptions stay sans.
 
@@ -809,7 +806,7 @@ since toasts are dismissed sooner or later. Don't move it out of the way of
 controls, and never reserve space for it. Showing, expiring or dismissing a
 toast must not change the layout, scroll position or terminal grid of what is
 underneath. `toast-stack-browser-test.ts` compares every box outside the side
-nav, whose meters update on their own.
+nav, whose plan limits update on their own.
 
 `useToastLayer` keeps one host, so moving it keeps the cards and their timers.
 The host is a manual popover. In the top layer no dialog can clip it, lay out
@@ -1067,8 +1064,22 @@ with a filter, it is the nearest row above that is no process. So a second `x`
 can't reach another process. A new query selects its first match
 once and keeps folds of its own. Clearing it unfolds the way to the selection.
 
-The page is one container. Below 56rem (`@4xl`) the details go under the tree,
-and the table drops the small bars, then disk, then ports by its own
+The strip at the top has two sources. The CPU and Memory bars split what
+`/ws/processes` sends. `MachinePlots`, swap and memory pressure come from
+`useSysStats`. `lib/sysStats.ts` lays out the plots of the cores and the
+network on the 3px grid of `ui/dots.ts`, and `StatPlot` draws them. In the network
+plot every dot shows: sent above the middle row and received below it, as lit
+lines over half lit areas. Seconds between two connections stay unlit, and so do
+those asleep, which a connection to the same computer outlives. Memory and swap
+use 1024-based units, disk and network decimal ones. When the socket drops, the
+last frame stays a level dimmer, without readings.
+
+The page is one container. Below 80rem (`@7xl`) Cores, Network and Disk go
+under the two bars. The tree keeps a minimum height, whatever wraps above it,
+and the page scrolls if the window is too short for that. The tree, and the
+details beside it, are positioned in their boxes, so their content adds nothing
+to that height. Below 56rem (`@4xl`) the details go under the tree, and the
+table drops the small bars, then disk, then ports by its own
 width. Ports have no Open button, as the [browser surface](browser.md) can't be
 given an address from outside. Phones have no such page: `phoneRoute` leads to
 Now.
@@ -1160,8 +1171,7 @@ Pages and windows share one frame (`AppFrame.tsx`). `/needs-you`,
 session pool (`WindowView.tsx`), which stays mounted with every pane hidden and suspended; the
 pages stay mounted once shown. Windows stay at `/s/<session>/w/<window>`. An
 unknown path under a page's goes to the page shown last. The side nav's
-header, `footer` (`FrameStatus`: `TailscaleButton`, `ReconnectingIndicator`,
-`SysStatBar`), and its one list (`AppNav.tsx`) are the same everywhere:
+header, `footer` (`FrameStatus`: `ReconnectingIndicator`, `SidebarLimits`), and its one list (`AppNav.tsx`) are the same everywhere:
 Go to and Commands open dialogs, then come the seven pages in `PAGES` order,
 Sessions, and Recent. `NavSection` names each group. Only Recent
 has a visible heading. The rail groups its Recent button with Sessions.

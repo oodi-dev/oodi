@@ -11,15 +11,30 @@ which window holds a port, or a process to stop.
 Open **Resources** in the [side nav](../agents/index.md#side-nav-and-pages),
 press `<prefix> + r`, or go to `/resources`. It isn't on phones.
 
-## CPU and memory in use
+## The whole server
 
-The two bars at the top show the whole server. Each is split into the
+The two bars at the top show the CPU and memory in use. Each is split into the
 selected row, the other panes, everything outside your panes, and what is
 free.
 
 Memory is the resident memory of all processes. Memory that several
 processes share counts once for each, so the sum can be more than is really
-in use.
+in use. Swap in use is beside it.
+
+If the server's operating system reports memory pressure, Memory shows
+**Pressure: warning** with a triangle or **Pressure: critical** with an octagon.
+The Resources icon in the side nav shows the same sign on every page.
+
+- **Cores** has a bar for the load of each core, and the busiest core's number.
+  With more than 53 cores, neighbors share a bar, which shows the busiest of
+  them.
+- **Network** is the last minute, sent above the middle row and received below
+  it. The scale is logarithmic, so light traffic shows beside large transfers.
+  It keeps recording while you are on other pages, except in a narrow window
+  while the side nav is closed. Times without a reading stay unlit.
+- **Disk** is the volume with the server's home directory.
+
+Hover or tap one for details.
 
 ## Sessions, windows, panes, and processes
 

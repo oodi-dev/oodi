@@ -49,13 +49,17 @@ try {
     });
 
   const panes = await holdable(/\/ws\/pane\//, false);
-  const stats = await holdable(/\/ws\/sysstat$/, true);
   const files = await holdable(/\/ws\/files$/, false);
 
   let refuseControl = true;
+  let pretending = false;
   await page.routeWebSocket(/\/ws\/control/, (socket) => {
-    if (refuseControl) void socket.close();
-    else socket.connectToServer();
+    if (refuseControl) return void socket.close();
+    const server = socket.connectToServer();
+    server.onMessage((message) => {
+      // A pushed state ends the reconnects that this test pretends.
+      if (!pretending || JSON.parse(String(message)).type !== 'state') socket.send(message);
+    });
   });
   await page.goto(url);
   // Hold a real submission, then let it fail and retry.
@@ -114,19 +118,28 @@ try {
     return useStore.getState().terminals.size > 0;
   });
 
+  const setControl = (reconnecting: boolean) => {
+    pretending = reconnecting;
+    return page.evaluate(async (reconnecting) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const { setControlConnectionState } = useStore.getState();
+      if (reconnecting) setControlConnectionState('reconnecting', { resumed: false, failures: 0, blocking: false });
+      else setControlConnectionState('connected', null);
+    }, reconnecting);
+  };
   // The nav starts as a rail, with room for the spinner only.
   const nav = page.locator('.btm-side-nav:visible');
-  const status = nav.locator('[data-sys-stats][role="status"]');
-  await status.getByText('Connecting…', { exact: true }).waitFor();
+  const status = nav.locator('[data-frame-status]').getByRole('status');
+  assert.equal(await status.count(), 0);
+  await setControl(true);
+  await status.getByText('Reconnecting…', { exact: true }).waitFor();
   await settled(page);
   assert.equal((await spinners(status).boundingBox())!.width, 14);
-  assert.equal(await status.getByRole('status').count(), 0);
-  assert((await status.getByText('Connecting…').boundingBox())!.width <= 1, 'the rail draws no text');
+  assert((await status.getByText('Reconnecting…').boundingBox())!.width <= 1, 'the rail draws no text');
   console.log('PASS the rail shows only the spinner, and names the state for screen readers');
 
   await nav.getByRole('button', { name: 'Expand sidebar' }).click();
-  await settled(page);
-  await poll(async () => (await status.getByText('Connecting…').boundingBox())!.width > 1);
+  await poll(async () => (await status.getByText('Reconnecting…').boundingBox())!.width > 1);
   await settled(page);
   assert.equal(await spinners(status).count(), 1);
   await poll(async () => (await motion(status)).dots > 0);
@@ -137,32 +150,21 @@ try {
   await page.locator(':root[data-no-animations]').waitFor();
   assert.deepEqual(await motion(status), { dots: 0, other: 0 });
   assert.equal(await spinners(status).count(), 1, 'the spinner stays visible');
-  console.log('PASS connecting shows a spinner beside still text, which stops with animations off');
-
-  // The frame's own reconnect indicator takes the spinner.
-  const frame = nav.locator('[data-frame-status]');
-  const setControl = (reconnecting: boolean) =>
-    page.evaluate(async (reconnecting) => {
-      const { useStore } = await import('/src/state/store.tsx' as string);
-      const { setControlConnectionState } = useStore.getState();
-      if (reconnecting) setControlConnectionState('reconnecting', { resumed: false, failures: 0, blocking: false });
-      else setControlConnectionState('connected', null);
-    }, reconnecting);
-  await setControl(true);
-  await frame.getByText('Reconnecting…', { exact: true }).waitFor();
-  assert.equal(await spinners(frame).count(), 1);
-  assert.equal(await status.innerText(), '—');
   await setControl(false);
+  await status.waitFor({ state: 'detached' });
+  console.log('PASS reconnecting shows a spinner beside still text, which stops with animations off');
 
   // The blocking dialog, before and after a connection.
-  const setBlocked = (state: 'connecting' | 'reconnecting', outage: { resumed: boolean; failures: number; attempting?: boolean } | null) =>
-    page.evaluate(
+  const setBlocked = (state: 'connecting' | 'reconnecting', outage: { resumed: boolean; failures: number; attempting?: boolean } | null) => {
+    pretending = true;
+    return page.evaluate(
       async ({ state, outage }) => {
         const { useStore } = await import('/src/state/store.tsx' as string);
         useStore.getState().setControlConnectionState(state, outage && { ...outage, blocking: true });
       },
       { state, outage },
     );
+  };
   for (const [title, text, state, outage] of [
     ['Connection lost', 'Reconnecting…', 'reconnecting', { resumed: false, failures: 1 }],
     ['Connecting', 'Connecting…', 'connecting', null],
@@ -188,10 +190,6 @@ try {
     await dialog.waitFor({ state: 'detached' });
   }
   console.log('PASS the connection dialog shows a spinner beside its state');
-
-  stats.release();
-  await nav.locator('[data-sys-stats]').getByRole('img').first().waitFor();
-  console.log('PASS the side nav shows one spinner while the app reconnects too');
 
   // File browser.
   await page.locator('[data-pane-terminal]').first().click();

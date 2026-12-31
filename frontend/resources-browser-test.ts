@@ -93,6 +93,17 @@ const base = () => ({
   uncounted_panes: [] as string[],
 });
 
+const READINGS = {
+  cpu: [100, 20, 0, 0, 40, 0, 0, 0],
+  mem_used: 8000 * MB,
+  mem_total: 16_384 * MB,
+  pressure: 'normal',
+  swap_used: 1.2 * 1024 * MB,
+  net_rx: 3e6,
+  net_tx: 3e3,
+  disk: { total: 994e9, available: 189e9 },
+};
+
 /** A page whose readings the test sends. */
 async function open(page: Page, { data = base(), held = false } = {}) {
   const server = {
@@ -135,8 +146,21 @@ async function open(page: Page, { data = base(), held = false } = {}) {
     socket.onClose(() => void server.open--);
     if (!server.held) server.send();
   });
+  const machine = {
+    socket: null as WebSocketRoute | null,
+    opened: 0,
+    held: false,
+    send(over = {}) {
+      this.socket?.send(JSON.stringify({ ...READINGS, ...over }));
+    },
+  };
+  await page.routeWebSocket(/\/ws\/sysstat$/, (socket) => {
+    machine.opened++;
+    machine.socket = socket;
+    if (!machine.held) machine.send();
+  });
   await signIn(page, `${url}/resources`);
-  return server;
+  return Object.assign(server, { machine });
 }
 
 const tree = (page: Page) => page.getByRole('treegrid', { name: 'Resources by session' });
@@ -222,6 +246,46 @@ try {
     await settled(page);
     assert.deepEqual(await parts(), before);
     assert.equal(await page.evaluate(() => document.getAnimations().filter((a) => a.effect?.getTiming().iterations === Infinity).length), 0);
+  });
+
+  await step('cores, network, disk, swap and memory pressure', async () => {
+    const region = (name: string) => page.getByRole('region', { name, exact: true });
+    const tip = page.getByRole('tooltip');
+    for (const [name, value, spoken] of [
+      ['Cores', 'max 100%', 'Load of each core: 20% average across 8, busiest 100%'],
+      ['Network', '↑  3K ↓  3M', 'Network: ↑ 3K/s sent, ↓ 3M/s received'],
+      ['Disk', '81%', 'Server home volume: 81% used, 189G free of 994G'],
+    ]) {
+      await region(name).getByText(value, { exact: true }).waitFor();
+      await region(name).getByRole('img', { name: spoken, exact: true }).hover();
+      await tip.filter({ hasText: spoken }).waitFor();
+    }
+    await region('Disk').getByText('189G free of 994G').waitFor();
+    const memory = region('Memory');
+    await memory.getByText('Swap 1.2G').waitFor();
+    const bar = await memory.locator('[data-plot]').boundingBox();
+    for (const [pressure, sign] of [['warning', 'triangle'], ['critical', 'octagon'], ['normal', null], [undefined, null]] as const) {
+      server.machine.send({ pressure });
+      if (sign) await memory.getByText(`Pressure: ${pressure}`, { exact: true }).locator(`svg.lucide-${sign}-alert`).waitFor();
+      else await memory.getByText(/^Pressure/).waitFor({ state: 'detached' });
+      assert.deepEqual(await memory.locator('[data-plot]').boundingBox(), bar, 'the bar stays in place');
+      await checkContrast(memory, `pressure ${pressure}`);
+    }
+    server.machine.send({ disk: null });
+    await region('Disk').getByText('Unknown', { exact: true }).waitFor();
+    // What was last read stays, without numbers or alarm.
+    server.machine.send({ pressure: 'critical' });
+    await memory.getByText('Pressure: critical').waitFor();
+    const { opened } = server.machine;
+    server.machine.held = true;
+    await server.machine.socket!.close();
+    await memory.getByText('Swap –').waitFor();
+    assert.equal(await memory.getByText(/^Pressure/).count(), 0);
+    await region('Disk').getByRole('img', { name: 'Server home volume: Reconnecting…' }).waitFor();
+    await poll(() => server.machine.opened > opened);
+    server.machine.held = false;
+    server.machine.send();
+    await memory.getByText('Swap 1.2G').waitFor();
   });
 
   await step('keys move, fold and unfold', async () => {
@@ -540,6 +604,15 @@ try {
   await step('narrow windows and tablets', async () => {
     const scrolls = (selector: string) =>
       page.locator(selector).evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+    const top = async (name: string) => (await page.getByRole('region', { name, exact: true }).boundingBox())!.y;
+    // One row beside a rail, two beside the sidebar.
+    for (const [width, rows] of [[1440, 1], [1300, 2]]) {
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      assert.equal((await top('CPU')) === (await top('Memory')), true);
+      for (const name of ['Cores', 'Network', 'Disk'])
+        assert.equal(await top(name) > (await top('CPU')) + 20, rows === 2, `${name} at ${width}`);
+    }
     for (const width of [1100, 820, 640, 480]) {
       await page.setViewportSize({ width, height: 900 });
       await capture(page, `w${width}`);
@@ -564,7 +637,73 @@ try {
     assert(await shown(details(page)), 'Page Down shows the details');
     await keys(page, ['g'], 'build');
     assert(await shown(row(page, 'build')));
+    // The strip and an error wrap, and still leave whole rows in the tree.
+    const { data } = server;
+    server.data = { ...base(), ports: null, ports_error: 'Could not read network ports: Operation not permitted (os error 1)' };
+    server.set(201, { name: 'a-process-with-a-very-long-name-that-wraps', binary: 'a-process-with-a-very-long-name-that-wraps' });
+    server.send();
+    server.machine.send({ pressure: 'warning' });
+    await row(page, 'pane 0').click();
+    await page.keyboard.press('l');
+    for (const [width, height] of [[360, 640], [700, 500], [1000, 400]]) {
+      await page.setViewportSize({ width, height });
+      for (const [key, name] of [['G', 'Outside panes'], ['g', 'build']]) {
+        await keys(page, [key], name);
+        const { above, below, rows } = await row(page, name).evaluate((el) => {
+          const area = el.closest('[role="group"]')!.getBoundingClientRect();
+          const header = el.closest('table')!.querySelector('thead')!.getBoundingClientRect();
+          const box = el.getBoundingClientRect();
+          return { above: box.top - header.bottom, below: area.bottom - box.bottom, rows: (area.bottom - header.bottom) / box.height };
+        });
+        const at = `${name} at ${width}×${height}`;
+        assert(above > -1 && below > -1, `${at} is hidden in the tree: ${above}, ${below}`);
+        assert(rows >= 4, `${at}: room for ${rows} rows`);
+        assert(await shown(row(page, name)), `${at} is outside the page`);
+      }
+      await row(page, 'a-process-with-a-very-long-name-that-wraps').click();
+      await settled(page);
+      assert(await shown(row(page, 'a-process-with-a-very-long-name-that-wraps')), `the long name at ${width}×${height}`);
+      await capture(page, `short-${width}`);
+    }
+    await row(page, 'pane 0').click();
+    await page.keyboard.press('h');
+    await row(page, 'build').click();
+    server.data = data;
+    server.send();
+    server.machine.send();
     await page.setViewportSize({ width: 1440, height: 900 });
+  });
+
+  await step('readings stay in their plots at larger font sizes', async () => {
+    // At the usual size, a value is beside its title.
+    for (const name of ['Cores', 'Network', 'Disk']) {
+      const line = page.getByRole('region', { name, exact: true }).getByRole('heading').locator('..');
+      assert(await line.evaluate((el) => el.clientHeight < 1.5 * el.firstElementChild!.clientHeight), `${name} wraps`);
+    }
+    for (const [width, height, size] of [[820, 1000, 20], [1280, 900, 22], [1600, 900, 22], [480, 900, 32]]) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate((size) => (document.documentElement.style.fontSize = `${size}px`), size);
+      await settled(page);
+      const boxes = await page.locator('section:has([data-dot-plot]):visible').evaluateAll((plots) =>
+        plots.map((plot) => {
+          const { left, right, top, bottom } = plot.getBoundingClientRect();
+          const text = document.createRange();
+          text.selectNodeContents(plot);
+          return { left, right, top, bottom, text: Math.max(...[...text.getClientRects()].map((rect) => rect.right)) };
+        }),
+      );
+      const at = `${width}px, font ${size}px: ${JSON.stringify(boxes)}`;
+      assert.equal(boxes.length, 3);
+      for (const [i, box] of boxes.entries()) {
+        assert(box.text <= box.right + 0.5, `text leaves its plot at ${at}`);
+        for (const other of boxes.slice(i + 1))
+          assert(box.right <= other.left || other.right <= box.left || box.bottom <= other.top, `plots overlap at ${at}`);
+      }
+      await capture(page, `font-${width}-${size}`);
+    }
+    await page.evaluate(() => (document.documentElement.style.fontSize = ''));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await settled(page);
   });
 
   await step('Tab to Go to, then keys and readings that remove it', async () => {
@@ -752,6 +891,34 @@ try {
     await quiet.close();
   });
 
+  await step('the network plot shows sleep as a gap, even if the connection outlives it', async () => {
+    const laptop = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await laptop.newPage();
+    await page.clock.install();
+    const { machine } = await open(page);
+    await tree(page).waitFor();
+    // Columns with a sample have a dot in the middle row.
+    const sampled = async () => {
+      await settled(page);
+      const half = await page.locator('[data-dot-plot="network"] [data-level="half"]').getAttribute('d');
+      return [...half!.matchAll(/M([\d.]+) 16\.5h/g)].map(([, x]) => (Number(x) - 1.5) / 3);
+    };
+    machine.send();
+    machine.send();
+    const awake = await sampled();
+    assert(awake.length >= 3 && awake.includes(51), `${awake}`);
+    const { opened } = machine;
+    await page.clock.fastForward(3_600_000);
+    machine.send();
+    assert.deepEqual(await sampled(), [52]);
+    assert.equal(machine.opened, opened, 'on the same connection');
+    // A frame a few seconds late is no gap.
+    await page.clock.fastForward(4000);
+    machine.send();
+    assert.deepEqual(await sampled(), [51, 52]);
+    await laptop.close();
+  });
+
   await step('the server’s own readings', async () => {
     const real = await browser.newContext({ viewport: { width: 1200, height: 800 } });
     const page = await real.newPage();
@@ -759,6 +926,10 @@ try {
     await tree(page).waitFor();
     await row(page, 'Outside panes').waitFor();
     await poll(async () => /[1-9]\d* processes · /.test(await page.locator('#page-resources').innerText()));
+    await page.getByRole('img', { name: /^Load of each core: \d+%/ }).waitFor();
+    await page.getByRole('img', { name: /^Network: ↑ \S+\/s sent, ↓ \S+\/s received$/ }).waitFor();
+    await page.getByRole('img', { name: /^Server home volume: \d+% used, \S+ free of / }).waitFor();
+    await page.getByRole('region', { name: 'Memory', exact: true }).getByText(/^Swap [\d.]+[BKMG]$/).waitFor();
     await real.close();
   });
 
@@ -766,7 +937,7 @@ try {
     const phone = await browser.newContext({ viewport: { width: 390, height: 760 }, isMobile: true, hasTouch: true });
     const page = await phone.newPage();
     let sockets = 0;
-    await page.routeWebSocket(/\/ws\/processes$/, () => void sockets++);
+    await page.routeWebSocket(/\/ws\/(processes|sysstat)$/, () => void sockets++);
     await signIn(page, `${url}/resources`);
     await poll(() => new URL(page.url()).pathname === '/');
     assert.equal(sockets, 0);

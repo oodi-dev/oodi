@@ -507,8 +507,8 @@ dialog::backdrop {
   }
 }
 
-/* One-row status leaves room for five Recent links at 600px, four with an account. */
-@media (min-height: 480px) and (max-height: 759px) {
+/* With the plan limits in one row, a shorter fade leaves room for one more Recent link. */
+@media (max-height: 759px) {
   nav.btm-side-nav:not(.btm-side-nav-collapsed) > div:has(> .btm-nav-body) {
     --btm-nav-fade: var(--spacing-2);
   }

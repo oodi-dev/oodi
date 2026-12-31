@@ -57,7 +57,7 @@ derived from each browser tab's URL, so session navigation is per-tab.
    replacement. Skip edits that cancel out once the patch resolves both
    blob IDs. Both comparisons share `commit_diff_from`'s limits and totals.
 
-4. **`/ws/sysstat`** (`src/ws/sysstat.rs`) — emits one JSON frame per second with per-core CPU, memory, the home volume's space (from one shared blocking sampler, `statvfs`/`GetDiskFreeSpaceExW` on the home path, every 5 s; `null` when unknown or over 15 s old), and aggregate network rates for the side nav (`SysStatBar`). The frontend reconnects this auxiliary socket independently.
+4. **`/ws/sysstat`** (`src/ws/sysstat.rs`) — emits one JSON frame per second with per-core CPU, memory, the home volume's space (from one shared blocking sampler, `statvfs`/`GetDiskFreeSpaceExW` on the home path, every 5 s; `null` when unknown or over 15 s old), and aggregate network rates, for the strip on the [Resources page](frontend.md#resources) and the sign of memory pressure in the side nav. The frontend reconnects this auxiliary socket independently.
 
    Memory includes `swap_used` in bytes and, when known, `pressure` (normal,
    warning or critical). macOS reports 1, 2 or 4 respectively through

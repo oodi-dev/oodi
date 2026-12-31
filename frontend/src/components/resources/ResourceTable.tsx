@@ -5,7 +5,7 @@ import { UNCOUNTED, type Usage } from '../../lib/paneUsage';
 import { formatBytes, formatCpu } from '../../lib/processFormat';
 import type { ResourceNode, ResourceRow, ResourceSort } from '../../lib/resources';
 import { progressDots } from '../../ui/dots';
-import { DotPlot } from '../../ui/MeterRow';
+import { DotPlot } from '../../ui/Meter';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/Table';
 import { Text } from '../../ui/Text';
 import { Token } from '../../ui/Token';

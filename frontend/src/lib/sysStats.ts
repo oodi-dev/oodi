@@ -2,9 +2,9 @@
 
 import { COLS, ROWS, type Dots } from '../ui/dots';
 
-/** Levels each network line has, on its side of the baseline. */
+/** Levels each direction has, on its side of the middle row. */
 export const NETWORK_LEVELS = 5;
-/** Upload's levels, the baseline, and download's. */
+/** Sent, the middle row, and received. */
 export const NETWORK_ROWS = 2 * NETWORK_LEVELS + 1;
 
 /** Bytes per second. */
@@ -12,6 +12,9 @@ export interface NetworkSample {
   rx: number;
   tx: number;
 }
+
+/** Null for a second without one. */
+export type NetworkHistory = (NetworkSample | null)[];
 
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
 
@@ -62,7 +65,7 @@ const NETWORK_FULL_BPS = 10_000_000;
  * Bytes/s on a 0–1 scale. Rates span many orders of magnitude, so it is
  * logarithmic to show light interactive traffic beside sustained transfers.
  */
-export function networkScale(bytesPerSecond: number): number {
+function networkScale(bytesPerSecond: number): number {
   if (!Number.isFinite(bytesPerSecond) || bytesPerSecond <= 0) return 0;
   return Math.min(1, Math.log1p(bytesPerSecond / NETWORK_FLOOR_BPS) / Math.log1p(NETWORK_FULL_BPS / NETWORK_FLOOR_BPS));
 }
@@ -71,33 +74,36 @@ export function networkLevel(bytesPerSecond: number): number {
   return Math.round(networkScale(bytesPerSecond) * NETWORK_LEVELS);
 }
 
-/** `samples` with the newest added. Keeps one past the plot's left edge, which the first column's line joins. */
-export function addSample(samples: NetworkSample[], sample: NetworkSample): NetworkSample[] {
-  return [...samples.slice(-COLS), sample];
+/** The last minute, a column per sample, with the newest added after `lost` seconds without one. */
+export function addSample(samples: NetworkHistory, sample: NetworkSample, lost = 0): NetworkHistory {
+  const gap = samples.length ? Array<null>(Math.min(COLS, Math.max(0, lost))).fill(null) : [];
+  return [...samples, ...gap, sample].slice(-COLS);
 }
 
-/** Upload's line above the baseline and download's below it, the newest sample at the right. */
-export function networkDots(samples: NetworkSample[]): Dots {
+/**
+ * Sent above the middle row and received below it, as lines over dimmer areas, the newest sample at the right.
+ * Every dot shows. Columns without a sample are unlit.
+ */
+export function networkDots(samples: NetworkHistory): Dots {
   const dots: Dots = { lit: [], half: [], unlit: [] };
-  const levels = samples.map(({ rx, tx }) => [networkLevel(tx), networkLevel(rx)]);
   for (let col = 0; col < COLS; col++) {
-    const i = levels.length - COLS + col;
-    const lines = levels[i];
-    (lines?.includes(0) ? dots.half : dots.unlit).push([col, NETWORK_LEVELS]);
-    lines?.forEach((level, line) => {
-      const from = levels[i - 1]?.[line] ?? level;
-      // A jump's run starts beside the previous dot.
-      const start = from === level ? level : from + Math.sign(level - from);
-      for (let at = Math.min(start, level); at <= Math.max(start, level); at++)
-        if (at > 0) dots.lit.push([col, NETWORK_LEVELS + (line ? at : -at)]);
-    });
+    const sample = samples[samples.length - COLS + col];
+    (sample ? dots.half : dots.unlit).push([col, NETWORK_LEVELS]);
+    for (const [rate, up] of [
+      [sample?.tx, -1],
+      [sample?.rx, 1],
+    ] as const) {
+      const level = networkLevel(rate ?? 0);
+      for (let at = 1; at <= NETWORK_LEVELS; at++)
+        (at === level ? dots.lit : at < level ? dots.half : dots.unlit).push([col, NETWORK_LEVELS + up * at]);
+    }
   }
   return dots;
 }
 
-/** Bytes/s in at most 4 characters, for any u64. */
-export function fmtRate(bytesPerSecond: number): string {
-  let value = bytesPerSecond;
+/** Bytes, or bytes per second, in at most 4 characters, for any u64. Decimal units. */
+export function fmtShort(bytes: number): string {
+  let value = bytes;
   let unit = 0;
   // Compared rounded, so 999.9K is 1M rather than 1000K.
   while (Math.round(value) >= 1000) {

@@ -5,16 +5,18 @@ import {
   cpuBars,
   cpuDots,
   cpuLayout,
-  fmtRate,
+  fmtShort,
   networkDots,
   networkLevel,
-  type NetworkSample,
+  NETWORK_LEVELS,
+  NETWORK_ROWS,
+  type NetworkHistory,
 } from './src/lib/sysStats';
 import { COLS, dotPath, meterDots, railDots, ROWS, type Dot } from './src/ui/dots';
 
 /** Rates drawn at each level, 0 to 5. */
 const RATE = [0, 5e3, 4e4, 2.5e5, 1.6e6, 1e7];
-const samples = (up: number[], down = up.map(() => 0)): NetworkSample[] =>
+const samples = (up: number[], down = up.map(() => 0)): NetworkHistory =>
   up.map((level, i) => ({ tx: RATE[level], rx: RATE[down[i]] }));
 /** Rows drawn in column `x`, top first. */
 const column = (dots: Dot[], x: number) =>
@@ -97,17 +99,14 @@ describe('meters', () => {
   });
 
   test('step by half dots on the rail', () => {
-    const counts = (fraction: number, least?: number) => {
-      const { lit, half, unlit } = railDots([fraction], least);
+    const counts = (fraction: number) => {
+      const { lit, half, unlit } = railDots(fraction);
       return [lit.length, half.length, unlit.length];
     };
     expect(counts(0)).toEqual([0, 0, 8]);
-    expect(counts(0, 0.5)).toEqual([0, 1, 7]);
     expect(counts(0.5)).toEqual([4, 0, 4]);
     expect(counts(0.55)).toEqual([4, 1, 3]);
     expect(counts(1)).toEqual([8, 0, 0]);
-    // Two rows, with an empty one between them.
-    expect(new Set(railDots([0, 1]).lit.map(([, row]) => row))).toEqual(new Set([2]));
   });
 });
 
@@ -117,44 +116,40 @@ describe('network lines', () => {
     expect([-1, NaN, 200, 1e12].map(networkLevel)).toEqual([0, 0, 0, 5]);
   });
 
-  test('start empty and fill from the right', () => {
+  test('show every dot, unlit without a sample, and fill from the right', () => {
+    const all = COLS * NETWORK_ROWS;
     const empty = networkDots([]);
-    expect([empty.lit.length, empty.half.length, empty.unlit.length]).toEqual([0, 0, COLS]);
+    expect([empty.lit.length, empty.half.length, empty.unlit.length]).toEqual([0, 0, all]);
     const { lit, half, unlit } = networkDots(samples([2], [3]));
+    // Sent above the middle row and received below it, over dimmer areas.
     expect(lit).toEqual([
       [52, 3],
       [52, 8],
     ]);
-    expect(half).toEqual([]);
-    expect(unlit).toHaveLength(COLS);
+    expect(column(half, 52)).toEqual([4, 5, 6, 7]);
+    expect(column(unlit, 52)).toEqual([0, 1, 2, 9, 10]);
+    expect(lit.length + half.length + unlit.length).toBe(all);
   });
 
-  test('half light the baseline where either line is on it', () => {
-    const { lit, half } = networkDots(samples([0, 1, 0, 1], [0, 0, 1, 1]));
-    expect(half.map(([x]) => x)).toEqual([49, 50, 51]);
-    expect(lit).toHaveLength(4);
+  test('an idle second lights only the middle row', () => {
+    const { lit, half } = networkDots(samples([0]));
+    expect(lit).toEqual([]);
+    expect(half).toEqual([[52, NETWORK_LEVELS]]);
   });
 
-  test('join jumps in the newer column', () => {
-    const { lit } = networkDots(samples([1, 2, 5, 1, 0, 3], [0, 4, 4, 0, 0, 0]));
-    expect([47, 48, 49, 50, 51, 52].map((x) => column(lit, x))).toEqual([
-      [4],
-      [3, 6, 7, 8, 9],
-      [0, 1, 2, 9],
-      [1, 2, 3, 4, 6, 7, 8],
-      [],
-      [2, 3, 4],
-    ]);
-  });
-
-  test('keep a full plot, joined at its left edge', () => {
-    let history: NetworkSample[] = [];
-    for (const sample of samples([0, 5, 1, ...Array(52).fill(1)])) history = addSample(history, sample);
-    expect(history).toHaveLength(COLS + 1);
-    const { lit, half, unlit } = networkDots(history);
-    // The jump from 5 stays in the oldest column.
-    expect(column(lit, 0)).toEqual([1, 2, 3, 4]);
-    expect(half.length + unlit.length).toBe(COLS);
+  test('keep a minute, with seconds lost between connections unlit', () => {
+    let history: NetworkHistory = [];
+    for (const sample of samples([5, ...Array(COLS).fill(1)])) history = addSample(history, sample!);
+    expect(history).toHaveLength(COLS);
+    expect(column(networkDots(history).lit, 0)).toEqual([4]);
+    const [next] = samples([3]);
+    const late = networkDots(addSample(history, next!, 2));
+    expect([49, 50, 51, 52].map((x) => column(late.lit, x))).toEqual([[4], [], [], [2]]);
+    expect([49, 50, 51].map((x) => column(late.half, x))).toEqual([[5], [], []]);
+    expect(addSample(history, next!, -1)).toHaveLength(COLS);
+    expect(addSample(history, next!, 1e6).filter(Boolean)).toEqual([next!]);
+    // Nothing is lost before the first.
+    expect(addSample([], next!, 1e6)).toEqual([next]);
   });
 });
 
@@ -186,7 +181,7 @@ test('rates fit 4 characters', () => {
     [999.5e15, '1.0E'],
     [2 ** 64, '18E'],
   ] as const)
-    expect(fmtRate(rate)).toBe(text);
+    expect(fmtShort(rate)).toBe(text);
 });
 
 test('memory and swap use the process header’s binary units', () => {

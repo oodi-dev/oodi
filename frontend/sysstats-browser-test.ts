@@ -1,4 +1,4 @@
-/** Plan limits and memory pressure in the rail and both sidebar heights. */
+/** Plan limits and the sign of memory pressure in the rail and both sidebar heights. */
 import assert from 'node:assert/strict';
 import type { WebSocketRoute } from 'playwright';
 import { launchBrowser, poll, schemes, settled } from './browser-test-utils';
@@ -11,6 +11,19 @@ try {
   for (const colorScheme of schemes) {
     const hasTouch = colorScheme === 'dark';
     const context = await browser.newContext({ colorScheme, hasTouch, viewport: { width: 1440, height: 900 } });
+    // Counts React's commits.
+    await context.addInitScript(() => {
+      const counter = window as any;
+      counter.commits = 0;
+      counter.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
+        renderers: new Map(),
+        supportsFiber: true,
+        inject: () => 1,
+        onScheduleFiberRoot() {},
+        onCommitFiberRoot: () => void counter.commits++,
+        onCommitFiberUnmount() {},
+      };
+    });
     const page = await context.newPage();
     let socket!: WebSocketRoute;
     const send = (pressure?: string) =>
@@ -66,13 +79,8 @@ try {
     await page.goto(url);
     await page.getByLabel('Access token').fill(token);
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
-    const memory = page.getByRole('meter', { name: 'Memory', exact: true });
-    await memory.waitFor();
-    assert.match(
-      (await page.getByRole('meter', { name: 'Server home volume' }).getAttribute('aria-valuetext')) ?? '',
-      /1.0G free of 24.0G/,
-    );
     const expand = page.getByRole('button', { name: 'Expand sidebar' });
+    await expand.or(page.getByRole('button', { name: 'Collapse sidebar' })).waitFor();
     if (!(await expand.isVisible())) await page.getByRole('button', { name: 'Collapse sidebar' }).click();
     const group = page.getByRole('group', { name: 'Plan limits', exact: true });
     const claude = group.getByRole('link', { name: /Claude Code, Session <1% used, Week 57% used warning/ });
@@ -85,30 +93,33 @@ try {
       const boundaries = await nav.evaluate((el) => {
         const sidebar = el.getBoundingClientRect();
         const border = getComputedStyle(el).borderRightColor;
-        return Array.from(el.querySelectorAll('.btm-nav-divider'), (line) => {
+        const lines = [...el.querySelectorAll('.btm-nav-divider')].filter((line) => line.checkVisibility());
+        return lines.map((line) => {
           const box = line.getBoundingClientRect();
           const below = line.nextElementSibling!;
           return {
             inset: [box.left - sidebar.left, sidebar.left + el.clientWidth - box.right],
             height: box.height,
             themed: getComputedStyle(line).backgroundColor === border,
-            next: below.hasAttribute('data-sys-stats')
-              ? 'Stats'
-              : below.getAttribute('aria-label') ?? below.firstElementChild?.textContent,
+            next: below.getAttribute('aria-label') ?? below.firstElementChild?.textContent,
           };
         });
       });
-      const groups = ['Pages', 'Sessions', ...(recent ? ['Recent'] : []), ...(limits ? ['Plan limits'] : []), 'Stats'];
+      const groups = ['Pages', 'Sessions', ...(recent ? ['Recent'] : []), ...(limits ? ['Plan limits'] : [])];
       assert.deepEqual(boundaries, groups.map((next) => ({ inset: [16, 16], height: 1, themed: true, next })));
-      const stats = nav.locator('[data-sys-stats]');
-      const line = (await rules.last().boundingBox())!;
-      assert.equal((await stats.boundingBox())!.y - line.y - line.height, 8);
+      // Without limits, their place takes no room either.
+      assert.equal(await nav.locator('[data-frame-status]').isVisible(), limits);
       if (limits) {
-        const plan = (await group.boundingBox())!;
-        assert.equal(line.y - plan.y - plan.height, 8);
+        const line = (await rules.last().boundingBox())!;
+        const first = (await group.getByRole('link').first().boundingBox())!;
+        assert.equal(first.y - line.y - line.height, 8);
       }
     };
-    const tip = page.getByRole('tooltip').filter({ hasText: 'Memory:' });
+    const resources = nav.locator('[data-nav-page="resources"]');
+    const named = (pressure?: string) =>
+      nav
+        .getByRole('link', { name: `Resources${pressure ? `, Memory pressure: ${pressure}` : ''}`, exact: true })
+        .waitFor();
     for (const layout of ['rail', 'expanded', 'short']) {
       if (layout === 'expanded') await expand.click();
       if (layout === 'short') await page.setViewportSize({ width: 1440, height: 600 });
@@ -131,13 +142,11 @@ try {
         assert(await bars.first().locator(`[data-level="${level}"]`).getAttribute('d'));
         assert(await codex.locator('[data-dot-plot]').last().locator(`[data-level="${gap}"]`).getAttribute('d'));
         const bar = await bars.first().boundingBox();
-        const system = await memory.locator('[data-dot-plot]').boundingBox();
-        assert(bar && system);
-        assert.equal(bar.x, system.x);
-        assert.equal(bar.width, rail ? 24 : 159);
+        assert.equal(bar!.width, rail ? 24 : 159);
+        // A warning colors no dots.
         assert.equal(
           await bars.last().evaluate((el) => getComputedStyle(el).color),
-          await memory.locator('[data-dot-plot]').evaluate((el) => getComputedStyle(el).color),
+          await bars.first().evaluate((el) => getComputedStyle(el).color),
         );
       }
       if (layout === 'expanded') {
@@ -171,66 +180,61 @@ try {
           await page.getByRole('tooltip').filter({ hasText: 'Weekly · >99% used' }).waitFor();
         }
       }
-      const icon = memory.locator('svg').first();
-      const signs = memory.locator('svg:not([data-dot-plot])');
-      const dots = memory.locator('[data-dot-plot]');
-      assert.equal(await dots.count(), layout === 'short' ? 0 : 1);
+      const icon = resources.locator('svg').first();
+      const signs = resources.locator('svg:not(.lucide-activity)');
+      const color = () => icon.evaluate((el) => getComputedStyle(el).color);
       const geometry = await icon.boundingBox();
       assert(geometry);
-      const color = () => icon.evaluate((el) => getComputedStyle(el).color);
-      send();
-      await poll(async () => !((await memory.getAttribute('aria-valuetext')) ?? '').includes('Pressure'));
+      await named();
       const neutral = await color();
-      const dotColor = layout !== 'short' && (await dots.evaluate((el) => getComputedStyle(el).color));
-      // Keep the tooltip open as new readings arrive and the socket drops.
-      if (hasTouch) await memory.tap();
-      else await memory.hover();
-      await tip.waitFor();
-      for (const pressure of [undefined, 'normal', 'warning', 'critical']) {
+      const colors = new Set([neutral]);
+      for (const pressure of ['normal', 'warning', 'critical', undefined, 'critical']) {
         send(pressure);
-        const lines = ['79%, 19.0G of 24.0G used', ...(pressure ? [`Pressure: ${pressure}`] : []), 'Swap: 7.4G'];
-        await poll(async () => (await memory.getAttribute('aria-valuetext')) === lines.join(', '));
-        assert.equal(await tip.innerText(), `Memory: ${lines.join('\n')}`);
-        assert.deepEqual(await icon.boundingBox(), geometry);
-        if (dotColor) assert.equal(await dots.evaluate((el) => getComputedStyle(el).color), dotColor);
         const alert = pressure === 'warning' || pressure === 'critical';
-        assert.equal(await signs.count(), alert ? 2 : 1);
+        await named(alert ? pressure : undefined);
+        assert.deepEqual(await icon.boundingBox(), geometry);
+        assert.equal(await signs.count(), alert ? 1 : 0);
         assert.equal((await color()) !== neutral, alert);
-        if (layout !== 'rail') {
-          assert.equal(await memory.innerText(), '79%');
-          assert.equal(
-            await memory.locator('div > span:last-child').evaluate((el) => getComputedStyle(el).color),
-            await color(),
-          );
-        }
         if (!alert) continue;
-        assert.equal(await tip.getByText(lines[1]).evaluate((el) => getComputedStyle(el).color), await color());
-        const sign = signs.last();
-        assert.equal(await sign.evaluate((el) => getComputedStyle(el).color), await color());
-        assert.match((await sign.getAttribute('class')) ?? '', pressure === 'warning' ? /triangle/ : /octagon/);
-        const box = await sign.boundingBox();
-        assert(box);
-        assert.equal(box.width, layout === 'expanded' ? 12 : 10);
-        if (layout === 'expanded') {
-          const value = await memory.locator('div > span:last-child > span').boundingBox();
-          assert(value && Math.abs(value.x - box.x - box.width - 5) < 0.5);
-        } else {
-          assert.equal(box.y, geometry.y - 6);
-          assert.equal(box.x + box.width, geometry.x + geometry.width + 6);
-        }
+        colors.add(await color());
+        assert.equal(await signs.evaluate((el) => getComputedStyle(el).color), await color());
+        assert.match((await signs.getAttribute('class')) ?? '', pressure === 'warning' ? /triangle/ : /octagon/);
+        const box = (await signs.boundingBox())!;
+        assert.equal(box.width, 10);
+        assert.equal(box.y, geometry.y - 6);
+        assert.equal(box.x + box.width, geometry.x + geometry.width + 6);
+        if (hasTouch) continue;
+        await resources.hover();
+        const text = `${rail ? 'Resources · ' : ''}Memory pressure: ${pressure}`;
+        await page.getByRole('tooltip').getByText(text, { exact: true }).waitFor();
+        await page.mouse.move(700, 300);
+        await page.getByRole('tooltip').waitFor({ state: 'hidden' });
       }
-      if (layout === 'short') {
-        await socket.close();
-        await poll(async () => (await memory.getAttribute('aria-valuetext')) === 'Reconnecting…');
-        assert.equal(await tip.innerText(), 'Memory: Reconnecting…');
-        assert.equal(await signs.count(), 1);
-        assert.equal(await color(), neutral);
-      } else {
-        if (hasTouch) await memory.tap();
-        else await page.mouse.move(0, 0);
-        await tip.waitFor({ state: 'hidden' });
-      }
+      assert.equal(colors.size, 3);
+      // A stale reading says nothing.
+      await socket.close();
+      await named();
+      assert.equal(await signs.count(), 0);
+      const lost = socket;
+      await poll(() => socket !== lost);
     }
+    // Frames that change nothing leave the sidebar alone, but not Resources' plots.
+    const commitsOf20 = async () => {
+      send('normal');
+      await named();
+      await settled(page);
+      const before = await page.evaluate(() => (window as any).commits);
+      for (let i = 0; i < 20; i++) send('normal');
+      send('warning');
+      await named('warning');
+      return (await page.evaluate(() => (window as any).commits)) - before;
+    };
+    const elsewhere = await commitsOf20();
+    assert(elsewhere < 10, `${elsewhere} commits for 20 frames of the same pressure`);
+    await resources.click();
+    await page.getByRole('region', { name: 'Cores' }).waitFor();
+    assert((await commitsOf20()) >= 20, 'Resources shows each frame');
+    send();
     if (hasTouch) await claude.tap();
     else await claude.click();
     await page.locator('[data-agent-limits]').waitFor();
@@ -252,6 +256,9 @@ try {
       await claude.waitFor();
       assert.equal(await claude.locator('[data-dot-plot]').count(), 2);
       assert.equal(await rules.count(), 0);
+      send('critical');
+      await named('critical');
+      send();
       await claude.click();
       await page.getByRole('dialog', { name: 'Navigation' }).waitFor({ state: 'hidden' });
     }
@@ -300,6 +307,12 @@ try {
           assert.match(overflow.mask, /linear-gradient/);
           if (collapsed) assert.equal(overflow.scrollbar, 'none');
         }
+        // Only a short rail scrolls them with the pages. The sidebar has a row for them.
+        assert.equal(
+          await nav.locator('.btm-nav-body ~ [data-frame-status]').count(),
+          collapsed && height <= (hasTouch ? 731 : 603) ? 1 : 0,
+          `${collapsed ? 'rail' : 'sidebar'} at ${height}`,
+        );
         for (const name of ['resources', 'sessions']) {
           await page.locator(`[data-nav-page="${name}"]`).click({ trial: true, timeout: 3000 });
         }

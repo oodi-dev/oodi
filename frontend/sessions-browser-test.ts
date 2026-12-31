@@ -64,8 +64,8 @@ const groups = async (p: Page, nav: Locator, rail: boolean) => {
   const gaps = await rows.evaluateAll((items) => items.slice(1, 11).map((item, i) =>
     item.getBoundingClientRect().top - items[i].getBoundingClientRect().bottom,
   ));
-  // Only the expanded sidebar has dividers between groups.
-  const limit = await nav.locator('.btm-nav-divider').count() ? 13 : 8;
+  // Only the expanded sidebar has dividers between groups, with larger gaps where every row fits.
+  const limit = await nav.locator('.btm-nav-divider').count() ? 17 : 8;
   for (const gap of [gaps[1], gaps[8]]) assert(gap > gaps[0] && gap <= limit, String(gaps));
   if (rail) assert.equal(gaps[9], gaps[0], 'Sessions and Recent share the rail group');
   else assert(gaps[9] > gaps[0], 'Recent has a heading and gap');
@@ -101,8 +101,6 @@ try {
     await step(`Sessions returns to the active window and stays there in the ${rail ? 'rail' : 'sidebar'}`, async () => {
       if (!rail) await nav.getByRole('button', { name: 'Expand sidebar' }).click();
       await page.setViewportSize({ width: 1200, height: rail ? 330 : 800 });
-      // The first stats sample changes the space above the pinned meters and the sidebar gaps.
-      if (!rail) await nav.getByRole('meter', { name: 'Memory' }).waitFor();
       await settled(page);
       await groups(page, nav, rail);
       const link = sessionLink(nav);

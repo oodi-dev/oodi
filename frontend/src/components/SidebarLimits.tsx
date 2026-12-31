@@ -1,11 +1,11 @@
 import { Box, CalendarDays, Gauge, Timer, Bot } from 'lucide-react';
-import { NavDivider, NavStatusLink } from '../ui/SideNav';
+import { NavStatusLink } from '../ui/SideNav';
 import type { AgentLimit, AgentLimits, LimitSeverity } from '../generated/protocol';
 import { useAgentLimits } from '../hooks/useAgentLimits';
 import { formatLimitPercent, formatLimitReset, limitsAreStale } from '../lib/agentUsage';
 import { roundedPercent } from '../lib/progress';
 import { COLS, RAIL_COLS } from '../ui/dots';
-import { MeterIcon, MeterPlot, MeterRow } from '../ui/MeterRow';
+import { MeterIcon, MeterPlot } from '../ui/Meter';
 import { TOUCH_QUERY } from '../lib/touch';
 import { cn } from '../ui/cn';
 import { Text } from '../ui/Text';
@@ -54,7 +54,7 @@ export function SidebarLimits({ rail, compact, pinned, tooltips, onOpen }: Props
   const touch = useMediaQuery(TOUCH_QUERY);
   const rows = limits?.map((agent) => ({ agent, shown: agent.limits.filter(used) })).filter((row) => row.shown.length);
   if (!rows?.length) return null;
-  const group = (
+  return (
     <div
       role="group"
       aria-label="Plan limits"
@@ -91,7 +91,7 @@ export function SidebarLimits({ rail, compact, pinned, tooltips, onOpen }: Props
                     : 'gap-2',
               )}
             >
-              <MeterIcon icon={Agent} alert={alert === 'secondary' ? undefined : alert} corner />
+              <MeterIcon icon={Agent} alert={alert === 'secondary' ? undefined : alert} />
               {compact ? (
                 <Text variant="compact" mono color={color[highest.severity]}>
                   {roundedPercent(highest.percent)}
@@ -104,24 +104,20 @@ export function SidebarLimits({ rail, compact, pinned, tooltips, onOpen }: Props
                     const step = rail ? 0.5 / RAIL_COLS : 1 / COLS;
                     const fraction = limit.percent >= 100 ? 1 : Math.min(1 - step, Math.max(step, limit.percent / 100));
                     return rail ? (
-                      <MeterPlot key={i} name="limit" fraction={fraction} collapsed live />
+                      <MeterPlot key={i} name="limit" fraction={fraction} collapsed />
                     ) : (
-                      <MeterRow
-                        key={i}
-                        value={
-                          <Text
-                            variant="compact"
-                            mono
-                            color={color[limit.severity]}
-                            className="flex flex-1 items-center justify-between"
-                          >
-                            <Icon aria-hidden className="size-3" />
-                            {roundedPercent(limit.percent)}
-                          </Text>
-                        }
-                      >
-                        <MeterPlot name="limit" fraction={fraction} live />
-                      </MeterRow>
+                      <div key={i} className="flex items-center gap-2">
+                        <MeterPlot name="limit" fraction={fraction} />
+                        <Text
+                          variant="compact"
+                          mono
+                          color={color[limit.severity]}
+                          className="flex flex-1 items-center justify-between"
+                        >
+                          <Icon aria-hidden className="size-3" />
+                          {roundedPercent(limit.percent)}
+                        </Text>
+                      </div>
                     );
                   })}
                 </div>
@@ -131,11 +127,5 @@ export function SidebarLimits({ rail, compact, pinned, tooltips, onOpen }: Props
         );
       })}
     </div>
-  );
-  return (
-    <>
-      {group}
-      <NavDivider />
-    </>
   );
 }
