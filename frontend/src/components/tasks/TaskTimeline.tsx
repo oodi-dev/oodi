@@ -309,6 +309,7 @@ export interface TimelineNav {
  * The tasks of one calendar day, in local time, as rows on one time axis,
  * newest first; a click on a row opens its task. It opens on the latest day
  * with tasks and pages to the days before and after that have any.
+ * `tasks` are those `onTimeline`.
  */
 export function TaskTimeline({
   tasks,
@@ -379,7 +380,7 @@ export function TaskTimeline({
     () =>
       sorted.flatMap((task, i) => {
         const timed = index.tasks[i].days.size > 0 || index.tasks[i].openFrom != null;
-        // Drafts have no time: they're listed with the latest day.
+        // Open drafts have no time: they're listed with the latest day.
         if (!timed) return day === latest ? [{ task, segments: [] as Segment[] }] : [];
         if (day == null || !onDay(index.tasks[i], day, now)) return [];
         const segments = clipToDay(taskSegments(task, now), day);

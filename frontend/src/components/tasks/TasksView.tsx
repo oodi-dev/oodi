@@ -136,7 +136,7 @@ import {
   type StepAbilities,
   type TaskAbilities,
 } from './taskActions';
-import { taskSegments, type Segment, type TimeMode } from '../../lib/taskTimeline';
+import { onTimeline, taskSegments, type Segment, type TimeMode } from '../../lib/taskTimeline';
 import { changeRef } from '../../lib/forges';
 import { TaskAgent } from './TaskAgent';
 import { AgentSplit } from './AgentSplit';
@@ -457,6 +457,11 @@ export function TasksView({
     () => listed.filter((task) => matchesTaskFilter(task, taskWorkspace(task, workspaces), filter)),
     [listed, workspaces, filter],
   );
+  // The shown tasks the timeline lists. An open task's detail replaces it: that task keeps its place for the keys.
+  const charted = useMemo(
+    () => (timeline ? shown.filter((task) => task.id === selectedId || onTimeline(task)) : []),
+    [timeline, shown, selectedId],
+  );
   const filtering = filter.trim() !== '';
   const allGroups = useMemo(() => groupTasks(shown), [shown]);
   // The finished group grows without bound: the list renders it a batch at a time.
@@ -479,7 +484,7 @@ export function TasksView({
   );
   // In the order shown: by group in the list; newest first in the timeline.
   const ordered: Task[] = timeline
-    ? [...shown].sort((a, b) => b.created_at - a.created_at || b.id - a.id)
+    ? [...charted].sort((a, b) => b.created_at - a.created_at || b.id - a.id)
     : groups.flatMap(([, members]) => members);
   // What the list shows, without folded groups.
   const visible = timeline ? ordered : ordered.filter((task) => !folded.has(groupOf.get(task.id)!));
@@ -531,7 +536,7 @@ export function TasksView({
   const showDetail = timeline
     ? !!selected
     : !showList || missInDetail || (!narrow && (!tasksLoaded || !!selected || (!needsYou && shown.length > 0)));
-  const nav = showTimeline && shown.length > 0 ? timelineNav : null;
+  const nav = showTimeline && charted.length > 0 ? timelineNav : null;
   // Narrow screens show the list without a selection: a cursor marks the row keys act on.
   const [cursorId, setCursorId] = useState<number | null>(() => host?.restored()?.cursor ?? null);
   useEffect(() => host?.keep({ cursor: cursorId, finished: finishedLimit }));
@@ -1165,7 +1170,7 @@ export function TasksView({
       action: 'timeline-scale',
       keys: ['+', '-'],
       label: 'time scale',
-      when: (ctx) => ctx.showTimeline && shown.length > 0,
+      when: (ctx) => ctx.showTimeline && charted.length > 0,
       // + spreads time out to the wall clock; - collapses idle spans.
       run: (_ctx, e) => {
         setTimeMode(e?.key === '-' ? 'active' : 'wall');
@@ -1515,15 +1520,31 @@ export function TasksView({
     seen.current = current ? { id: current.id, ids: ordered.map((task) => task.id) } : null;
   });
 
+  const clearFilter = () => {
+    setFilter('');
+    focusFilter();
+  };
   const noMatch = noResults && (
     <FilterMiss
       title={needsYou ? 'No tasks or agents match the filter.' : 'No tasks match the filter.'}
-      onClear={() => {
-        setFilter('');
-        focusFilter();
-      }}
+      onClear={clearFilter}
     />
   );
+  // Only tasks canceled as drafts, which the list still has.
+  const noneCharted =
+    shown.length > 0 &&
+    !charted.length &&
+    !agents.length &&
+    (filtering ? (
+      <FilterMiss title="The tasks that match the filter never started." onClear={clearFilter} />
+    ) : (
+      <EmptyState
+        className="flex-1"
+        icon={<ListTodo />}
+        title="Nothing on the timeline"
+        description="Tasks canceled before they started are only in the list."
+      />
+    ));
   const toolbar = (
     <div className="flex shrink-0 flex-col gap-2">
       {narrow && (
@@ -1581,7 +1602,9 @@ export function TasksView({
   const blocked = agents.length > 0 && (
     <div
       data-page-section="agents"
-      className={timeline ? clsx('relative min-h-0 overflow-auto', shown.length && 'max-h-[40%] shrink-0') : undefined}
+      className={
+        timeline ? clsx('relative min-h-0 overflow-auto', charted.length && 'max-h-[40%] shrink-0') : undefined
+      }
     >
       <BlockedAgents rows={agents} onOpen={onGoToPane} />
     </div>
@@ -1671,9 +1694,10 @@ export function TasksView({
         >
           {toolbar}
           {noMatch}
-          {shown.length > 0 && (
+          {noneCharted}
+          {charted.length > 0 && (
             <TaskTimeline
-              tasks={shown}
+              tasks={charted}
               now={now}
               onSelect={(id) => {
                 setSelectedId(id);

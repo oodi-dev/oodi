@@ -59,6 +59,12 @@ actions, saved state, and API types can change in any release.
   using one, save it as a YAML file in `~/.config/oodi/colors/`
   ([T570](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A570-small-ui-changes)).
 
+### Fixed
+
+- The tasks timeline no longer lists tasks that were canceled as drafts under the
+  latest day. They stay in the list
+  ([T579](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A579-timeline-canceled-drafts)).
+
 ## [0.0.271] - 2026-12-30
 
 ### Added

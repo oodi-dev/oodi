@@ -228,6 +228,9 @@ export function taskSegments(task: Task, now: number): Segment[] {
   return segments;
 }
 
+/** Whether the all-tasks timeline lists the task: finished ones only if they ran or waited, unlike a draft canceled. */
+export const onTimeline = (task: Task) => task.finished_at == null || taskSegments(task, task.finished_at).length > 0;
+
 /** A short name for the segment: "Review 1", "Review 1 · attempt 1", "CI", "Waiting on you". */
 export function segmentName(segment: Segment): string {
   if (segment.wait?.reason === 'task_limit') return 'Waiting for a task slot';
