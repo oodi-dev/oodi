@@ -768,7 +768,7 @@ and centers a decorative spinner in the button’s ink over it. Use
 
 The spinner is a full square of dots. Light spreads from its center to its
 edges, and a 4 × 4 Bayer matrix decides which dots are lit, so it thins out in
-an even dither. Its dots match the meters' at every size, so a larger one has
+an even dither. Its dots match the plots' at every size, so a larger one has
 more of them: 4 × 4 (12px) in the 14px box, 6 × 6 (18px) in 20px and 12 × 12 in
 36px. Never scale the grid. Each of the 16 frames lasts 92ms, like the
 chevrons. Use it for a short wait and a still `StateDot` for ongoing work.
