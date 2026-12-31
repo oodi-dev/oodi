@@ -66,21 +66,18 @@ The page takes these keys without the prefix, as the footer lists them:
 
 ## Plan limits
 
-**Usage** shows how much of each plan limit your agents have used and when it
-resets. If rounding would show 0% or 100% for a partially used limit, the
-label says `<1%` or `>99%` instead.
-
-OpenCode uses your providers. `opencode stats` reports past usage and
-costs. The CLI has no command to read remaining provider quotas, so
-OpenCode has no plan meter.
-
 For Claude Code, Codex, Antigravity, Grok Build, and GitHub Copilot accounts logged in on the
 server, Usage shows the percentage used and reset time for each subscription
-limit, including use outside oodi. Antigravity's limits are shared by groups
+limit, including use outside oodi. If rounding would show 0% or 100% for a partially
+used limit, the label says `<1%` or `>99%` instead. Antigravity's limits are shared by groups
 of models, so each is named by its window and group. Grok Build reports one
 limit for its plan, through `grok usage --json`. Agents using an API key, or not logged in,
 aren't listed. In [team mode](../configuration/access.md#homes), each member
 sees the limits of their own logins, read in their home.
+
+OpenCode uses your providers. `opencode stats` reports past usage and
+costs. The CLI has no command to read remaining provider quotas, so
+OpenCode has no plan meter.
 
 Copilot shows the monthly allowance when its CLI reports a finite quota.
 Depending on your plan this covers AI credits or premium requests.
@@ -93,7 +90,7 @@ credentials. For Antigravity it first checks the CLI's version and reads only
 from 1.1.11, the first to answer `/usage` without a model turn. While **Usage** is
 open in a visible tab, it checks for updates about once a minute, and tabs share
 readings. Before a [task](tasks.md) step starts, the server reads its agent's limits
-again if they are more than about five minutes old, with no page open. A step whose
+again if they are more than about five minutes old, even with no page open. A step whose
 agent has used up a limit waits for the reset. Reopening Usage after a while shows the last
 limits at once, with when they were read if that was a while ago, and the
 fresh ones a few seconds later. [Check the same readings from a script](orchestrating.md#checking-plan-limits)
