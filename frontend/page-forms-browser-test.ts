@@ -328,7 +328,7 @@ try {
     await press('Shift+Tab');
     for (let i = 0; i < 4 && !(await isFocused(tabs)); i++) await press('Shift+Tab');
     await expectFocus(dialog.getByRole('tab', { name: 'Task' }), 'the Task tab');
-    await press('ArrowRight');
+    await press('ArrowLeft');
     await press('Enter');
     const epicForm = page.locator('[data-new-form="epic"]');
     await epicForm.waitFor();
