@@ -20,6 +20,9 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- The empty **Live agents** view shows only "No agents detected", without the
+  list of agent CLIs to start in a pane
+  ([T580](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A580-drop-live-agents-description)).
 - **Resources** replaces the process viewer. It lists only what runs in panes:
   everything else is one total and can't be signaled. The `process-view` action
   and the `process` mode of `open-file-browser` in the REST API are gone.

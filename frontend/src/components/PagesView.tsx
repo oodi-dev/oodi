@@ -13,7 +13,6 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { forgeKey, useStore } from '../state/store';
-import { AGENT_CLIS } from '../generated/protocol';
 import { ClientMessage, ControlRequest } from '../protocol/messages';
 import { paneOwner } from '../lib/needsYou';
 import { paneIdsInOrder } from '../state/layout';
@@ -1751,12 +1750,7 @@ function MemberPages({ route, send, request }: Props) {
               className={view === 'live' ? 'flex h-full min-h-0 flex-col' : 'hidden'}
             >
               {allEntries.length === 0 ? (
-                <EmptyState
-                  className="flex-1"
-                  icon={<Bot />}
-                  title="No agents detected"
-                  description={`Start ${AGENT_CLIS.map(({ label }, i) => (i === AGENT_CLIS.length - 1 ? `or ${label}` : label)).join(', ')} in a pane.`}
-                />
+                <EmptyState className="flex-1" icon={<Bot />} title="No agents detected" />
               ) : (
                 <>
                   {/* Narrow screens stack the list above the tiles; without tiles, it takes the height. */}
