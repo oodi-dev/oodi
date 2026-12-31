@@ -375,6 +375,8 @@ What Playwright's browsers can't show:
 - WebKit on a Mac skips buttons with Tab, so use `tabKey`. A click doesn't focus
   them either.
 - WebKit's `innerText` leaves out text that is scrolled out of view.
+- WebKit may scroll to a focused element only after the focus, so poll for where
+  it ends up.
 - WebKit undoes all edits in a text box at once. Only Chromium shows what one
   undo takes back.
 - The planner's split needs a wide window, so `chat-resize-browser-test.ts` is

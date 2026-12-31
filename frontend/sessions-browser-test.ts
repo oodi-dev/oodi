@@ -205,11 +205,27 @@ try {
     const doc = await page.request.post(`${url}/api/epics/${id}/action`, { headers, data: { type: 'open_doc', doc: 'index.md' } });
     assert(doc.ok());
     const system = await poll(async () => (await sessions()).find((s) => s.owner));
+    // The editor loads once the menu is open, and leaves it the keyboard.
+    let load!: () => void;
+    const held = new Promise<void>((resolve) => (load = resolve));
+    const module = '**/nativeEditor/paneEditor.ts*';
+    await page.route(module, async (route) => {
+      await held;
+      await route.continue();
+    });
     await go('/s/' + system!.name);
     await trigger(page).click();
     await menuItem(page, 'Kill').waitFor();
+    assert.equal(await page.locator('.cm-content').count(), 0);
+    load();
+    await page.locator('.cm-content').waitFor();
+    await settled(page);
+    const keepsFocus = await page.getByRole('menu').evaluate((el) => el.contains(document.activeElement));
+    assert(keepsFocus, 'the editor took the keyboard from the menu');
     assert.equal(await menuItem(page, 'Rename').count(), 0);
     await page.keyboard.press('Escape');
+    await page.locator('.cm-content:focus').waitFor();
+    await page.unroute(module);
     await go(original);
   });
   await step('all sessions scroll, filter immediately and open by keyboard', async () => {

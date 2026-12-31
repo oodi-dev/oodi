@@ -478,6 +478,14 @@ display. A Codex command that also asks for network or other permissions, and
 keep asking, as cmd.exe quotes differently. So does a turn being interrupted,
 as its report would end the step the user stopped.
 
+A new chat's launch prompt can reach the agent before the host hears its task
+step from the server. `Driver::set_task_step` therefore also approves a report
+that already waits, by the same rules, but only one asked for before the step
+was named (`TaskStep` in `drivers/mod.rs`): after a launch, or after a
+reconnect that names the step from before. Any other stays with the user, as
+the next step in the same chat may take its number. A Codex turn counts as
+interrupted from `turn/interrupt` until `turn/completed`, unless Codex refuses.
+
 The server tells the host its pane's step (`ServerToHost::TaskStep`) after the
 welcome, whenever it changes, and before a command, so a follow-up's prompt
 comes after its step's number. `chat_prompt` holds the manager write lock

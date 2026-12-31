@@ -760,12 +760,15 @@ impl Hub {
     }
 
     /// `path` changed: if it is in a watched git dir (the index, `HEAD`,
-    /// `ORIG_HEAD`, …), reread the index and HEAD for its buffers.
+    /// `HEAD.lock`, …), reread the index and HEAD for its buffers.
     async fn check_git(&self, path: &Path) {
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             return;
         };
-        if name.ends_with(".lock") || name.starts_with(git::SCRATCH_PREFIX) {
+        // A commit renames the index, runs hooks, moves the branch under `refs`,
+        // then removes `HEAD.lock`, the only sign here of its end.
+        let lock = name.ends_with(".lock") && name != "HEAD.lock";
+        if lock || name.starts_with(git::SCRATCH_PREFIX) {
             return;
         }
         let ids: Vec<Uuid> = {

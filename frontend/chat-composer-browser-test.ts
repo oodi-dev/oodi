@@ -786,6 +786,28 @@ async function checkMacKeys(page: Page, name: string) {
   });
 }
 
+/** An open list doesn't hold on to the keyboard as another pane becomes active. */
+async function checkPaneSwitch(page: Page, engine: string, cwd: string) {
+  await step(`${engine}: switching to an editor leaves an open list`, async () => {
+    const { pane, input } = await openFollowingChat(page, url, token!, { cwd });
+    const split = await page.request.post(`${url}/api/panes/${pane}/split`, { data: { direction: 'right' } });
+    assert(split.ok(), await split.text());
+    const { pane_id: other } = (await split.json()) as { pane_id: string };
+    const opened = await page.request.post(`${url}/api/panes/${other}/open-editor`, {
+      data: { path: path.join(cwd, 'notes', 'roadmap.md'), line: 1, editor: 'native' },
+    });
+    assert(opened.ok(), await opened.text());
+    await page.locator(`[data-native-editor][data-pane-id="${other}"]`).waitFor();
+    await input.click();
+    await page.keyboard.type('/');
+    await page.getByRole('listbox', { name: 'Commands', exact: true }).waitFor();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('o');
+    await page.locator('.cm-content:focus').waitFor();
+    assert.equal(await input.getAttribute('aria-expanded'), 'false');
+  });
+}
+
 const cwd = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-composer-')));
 mkdirSync(path.join(cwd, 'notes'));
 writeFileSync(path.join(cwd, 'notes', 'roadmap.md'), '# Roadmap\n');
@@ -797,6 +819,9 @@ try {
         const page = await browser.newPage();
         await checkMacKeys(page, type.name());
         await page.close();
+        const wide = await browser.newPage({ viewport: { width: 1300, height: 800 } });
+        await checkPaneSwitch(wide, type.name(), cwd);
+        await wide.close();
       }
       // Each in a chat of its own.
       for (const device of testDevices)

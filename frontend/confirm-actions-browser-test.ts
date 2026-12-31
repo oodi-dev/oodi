@@ -213,6 +213,15 @@ try {
   };
   /** Opens session `name` in this tab, without a reload. */
   const open = async (name: string) => {
+    // The app sends a session it doesn't know back to the last one.
+    await waitForAsync(
+      page,
+      async (name) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        return useStore.getState().allSessions.some((session: { name: string }) => session.name === name);
+      },
+      name,
+    );
     await page.evaluate(async (name) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       useStore.getState().navigateFn(`/s/${name}`);

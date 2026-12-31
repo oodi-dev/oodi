@@ -96,8 +96,15 @@ const pressProblems = (els: Element[], scroll: boolean) =>
   });
 async function expectPressable(target: Locator, what: string, scroll = false) {
   await target.waitFor({ state: 'attached' });
-  const problems = await target.evaluateAll(pressProblems, scroll);
-  assert.deepEqual(problems, [''], `${what}: ${problems}`);
+  let problems: string[] = [];
+  // WebKit scrolls to a focused element only after the focus.
+  await poll(
+    async () => {
+      problems = await target.evaluateAll(pressProblems, scroll);
+      return problems.length === 1 && !problems[0];
+    },
+    { timeout: 3000, message: () => `${what}: ${problems}` },
+  );
 }
 /** `expectPressable` for the row of every section at once. */
 async function expectSectionsPressable(settings: Locator, what: string, scroll = false, sections = SECTIONS) {

@@ -21,6 +21,7 @@ const MAX_OUTPUT: usize = crate::chat::transcript::MAX_OUTPUT;
 const OWED_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
 struct Pending {
+    tool: String,
     input: Value,
     /// `permission_suggestions`, applied by "always allow".
     suggestions: Value,
@@ -611,6 +612,16 @@ impl Claude {
         }
     }
 
+    /// Whether a tool call is only the task step's report. One in a turn the
+    /// user is stopping isn't to end its step.
+    fn reports_step(&self, tool: &str, input: &Value) -> bool {
+        tool == "Bash"
+            && !self.interrupting
+            && input["command"]
+                .as_str()
+                .is_some_and(|command| self.options.reports_step(command))
+    }
+
     fn on_control_request(&mut self, id: &str, request: &Value, out: &mut Out) {
         if request["subtype"] != "can_use_tool" {
             out.write(json!({
@@ -626,6 +637,7 @@ impl Claude {
             self.pending.insert(
                 id.into(),
                 Pending {
+                    tool: name.into(),
                     input,
                     suggestions: Value::Null,
                     question: true,
@@ -637,13 +649,7 @@ impl Claude {
             });
             return;
         }
-        // One the user is stopping isn't to end its step.
-        if name == "Bash"
-            && !self.interrupting
-            && input["command"]
-                .as_str()
-                .is_some_and(|command| self.options.reports_step(command))
-        {
+        if self.reports_step(name, &input) {
             out.write(json!({
                 "type": "control_response",
                 "response": {
@@ -685,11 +691,13 @@ impl Claude {
         self.pending.insert(
             id.into(),
             Pending {
+                tool: name.into(),
                 input,
                 suggestions,
                 question: false,
             },
         );
+        self.options.task_step.asked(id);
         out.event(ChatEvent::Permission {
             request_id: id.into(),
             title,
@@ -937,8 +945,20 @@ fn tool_use(block: &Value, out: &mut Out) {
 }
 
 impl Driver for Claude {
-    fn set_task_step(&mut self, step: Option<usize>) {
-        self.options.task_step = step;
+    fn set_task_step(&mut self, step: Option<usize>, out: &mut Out) {
+        for id in self.options.task_step.name(step) {
+            if self
+                .pending
+                .get(&id)
+                .is_some_and(|pending| self.reports_step(&pending.tool, &pending.input))
+            {
+                let _ = self.answer(&id, Answer::option("allow"), out);
+            }
+        }
+    }
+
+    fn drop_task_step(&mut self) {
+        self.options.task_step.drop_link();
     }
 
     fn args(&self) -> Vec<String> {
@@ -2469,8 +2489,8 @@ mod tests {
         let (_, request) = fixtures::load("claude-task-report.jsonl").remove(0);
         let ask = |step, request: &Value| {
             let mut claude = driver();
-            claude.set_task_step(step);
             let mut out = Out::default();
+            claude.set_task_step(step, &mut out);
             claude.receive(request.clone(), &mut out);
             out
         };
@@ -2486,6 +2506,7 @@ mod tests {
                 "response": { "behavior": "allow", "updatedInput": request["request"]["input"] },
             })
         );
+        let request_id = request["request_id"].as_str().unwrap().to_owned();
         let mut chained = request.clone();
         chained["request"]["input"]["command"] = json!("git status && oodi task report done x");
         let mut other_tool = request.clone();
@@ -2502,11 +2523,56 @@ mod tests {
         }
         // The user stopped the turn.
         let mut claude = driver();
-        claude.set_task_step(Some(2));
         claude.interrupting = true;
         let mut out = Out::default();
-        claude.receive(request, &mut out);
+        claude.set_task_step(Some(2), &mut out);
+        claude.receive(request.clone(), &mut out);
         assert!(out.writes.is_empty());
         assert!(matches!(out.events[..], [ChatEvent::Permission { .. }]));
+
+        // It came before the server said which step runs.
+        for (step, interrupting, request, approved) in [
+            (Some(2), false, &request, true),
+            (Some(1), false, &request, false),
+            (Some(2), true, &request, false),
+            (Some(2), false, &chained, false),
+            (Some(2), false, &other_tool, false),
+        ] {
+            let mut claude = driver();
+            claude.receive(request.clone(), &mut Out::default());
+            claude.interrupting = interrupting;
+            let mut out = Out::default();
+            claude.set_task_step(step, &mut out);
+            assert_eq!(claude.pending.is_empty(), approved);
+            assert_eq!(out.writes.len(), usize::from(approved));
+            if approved {
+                assert_eq!(
+                    out.writes[0]["response"]["response"],
+                    json!({ "behavior": "allow", "updatedInput": request["request"]["input"] })
+                );
+                assert!(matches!(out.events[..], [ChatEvent::RequestDone { .. }]));
+            }
+        }
+
+        // One asked for during another step isn't this step's report.
+        let mut claude = driver();
+        let mut out = Out::default();
+        claude.set_task_step(Some(1), &mut out);
+        claude.receive(request.clone(), &mut out);
+        claude.set_task_step(None, &mut out);
+        claude.set_task_step(Some(2), &mut out);
+        assert!(out.writes.is_empty());
+        assert!(claude.pending.contains_key(&request_id));
+        // Nor is one asked for while the link was down, if the step changed.
+        for (before, approved) in [(Some(1), false), (None, false), (Some(2), true)] {
+            let mut claude = driver();
+            let mut out = Out::default();
+            claude.set_task_step(before, &mut out);
+            claude.drop_task_step();
+            claude.receive(request.clone(), &mut out);
+            assert!(out.writes.is_empty());
+            claude.set_task_step(Some(2), &mut out);
+            assert_eq!(claude.pending.is_empty(), approved, "{before:?}");
+        }
     }
 }

@@ -162,7 +162,8 @@ enum Phase {
 }
 
 enum Request {
-    Permission,
+    /// What it asked.
+    Permission(Value),
     GrokQuestions,
     AgyForm(Value),
 }
@@ -171,7 +172,7 @@ impl Request {
     fn reply(self, answer: Answer) -> (Value, String) {
         let cancelled = "cancelled".to_string();
         match self {
-            Self::Permission => {
+            Self::Permission(_) => {
                 let outcome = match &answer.option_id {
                     Some(option) => json!({ "outcome": "selected", "optionId": option }),
                     None => json!({ "outcome": "cancelled" }),
@@ -1483,7 +1484,9 @@ impl Acp {
         } else {
             permission_diff(tool)
         };
-        self.pending.insert(key.clone(), (id, Request::Permission));
+        self.pending
+            .insert(key.clone(), (id, Request::Permission(params.clone())));
+        self.options.task_step.asked(&key);
         out.event(ChatEvent::Permission {
             request_id: key,
             title: tool["title"].as_str().unwrap_or("Use a tool").into(),
@@ -1530,6 +1533,13 @@ impl Acp {
                 .is_some_and(|command| self.options.reports_step(command))
     }
 
+    fn tool_kind<'a>(&'a self, tool: &'a Value) -> Option<&'a str> {
+        tool["kind"].as_str().or_else(|| {
+            let id = tool["toolCallId"].as_str()?;
+            self.tool_kinds.get(id).map(String::as_str)
+        })
+    }
+
     fn approved_option(&self, params: &Value) -> Option<String> {
         let approve_all = self.flavor == Flavor::Opencode
             && matches!(
@@ -1537,10 +1547,7 @@ impl Acp {
                 Permissions::Auto | Permissions::Bypass
             );
         let tool = &params["toolCall"];
-        let kind = tool["kind"].as_str().or_else(|| {
-            let id = tool["toolCallId"].as_str()?;
-            self.tool_kinds.get(id).map(String::as_str)
-        });
+        let kind = self.tool_kind(tool);
         let edit = kind == Some("edit") && self.flavor.approves_edits(self.options.permissions);
         let report = self.reports_step(tool, kind);
         if !approve_all && !edit && !report && !self.copilot_path_access(tool) {
@@ -1684,8 +1691,24 @@ fn usage(usage: &Value) -> Option<TurnUsage> {
 }
 
 impl Driver for Acp {
-    fn set_task_step(&mut self, step: Option<usize>) {
-        self.options.task_step = step;
+    fn set_task_step(&mut self, step: Option<usize>, out: &mut Out) {
+        for request_id in self.options.task_step.name(step) {
+            let Some((_, Request::Permission(params))) = self.pending.get(&request_id) else {
+                continue;
+            };
+            let tool = &params["toolCall"];
+            if !self.reports_step(tool, self.tool_kind(tool)) {
+                continue;
+            }
+            if let Some(option) = self.approved_option(params) {
+                let answer = Answer::option(&option);
+                let _ = self.host_command(HostCommand::Answer { request_id, answer }, true, out);
+            }
+        }
+    }
+
+    fn drop_task_step(&mut self) {
+        self.options.task_step.drop_link();
     }
 
     fn args(&self) -> Vec<String> {
@@ -3972,8 +3995,8 @@ mod tests {
                         ..Options::default()
                     },
                 );
-                acp.set_task_step(step);
                 let mut out = Out::default();
+                acp.set_task_step(step, &mut out);
                 acp.receive(request.clone(), &mut out);
                 out
             };
@@ -4021,12 +4044,59 @@ mod tests {
                     ..Options::default()
                 },
             );
-            acp.set_task_step(Some(2));
             acp.cancelling = true;
             let mut out = Out::default();
-            acp.receive(request, &mut out);
+            acp.set_task_step(Some(2), &mut out);
+            acp.receive(request.clone(), &mut out);
             assert!(out.writes.is_empty(), "{name}");
             assert!(matches!(out.events[..], [ChatEvent::Permission { .. }]));
+
+            // It came before the server said which step runs.
+            for (step, request, approved) in [
+                (Some(2), &request, true),
+                (Some(1), &request, false),
+                (Some(2), &chained, false),
+                (Some(2), &title_only, false),
+                (Some(2), &edit, false),
+                (Some(2), &lasting, false),
+            ] {
+                let mut acp = Acp::new(
+                    flavor,
+                    Options {
+                        permissions: Permissions::Ask,
+                        ..Options::default()
+                    },
+                );
+                acp.receive(request.clone(), &mut Out::default());
+                let mut out = Out::default();
+                acp.set_task_step(step, &mut out);
+                if approved {
+                    assert_eq!(
+                        out.writes,
+                        [json!({"jsonrpc": "2.0", "id": request["id"],
+                            "result": {"outcome": {"outcome": "selected", "optionId": once}}})]
+                    );
+                    assert!(matches!(out.events[..], [ChatEvent::RequestDone { .. }]));
+                } else {
+                    assert!(out.writes.is_empty(), "{name}: {request}");
+                }
+            }
+
+            // One asked for during another step isn't this step's report.
+            let mut acp = Acp::new(
+                flavor,
+                Options {
+                    permissions: Permissions::Ask,
+                    ..Options::default()
+                },
+            );
+            let mut out = Out::default();
+            acp.set_task_step(Some(1), &mut out);
+            acp.receive(request.clone(), &mut out);
+            acp.set_task_step(None, &mut out);
+            acp.set_task_step(Some(2), &mut out);
+            assert!(out.writes.is_empty(), "{name}");
+            assert_eq!(acp.pending.len(), 1);
         }
     }
 }

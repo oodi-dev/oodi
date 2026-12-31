@@ -11,6 +11,7 @@ import type { EditorAppearance } from '../lib/nativeEditor/theme';
 import { onReveal } from '../lib/nativeEditor/reveal';
 import { registerEditorCommands } from '../lib/nativeEditor/registry';
 import { IS_MAC } from '../lib/nvimKeys';
+import { focusAfterMenus } from '../lib/openMenus';
 import { editorConnection } from '../lib/nativeEditor/connection';
 import type { BufferSummary, LspServerStatus } from '../generated/protocol';
 import { ClientConfig, LayoutRect } from '../state/types';
@@ -230,11 +231,10 @@ export function NativeEditor({
     return onReveal(paneId, ({ path, line }) => editor.reveal(path, line));
   }, [editor, paneId]);
 
-  // Take focus when the pane is active, and back after a modal closes.
+  // Take focus when the pane is active, and back after a modal or menu closes.
   useEffect(() => {
     if (!editor || !visible || !focused || modalOpen) return;
-    const id = window.setTimeout(() => editor.focus(), 0);
-    return () => window.clearTimeout(id);
+    return focusAfterMenus(() => editor.focus());
   }, [editor, visible, focused, modalOpen, state.active]);
 
   // The banners' buttons go once they act; the editor takes focus back.

@@ -145,7 +145,8 @@ wasn't failed initializes again once it's ready (`connect` in `lsp.ts`). The bac
 changes settle, publishing them with pushed ones; watches the root for
 registered `didChangeWatchedFiles` globs (`lsp/watch.rs`: never home or above,
 minus what the root's `.gitignore` ignores; on Linux, where each directory
-takes an inotify watch, at most 4096 that Git doesn't ignore); turns
+takes an inotify watch, at most 4096 that Git doesn't ignore), answering
+registrations once the watch runs or failed to, or the last one is withdrawn; turns
 `showMessageRequest` and `showDocument` into `lsp_prompt` and
 `lsp_show_document`, which only a focused tab acts on; a prompt waits in each
 tab for focus and an editor in the active pane showing a file of its server
@@ -187,7 +188,8 @@ Git signs (`native_editor/git.rs`, `lib/nativeEditor/gitSigns.ts`), after
 gitsigns.nvim: the hub sends each buffer's index text (`git_base`, LF and no
 BOM like buffers; empty for untracked files, `null` outside Git or when
 ignored) on open and whenever its index text or `HEAD`'s commit changes (the
-watcher also watches each buffer's git dir; a commit writes the index there),
+watcher also watches each buffer's git dir; a commit writes the index there,
+then runs hooks, and only the removal of `HEAD.lock` shows it finished),
 with a `generation`, which line blame's cache checks. Tabs diff it against the
 buffer with `@codemirror/merge`'s `Chunk`, updated incrementally per change,
 for gutter signs, the status line counts, navigation, and inline previews.

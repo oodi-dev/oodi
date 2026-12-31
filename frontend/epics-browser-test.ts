@@ -1941,7 +1941,7 @@ try {
     await page.waitForURL(/\/epics\/2$/);
     await settled(page);
     await page.locator('[data-epic-page="2"]').waitFor();
-    assert(await focused('[data-epic-row="2"] button'), 'focus goes to the neighbor');
+    await poll(() => focused('[data-epic-row="2"] button'), { message: 'focus never went to the neighbor' });
     assert.deepEqual(deletes, [3]);
     expectMoved(folder);
     await expectDetached(canceled);
@@ -2207,6 +2207,28 @@ try {
     expectMoved(folder);
     await expectDetached(ids);
     assert.equal(await systemSession(id), null);
+
+    // Focus left on the list itself, as a dialog closing before the next epic shows does, goes to the neighbor too.
+    const last = await fetch(`${url}/api/epics`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Leaves focus on the list' }),
+    });
+    const { id: lastId } = (await last.json()) as { id: number };
+    await page.locator(`[data-epic-row="${lastId}"] button`).first().click();
+    await page.waitForURL(new RegExp(`/epics/${lastId}$`));
+    await settled(page);
+    await page.locator('[data-page-section="list"]').focus();
+    const deleted = await fetch(`${url}/api/epics/${lastId}/action`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'delete' }),
+    });
+    assert(deleted.ok, await deleted.text());
+    await page.locator(`[data-epic-row="${lastId}"]`).waitFor({ state: 'detached' });
+    await poll(() => focused('[data-epic-row][aria-current] button, [data-epic-row] button[aria-current]'), {
+      message: 'focus stayed on the list',
+    });
   });
 
   await step("g goes to the planner's pane, else to its workspace's window", async () => {

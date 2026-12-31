@@ -2344,6 +2344,15 @@ try {
     await settled(page);
     assert(await focused(`[data-task-row="${second}"] button`), 'focus goes to the shown neighbor');
     await expectActionKeys(page);
+    // So it does when focus was left on the list itself.
+    const dropped = draft('Keys dropped');
+    await page.locator(`[data-task-row="${dropped}"] button`).first().click();
+    await page.waitForURL(new RegExp(`/tasks/${dropped}$`));
+    await settled(page);
+    await page.locator('[data-page-section="list"]').focus();
+    assert.equal(cli(['delete', String(dropped)]).status, 0);
+    await page.waitForURL(new RegExp(`/tasks/${second}$`));
+    await poll(() => focused(`[data-task-row="${second}"] button`), { message: 'focus stayed on the list' });
 
     // Down goes into what matches, keeping the selection.
     await press('/');

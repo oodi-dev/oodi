@@ -114,6 +114,7 @@ import { usePageKeys, usePageKeysHost, useReferenceFocus } from '../../hooks/use
 import {
   controlStep,
   focusedRow,
+  focusIsLoose,
   focusSection,
   REFERENCE,
   referenceKeys,
@@ -1494,13 +1495,10 @@ export function TasksView({
       const neighbor = first(last.ids.slice(at + 1)) ?? first(last.ids.slice(0, at).reverse());
       if (selectedId === null && narrow) setCursorId(neighbor?.id ?? null);
       else setSelectedId(neighbor?.id ?? null, true);
-      // Once it shows; focus that dropped out of the page, or was left on the view, comes to its row or detail.
+      // Once it shows; focus that dropped out of the page, or was left on the view or list, comes to its row or detail.
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
-          const root = rootRef.current;
-          const active = document.activeElement;
-          if (!root || (active && root.contains(active))) return;
-          if (active && active !== document.body && !active.matches('[data-pages-view]')) return;
+          if (!rootRef.current || !focusIsLoose(sectionNamed('list'), sectionNamed('timeline'))) return;
           if (neighbor) focusTask(neighbor.id);
           else focusMain();
         }),

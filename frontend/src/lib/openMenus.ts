@@ -1,8 +1,9 @@
+// Not a text field's suggestions, which close as it loses focus.
+const OPEN = '[role="menu"], [aria-haspopup][aria-expanded="true"]:not(input, textarea)';
+
 /** Whether a menu or popover is open, which has the keyboard. */
 export const menuOpen = () =>
-  [...document.querySelectorAll('[role="menu"], [aria-haspopup][aria-expanded="true"]')].some((el) =>
-    el.checkVisibility({ visibilityProperty: true }),
-  );
+  [...document.querySelectorAll(OPEN)].some((el) => el.checkVisibility({ visibilityProperty: true }));
 
 /**
  * Calls `focus` in the next task, or once open menus have closed, unless
