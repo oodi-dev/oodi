@@ -18,15 +18,6 @@ function allow(file: string, why: string, ...values: string[]) {
 /** Allowed anyway: terminal and measured surfaces. `text` is what the check reports; say why. */
 export const EXCEPTIONS: { file: string; text: string; why: string }[] = [
   ...[
-    'grid-cols-[3.5rem_5rem_max(4.5rem,7ch)_max(4.5rem,6ch)_5rem_5rem_5.5rem_minmax(0,1fr)]',
-    'grid-cols-[3.5rem_5rem_max(4.5rem,7ch)_5rem_5.5rem_minmax(0,1fr)]',
-    'grid-cols-[3.5rem_max(3.5rem,6ch)_max(3.5rem,6ch)_minmax(0,1fr)]',
-  ].map((text) => ({
-    file: 'components/processes/ProcessTree.tsx',
-    text,
-    why: 'Measured process columns fit three-digit CPU percentages in the terminal font.',
-  })),
-  ...[
     '#00B95C',
     '#3186FF',
     '#3941FF',

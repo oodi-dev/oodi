@@ -20,7 +20,7 @@ import { openOutputSocket, receiveOutput } from '../lib/socketOutput';
 import { onWake, PING, resuming, watchSocket } from '../lib/liveness';
 import { commandNotSent, type ControlOutage, UNANSWERED } from '../lib/connectionState';
 
-const BROWSER_MODES = { files: 'Files are', git: 'Git is', process: 'Processes are' };
+const BROWSER_MODES = { files: 'Files are', git: 'Git is' };
 /** Instead of what phones don't have. The toast offers its pane. */
 const onComputer = (what: string, paneId: string) =>
   useStore.getState().showToast(`${what} on a computer`, 'info', { id: `computer:${paneId}`, paneId });

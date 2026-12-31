@@ -738,31 +738,6 @@ try {
   await choosePane(0);
   assert.equal(await activePane(), second);
 
-  section('the process viewer on a tablet');
-  await page.setViewportSize(tablet);
-  await page.evaluate(async () => {
-    const { useStore } = await import('/src/state/store.tsx' as string);
-    const state = useStore.getState();
-    state.setFileBrowserOpen(true, null, state.getActivePaneId(state.allSessions[0].id), 'process');
-  });
-  await page.getByRole('separator', { name: 'Resize process list' }).waitFor();
-  assert(
-    await page.locator('[data-process-hints]').evaluate((el) => {
-      const style = getComputedStyle(el);
-      return style.flexWrap === 'nowrap' && el.scrollWidth <= el.clientWidth;
-    }),
-    'touch hints fit in one row',
-  );
-  const allKeys = page.getByRole('button', { name: '?: all keys' });
-  await allKeys.tap();
-  await page.getByRole('heading', { name: 'Move', exact: true }).waitFor();
-  assert.equal(await allKeys.getAttribute('aria-expanded'), 'true');
-  await allKeys.tap();
-  await page.getByRole('button', { name: 'Close process viewer' }).tap();
-  await page.getByRole('button', { name: 'Close process viewer' }).waitFor({ state: 'hidden' });
-  await page.setViewportSize(portrait);
-  await settled(page);
-
   section('pane search');
   const [firstSession] = await (await api('/api/sessions')).json();
   assert(
@@ -1790,7 +1765,7 @@ try {
 
   assert.deepEqual(errors, []);
   console.log(
-    'PASS phone and tablet keys, sticky modifiers, kitty encoding, swipes, prefix, one pane, rotation, viewport, process viewer, Go to, pane search, settings, nav drawer, task agents, pane widgets, popups, pairing, manifest, and quiet reconnects after a resume',
+    'PASS phone and tablet keys, sticky modifiers, kitty encoding, swipes, prefix, one pane, rotation, viewport, Go to, pane search, settings, nav drawer, task agents, pane widgets, popups, pairing, manifest, and quiet reconnects after a resume',
   );
   section();
 } finally {

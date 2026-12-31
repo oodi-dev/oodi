@@ -16,7 +16,7 @@ import {
   type LoadSample,
   type ResourceNode,
 } from './src/lib/resources';
-import type { PortInfo, ProcessInfo } from './src/protocol/process-messages';
+import type { ListeningPort, OutsidePanes, ProcessInfo } from './src/protocol/process-messages';
 import type { SessionState } from './src/state/types';
 import { historyDots, usageSegments } from './src/ui/usageDots';
 
@@ -37,17 +37,13 @@ const windowOf = (id: string, panes: ReturnType<typeof pane>[]) => ({
 const session = (id: string, ...windows: ReturnType<typeof windowOf>[]) => ({ id, name: id, windows, active_window: 0 });
 const sessionsOf = (...sessions: ReturnType<typeof session>[]) => sessions as unknown as SessionState[];
 
-const proc = (pid: number, pane_id: string | null, over: Partial<ProcessInfo> = {}): ProcessInfo => ({
+const proc = (pid: number, pane_id: string, over: Partial<ProcessInfo> = {}): ProcessInfo => ({
   pid,
   parent_pid: 1,
   name: `p${pid}`,
   command: `/bin/p${pid} --flag`,
-  binary: null,
   cpu: 1,
   memory: MB,
-  virtual_memory: 0,
-  status: 'run',
-  user: null,
   start_time: pid,
   run_time: 1,
   disk_read: 0,
@@ -55,22 +51,23 @@ const proc = (pid: number, pane_id: string | null, over: Partial<ProcessInfo> = 
   pane_id,
   ...over,
 });
-const socket = (pid: number | null, local_port: number, over: Partial<PortInfo> = {}): PortInfo => ({
+const socket = (pid: number, local_port: number, over: Partial<ListeningPort> = {}): ListeningPort => ({
   pid,
   protocol: 'TCP',
   local_address: '127.0.0.1',
   local_port,
-  remote_address: null,
-  state: 'LISTEN',
   ...over,
 });
+const NONE: OutsidePanes = { cpu: 0, memory: 0, disk_read: 0, disk_write: 0, processes: 0, ports: 0 };
 const build = (
   sessions: SessionState[],
   processes: ProcessInfo[],
-  ports: PortInfo[] | null = [],
+  ports: ListeningPort[] | null = [],
   uncounted_panes: string[] = [],
   agents: string[] = [],
-) => buildResources(sessions, { processes, ports, uncounted_panes }, new Set(agents));
+  outside: Partial<OutsidePanes> = {},
+) =>
+  buildResources(sessions, { processes, ports, uncounted_panes, outside: { ...NONE, ...outside } }, new Set(agents));
 const history = (...samples: ProcessInfo[][]) =>
   samples.reduce<(LoadSample | null)[]>(
     (all, processes, i) => addLoadSample(all, { processes, sampled_at: 100 + i }),
@@ -122,14 +119,20 @@ test('several windows and panes nest, and Go to leads to each', () => {
   ]);
 });
 
-test('processes in none of the listed panes are outside, so the totals add up', () => {
-  const processes = [proc(1, 'p1', { cpu: 5 }), proc(2, null, { cpu: 7 }), proc(3, 'closed', { cpu: 9 })];
+test('what the server counts outside and panes that aren’t listed are outside, so the totals add up', () => {
+  const processes = [proc(1, 'p1', { cpu: 5 }), proc(3, 'closed', { cpu: 9 })];
   const { outside, panes } = build(
     sessionsOf(session('one', windowOf('main', [pane('p1')]))),
     processes,
-    [socket(2, 631), socket(null, 99)],
+    [socket(3, 631)],
+    [],
+    [],
+    { cpu: 7, memory: 2 * MB, disk_write: 5, processes: 4, ports: 2 },
   );
-  expect(outside).toMatchObject({ detail: '2 processes', usage: { cpu: 16, processes: 2, ports: 1 } });
+  expect(outside).toMatchObject({
+    detail: '5 processes',
+    usage: { cpu: 16, memory: 3 * MB, diskRead: 0, diskWrite: 5, processes: 5, ports: 3 },
+  });
   expect(outside.target).toBeUndefined();
   expect(panes.cpu + outside.usage.cpu).toBe(21);
 });
@@ -163,7 +166,6 @@ test('a port counts once on two addresses and for the workers that share it', ()
       socket(3, 5174),
       socket(3, 5174, { local_address: '::1' }),
       socket(3, 8080, { local_address: '0.0.0.0' }),
-      socket(3, 40000, { state: 'ESTABLISHED' }),
     ],
   );
   expect(sessions[0].ports).toEqual([

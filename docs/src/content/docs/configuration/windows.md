@@ -42,5 +42,5 @@ If your bashrc replaces them, emit OSC 7 and OSC 133 A/C marks yourself.
   start the new one.
 - No [VS Code](../features/vscode.md), [browser](../features/browser.md), or
   [sandboxed sessions](../features/sandbox.md).
-- The [process viewer](../features/process-viewer.md) doesn't count programs
-  in Git Bash and WSL panes.
+- [Resources](../features/resources.md) doesn't count programs in Git Bash and
+  WSL panes.

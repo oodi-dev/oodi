@@ -1448,7 +1448,7 @@
           "Panes"
         ],
         "summary": "Open the file browser",
-        "description": "Switches every client to the pane, then opens the file browser, Git mode, or the process viewer there.",
+        "description": "Switches every client to the pane, then opens the file browser or Git mode there.",
         "operationId": "open-the-file-browser",
         "parameters": [
           {
@@ -12311,8 +12311,7 @@
         "type": "string",
         "enum": [
           "files",
-          "git",
-          "process"
+          "git"
         ]
       },
       "FileDiff": {

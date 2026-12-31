@@ -1,5 +1,6 @@
 /** Run with `just test-browser-files resources-browser-test.ts`. */
 import assert from 'node:assert/strict';
+import { createServer, type AddressInfo } from 'node:net';
 import type { Page, WebSocketRoute } from 'playwright';
 import {
   checkContrast,
@@ -16,7 +17,7 @@ import {
   waitForAsync,
 } from './browser-test-utils';
 import type { SessionSnapshot } from './src/generated/protocol';
-import type { PortInfo, ProcessSample } from './src/protocol/process-messages';
+import type { ListeningPort, OutsidePanes, ProcessSample, ProcessSnapshotMessage } from './src/protocol/process-messages';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -45,30 +46,24 @@ await api('POST', `/windows/${devWindow.id}/rename`, { name: 'dev' });
 const logs = logsWindow.panes[0].id;
 
 const MB = 2 ** 20;
-const proc = (pid: number, parent: number, name: string, pane: string | null, over: Partial<ProcessSample> = {}) => ({
+const proc = (pid: number, parent: number, name: string, pane: string, over: Partial<ProcessSample> = {}) => ({
   pid,
   parent_pid: parent,
   name,
   command: `/usr/bin/${name} --watch`,
-  binary: name,
   cpu: 0,
   memory: 8 * MB,
-  virtual_memory: 64 * MB,
-  status: 'Run',
-  user: 'demo',
   start_time: 1_700_000_000 + pid,
   disk_read: 0,
   disk_write: 0,
   pane_id: pane,
   ...over,
 });
-const listen = (pid: number, local_port: number, local_address = '127.0.0.1'): PortInfo => ({
+const listen = (pid: number, local_port: number, local_address = '127.0.0.1'): ListeningPort => ({
   pid,
   protocol: 'TCP',
   local_address,
   local_port,
-  remote_address: null,
-  state: 'LISTEN',
 });
 const base = () => ({
   processes: [
@@ -85,11 +80,10 @@ const base = () => ({
     proc(400, 1, 'fish', logs),
     proc(401, 400, 'tail', logs, { cpu: 0.5 }),
     ...idle.map((pane, i) => proc(1000 + i, 1, 'fish', pane)),
-    proc(900, 1, 'postgres', null, { cpu: 40, memory: 3000 * MB }),
-    proc(901, 1, 'launchd', null, { cpu: 1, memory: 40 * MB }),
   ] as ProcessSample[],
-  ports: [listen(101, 5174), listen(101, 5174, '::1'), listen(301, 8000), listen(900, 5432)] as PortInfo[] | null,
+  ports: [listen(101, 5174), listen(101, 5174, '::1'), listen(301, 8000)] as ListeningPort[] | null,
   ports_error: null as string | null,
+  outside: { cpu: 41, memory: 3040 * MB, disk_read: 0, disk_write: 0, processes: 2, ports: 1 } as OutsidePanes,
   uncounted_panes: [] as string[],
 });
 
@@ -123,9 +117,7 @@ async function open(page: Page, { data = base(), held = false } = {}) {
           seq: 1,
           sampled_at: this.at,
           cpu_count: 8,
-          mem_used: 8000 * MB,
           mem_total: 16_384 * MB,
-          load_average: [1, 1, 1],
           ...this.data,
         }),
       );
@@ -135,7 +127,7 @@ async function open(page: Page, { data = base(), held = false } = {}) {
     },
     drop(...pids: number[]) {
       this.data.processes = this.data.processes.filter((p) => !pids.includes(p.pid));
-      this.data.ports = this.data.ports && this.data.ports.filter((port) => !pids.includes(port.pid!));
+      this.data.ports = this.data.ports && this.data.ports.filter((port) => !pids.includes(port.pid));
     },
   };
   await page.routeWebSocket(/\/ws\/processes$/, (socket) => {
@@ -492,6 +484,9 @@ try {
   const dialog = page.getByRole('alertdialog');
   await step('a signal asks first, and names the PID with its start time', async () => {
     await keys(page, ['g', 'j', 'j', 'l', 'j', 'l', 'j'], 'rustc-0');
+    await setColorScheme(page, 'dark');
+    await capture(page, 'process');
+    await setColorScheme(page, 'light');
     await page.keyboard.press('x');
     await dialog.getByText('Terminate process?').waitFor();
     await dialog.getByText('rustc-0 (PID 202) is asked to exit.').waitFor();
@@ -525,6 +520,60 @@ try {
     assert.deepEqual(server.kills, []);
     server.set(202, { start_time: 1_700_000_202, name: 'rustc-0' });
     server.send();
+  });
+
+  await step('a long name in the question wraps, with its buttons in view', async () => {
+    const name = 'process' + 'z'.repeat(248);
+    server.set(202, { name });
+    server.send();
+    await settled(page);
+    await row(page, name).click();
+    for (const [width, height] of [[320, 540], [568, 320], [768, 320]]) {
+      await page.setViewportSize({ width, height });
+      await page.keyboard.press('X');
+      await dialog.waitFor();
+      await settled(page);
+      const text = dialog.getByText(`${name} (PID 202) ends at once, without saving.`);
+      assert(await text.evaluate((el) => el.scrollWidth <= el.clientWidth), `${width}: the name wraps`);
+      for (const button of ['Kill', 'Back']) {
+        const box = (await dialog.getByRole('button', { name: button }).boundingBox())!;
+        assert(
+          box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height,
+          `${width}: ${button} ${JSON.stringify(box)}`,
+        );
+      }
+      await page.keyboard.press('n');
+      await dialog.waitFor({ state: 'detached' });
+    }
+    assert.deepEqual(server.kills, []);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    server.set(202, { name: 'rustc-0' });
+    server.send();
+    await settled(page);
+  });
+
+  await step('readings of three digits keep clear of the next column', async () => {
+    const { cpu, memory } = server.data.processes.find((p) => p.pid === 202)!;
+    server.set(202, { cpu: 234.5, memory: 1023 * MB });
+    server.send();
+    for (const width of [320, 390, 800, 1440, 2200]) {
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      const cells = await row(page, 'rustc-0').evaluate((row) =>
+        [...(row as HTMLTableRowElement).cells].slice(1).filter((cell) => cell.checkVisibility()).map((cell) => {
+          const range = document.createRange();
+          range.selectNodeContents(cell);
+          const [text, box] = [range.getBoundingClientRect(), cell.getBoundingClientRect()];
+          return { text: cell.textContent, spill: Math.max(box.left - text.left, text.right - box.right) };
+        }),
+      );
+      assert(cells.some(({ text }) => text === '234.5%'), `${width}: ${JSON.stringify(cells)}`);
+      for (const { text, spill } of cells) assert(spill <= 0.5, `${width}: ${text} leaves its cell by ${spill}px`);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    server.set(202, { cpu, memory });
+    server.send();
+    await settled(page);
   });
 
   await step('ports that can’t be read, and panes that aren’t counted', async () => {
@@ -824,7 +873,7 @@ try {
   });
 
   await step('with nothing running, everything is outside', async () => {
-    server.data.processes = server.data.processes.filter((p) => !p.pane_id);
+    server.data.processes = [];
     server.data.ports = [];
     server.send();
     await settled(page);
@@ -919,9 +968,33 @@ try {
     await laptop.close();
   });
 
-  await step('the server’s own readings', async () => {
+  await step('the server’s own readings, and signals only to what runs in panes', async () => {
     const real = await browser.newContext({ viewport: { width: 1200, height: 800 } });
     const page = await real.newPage();
+    // Frames as sent, and a way to send what the page wouldn't.
+    const frames: (Partial<ProcessSnapshotMessage> & { type: string; success?: boolean; message?: string })[] = [];
+    let upstream: WebSocketRoute | undefined;
+    let client: WebSocketRoute | undefined;
+    let sockets = 0;
+    await page.routeWebSocket(/\/ws\/processes$/, (socket) => {
+      sockets++;
+      client = socket;
+      const server = (upstream = socket.connectToServer());
+      server.onMessage((message) => {
+        frames.push(JSON.parse(String(message)));
+        socket.send(message);
+      });
+    });
+    const free = createServer();
+    await new Promise<void>((resolve) => free.listen(0, '127.0.0.1', resolve));
+    const { port } = free.address() as AddressInfo;
+    await new Promise((resolve) => free.close(resolve));
+    // Outside panes: this listener, and a process to refuse a signal to.
+    const own = createServer();
+    await new Promise<void>((resolve) => own.listen(0, '127.0.0.1', resolve));
+    await api('POST', `/panes/${lone}/input`, {
+      text: `'${process.execPath}' -e "require('net').createServer().listen(${port},'127.0.0.1');setTimeout(process.exit,60000)"\n`,
+    });
     await signIn(page, `${url}/resources`);
     await tree(page).waitFor();
     await row(page, 'Outside panes').waitFor();
@@ -930,6 +1003,40 @@ try {
     await page.getByRole('img', { name: /^Network: ↑ \S+\/s sent, ↓ \S+\/s received$/ }).waitFor();
     await page.getByRole('img', { name: /^Server home volume: \d+% used, \S+ free of / }).waitFor();
     await page.getByRole('region', { name: 'Memory', exact: true }).getByText(/^Swap [\d.]+[BKMG]$/).waitFor();
+
+    // Port samples come every third second.
+    await page.getByRole('searchbox', { name: 'Filter resources' }).fill(`:${port}`);
+    await details(page).getByText(`127.0.0.1:${port}`).waitFor({ timeout: 15_000 });
+    const first = frames[0];
+    assert.equal(first.type, 'snapshot');
+    const pids = new Set(first.processes!.map((p) => p.pid));
+    assert(first.processes!.length > 0 && first.processes!.every((p) => p.pane_id));
+    assert(!pids.has(process.pid) && first.ports!.every((p) => pids.has(p.pid)));
+    assert(first.outside!.processes > 0 && first.outside!.ports > 0 && first.outside!.memory > 0);
+    const sent = JSON.stringify(frames);
+    assert(!sent.includes('resources-browser-test'), 'no command line from outside panes');
+    assert(!sent.includes(`"local_port":${(own.address() as AddressInfo).port},`), 'no port from outside panes');
+
+    const started = Number(first.sampled_at) - 5;
+    upstream!.send(JSON.stringify({ type: 'kill', pid: process.pid, start_time: started, signal: 'term' }));
+    await poll(() => frames.some((frame) => frame.type === 'kill_result'));
+    assert.equal(frames.find((frame) => frame.type === 'kill_result')!.success, false);
+
+    // A lost frame starts over with a snapshot, ports included.
+    frames.length = 0;
+    client!.send(JSON.stringify({ type: 'delta', seq: 9999, removed: [], added: [], changed: [] }));
+    await poll(() => sockets === 2 && frames.length > 1);
+    assert.equal(frames[0].type, 'snapshot');
+    assert(frames[0].ports!.some((p) => p.local_port === port));
+
+    // What the page asks for reaches the process.
+    await page.getByRole('searchbox', { name: 'Filter resources' }).press('Enter');
+    await page.keyboard.press('x');
+    await page.getByRole('alertdialog').waitFor();
+    await page.keyboard.press('y');
+    await page.locator('[data-toast-id]', { hasText: 'Termination signal sent' }).waitFor();
+    await page.getByRole('heading', { name: 'Nothing matches the filter.' }).waitFor({ timeout: 15_000 });
+    own.close();
     await real.close();
   });
 

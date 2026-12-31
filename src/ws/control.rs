@@ -1595,7 +1595,6 @@ pub enum ServerMessage {
 pub enum FileBrowserMode {
     Files,
     Git,
-    Process,
 }
 
 pub use crate::session::NotificationLevel;

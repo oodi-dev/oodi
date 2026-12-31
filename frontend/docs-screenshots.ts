@@ -7,12 +7,13 @@
 // Recorded as users see it: with motion.
 // browser-test-stack: animations
 import assert from 'node:assert/strict';
-import { chromium, type Page } from 'playwright';
+import { chromium, type BrowserContext, type Page, type WebSocketRoute } from 'playwright';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, userInfo } from 'node:os';
 import path from 'node:path';
 import type { TaskView } from './src/generated/protocol';
+import type { SysStats } from './src/hooks/useSysStats';
+import type { ProcessSample, ProcessSnapshotMessage } from './src/protocol/process-messages';
 import { poll, settled, waitForAsync } from './browser-test-utils';
 import { addOrigin, createPlayground, stackCli } from './demo-playground';
 
@@ -269,17 +270,113 @@ const signIn = async (page: Page, place: string) => {
   await page.waitForTimeout(2500);
 };
 
-/** Whether the process viewer's footer cuts a row of the details. */
-const cutsDetails = (page: Page) =>
-  page.locator('dl', { hasText: 'Binary' }).evaluate((list) => {
-    let pane = list.parentElement!;
-    while (getComputedStyle(pane).overflowY === 'visible') pane = pane.parentElement!;
-    const edge = pane.getBoundingClientRect().bottom;
-    return [...list.querySelectorAll('dt, dd')].some((cell) => {
-      const { top, bottom } = cell.getBoundingClientRect();
-      return top < edge && bottom > edge;
-    });
+const MB = 2 ** 20;
+/** Made-up readings of a server, so the shots show nothing of the host's. */
+function machine(at: number) {
+  const wave = (period: number, phase = 0) => (1 + Math.sin(at / period + phase)) / 2;
+  const process = (
+    pid: number,
+    parent_pid: number,
+    pane_id: string,
+    name: string,
+    command: string,
+    cpu = 0,
+    memory = 6,
+    disk: Partial<Pick<ProcessSample, 'disk_read' | 'disk_write'>> = {},
+  ): ProcessSample => ({
+    pid,
+    parent_pid,
+    name,
+    command,
+    cpu,
+    memory: memory * MB,
+    start_time: STARTED + pid - 4000,
+    disk_read: 0,
+    disk_write: 0,
+    pane_id,
+    ...disk,
   });
+  const [orders, flaky, docsPane] = agents.map((agent) => agent.pane);
+  const processes = [
+    ...[dev, side, below, server, web, orders, flaky, docsPane].map((pane, i) =>
+      process(4000 + i, 1, pane, 'fish', '/usr/bin/fish'),
+    ),
+    process(4101, 4000, dev, 'bun', 'bun --watch src/server.ts', 6 + 9 * wave(3), 148),
+    process(4102, 4001, side, 'bun', 'bun test --watch', 2 + 3 * wave(5, 2), 212),
+    process(4103, 4003, server, 'router', './target/debug/router', 2 + 3 * wave(4, 1), 31),
+    process(4104, 4004, web, 'node', 'node ./node_modules/.bin/astro dev', 4 + 4 * wave(6), 326),
+    process(4105, 4005, orders, 'claude', 'claude', 9 + 12 * wave(4), 412),
+    process(4106, 4105, orders, 'bun', 'bun test tests/orders.test.ts', 30 + 25 * wave(7, 1), 268),
+    process(4107, 4006, flaky, 'codex', 'codex', 5 + 6 * wave(5), 287),
+    process(4108, 4107, flaky, 'cargo', 'cargo test', 8 + 6 * wave(3), 184, { disk_write: 3 * MB }),
+    ...['router', 'http', 'tokio'].map((crate, i) =>
+      process(
+        4109 + i,
+        4108,
+        flaky,
+        'rustc',
+        `rustc --crate-name ${crate}`,
+        84 - 21 * i + 14 * wave(3 + i, i),
+        540 - 130 * i,
+        {
+          disk_read: 2 * MB,
+        },
+      ),
+    ),
+    process(4112, 4007, docsPane, 'claude', 'claude', 0.4, 338),
+  ];
+  const ports = [
+    [4101, 3000],
+    [4103, 8089],
+    [4104, 4321],
+  ].map(([pid, local_port]) => ({ pid, protocol: 'TCP', local_address: '127.0.0.1', local_port }));
+  const outside = {
+    cpu: 62 + 30 * wave(6, 2),
+    memory: 5200 * MB,
+    disk_read: 0,
+    disk_write: 160_000,
+    processes: 412,
+    ports: 9,
+  };
+  const snapshot: ProcessSnapshotMessage = {
+    type: 'snapshot',
+    seq: 1,
+    sampled_at: at,
+    uncounted_panes: [],
+    outside,
+    cpu_count: 8,
+    mem_total: 16_384 * MB,
+    processes,
+    ports,
+    ports_error: null,
+  };
+  const stats: SysStats = {
+    cpu: [74, 58, 41, 33, 22, 12, 9, 4].map((load, i) => load + 14 * wave(2 + i, i)),
+    mem_used: 9000 * MB,
+    mem_total: 16_384 * MB,
+    pressure: 'normal',
+    swap_used: 640 * MB,
+    net_rx: 4000 + 3e6 * wave(5) ** 4,
+    net_tx: 2000 + 2e5 * wave(4, 1) ** 3,
+    disk: { total: 512e9, available: 301e9 },
+  };
+  return { snapshot, stats };
+}
+const STARTED = Math.floor(Date.now() / 1000) - 2400;
+
+/** Replaces what the server says of its machine. Without this, a shot would show the host's processes and load. */
+async function fakeMachine(context: BrowserContext) {
+  // A minute has passed when the page opens, sent at once.
+  const feed = (route: WebSocketRoute, message: (at: number) => unknown, past: number) => {
+    let at = Math.floor(Date.now() / 1000) - past;
+    const send = () => route.send(JSON.stringify(message(at++)));
+    for (let i = 0; i < past; i++) send();
+    const timer = setInterval(send, 1000);
+    route.onClose(() => clearInterval(timer));
+  };
+  await context.routeWebSocket(/\/ws\/processes$/, (route) => feed(route, (at) => machine(at).snapshot, 60));
+  await context.routeWebSocket(/\/ws\/sysstat$/, (route) => feed(route, (at) => machine(at).stats, 60));
+}
 
 const browser = await chromium.launch({ headless: true, channel: process.env.OODI_TEST_BROWSER });
 try {
@@ -290,6 +387,7 @@ try {
       deviceScaleFactor: 2,
       colorScheme: scheme,
     });
+    await fakeMachine(context);
     const page = await context.newPage();
     const store = (call: string) =>
       page.evaluate(async (call) => {
@@ -361,51 +459,22 @@ try {
       () => store('setFileBrowserOpen(false)'),
       1800,
     );
-    // The process viewer lists the host's processes, so the shot shows only
-    // the demo session's, with the user's name and home and the host's size masked.
     await shot(
-      'process-viewer',
+      'resources',
       async () => {
-        await overlay('process');
-        // Ports arrive with every third sample.
-        await page.waitForTimeout(4500);
-        await page.keyboard.press('Tab');
-        await page.waitForTimeout(600);
+        await store("navigateFn('/resources')");
+        const tree = page.getByRole('treegrid', { name: 'Resources by session' });
+        await tree.getByText('flaky-tests', { exact: true }).waitFor();
+        // A session with a port, beside the busiest, which is unfolded.
+        await tree.getByText('acme-api', { exact: true }).click();
         await page.keyboard.press('l');
-        // Lower the window until the details end between two rows.
-        for (let height = 850; await cutsDetails(page); height -= 4) {
-          if (height < 750) throw new Error('the details never end between two rows');
-          await page.setViewportSize({ width: 1360, height });
-          await page.waitForTimeout(100);
-        }
-        await page.waitForTimeout(1500);
-        await page.evaluate(
-          ({ user, home }) => {
-            const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-            for (let node = walker.nextNode(); node; node = walker.nextNode())
-              if (node.nodeValue!.includes(user))
-                node.nodeValue = node.nodeValue!.replaceAll(home, '/home/ada').replaceAll(user, 'ada');
-            for (const element of document.querySelectorAll('[title]')) element.setAttribute('title', '');
-            // The host's cores, memory and load.
-            const host = [
-              [/^\d+ cores ·$/, '8 cores ·'],
-              [/^\d+% \/ [\d.]+\w ·$/, '41% / 16.0G ·'],
-              [/^load [\d.]+$/, 'load 1.20'],
-            ] as const;
-            for (const [pattern, text] of host) {
-              const span = [...document.querySelectorAll('span')].find((el) => pattern.test(el.textContent!.trim()));
-              if (!span) throw new Error(`no ${text} to mask`);
-              span.textContent = text;
-            }
-          },
-          { user: userInfo().username, home: homedir() },
-        );
+        await page.mouse.move(0, 0);
       },
       async () => {
-        await escape();
-        await page.setViewportSize({ width: 1360, height: 850 });
+        await page.goBack();
+        await page.locator('[data-pages-view]').waitFor({ state: 'detached' });
       },
-      300,
+      2500,
     );
     await shot(
       'agent-view',
@@ -442,6 +511,7 @@ try {
         deviceScaleFactor: 2,
         colorScheme: scheme,
       });
+      await fakeMachine(small);
       const page = await small.newPage();
       try {
         await signIn(page, `s/${session}`);

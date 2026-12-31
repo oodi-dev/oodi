@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { Activity, Cast, Ellipsis, FolderOpen, GitBranch, Globe, MessagesSquare } from 'lucide-react';
+import { Cast, Ellipsis, FolderOpen, GitBranch, Globe, MessagesSquare } from 'lucide-react';
 import { chatOver, paneEditor, paneSurface, useStore, type FileBrowserMode } from '../state/store';
 import { useWindowList } from '../hooks/useWindowList';
 import { openFileBrowserFiles } from '../lib/openFileBrowserFiles';
@@ -62,7 +62,7 @@ export function WindowTabs({
   );
 }
 
-/** A menu of a window's tools: editor, browser, chat, file browser, Git, processes, and pressed keys. */
+/** A menu of a window's tools: editor, browser, chat, file browser, Git, and pressed keys. */
 export function WindowTools({ session, send }: { session: SessionSnapshot; send: (message: ClientMessage) => void }) {
   const config = useStore((state) => state.config);
   const keyOverlay = useStore((state) => state.keyOverlay);
@@ -153,9 +153,6 @@ export function WindowTools({ session, send }: { session: SessionSnapshot; send:
       </MenuItem>
       <MenuItem icon={<GitBranch />} onClick={() => openFiles('git')}>
         Git mode
-      </MenuItem>
-      <MenuItem icon={<Activity />} onClick={() => openFiles('process')}>
-        Process viewer
       </MenuItem>
       <MenuItem icon={<Cast />} onClick={() => state().setKeyOverlay(!keyOverlay)}>
         {keyOverlayLabel}

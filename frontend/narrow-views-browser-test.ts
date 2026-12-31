@@ -1,4 +1,4 @@
-/** Usage, the process viewer, and Git mode fit narrow windows: labels keep their size and headers cut nothing. */
+/** Usage and Git mode fit narrow windows: labels keep their size and headers cut nothing. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -232,24 +232,14 @@ try {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
 
-  // A process on more than two cores, with a tenth of the memory.
-  const busy = (message: string) => {
-    const data = JSON.parse(message);
-    if (data.type !== 'snapshot') return message;
-    Object.assign(data.processes[0], { cpu: 234.5, memory: data.mem_total * 0.1234 });
-    return JSON.stringify(data);
-  };
   let held = false;
   const waiting: (() => void)[] = [];
-  const open = new Map<string, WebSocketRoute>();
-  for (const api of ['processes', 'files']) {
-    await page.routeWebSocket(new RegExp(`/ws/${api}$`), async (socket) => {
-      open.set(api, socket);
-      if (held) await new Promise<void>((resolve) => waiting.push(resolve));
-      const server = socket.connectToServer();
-      if (api === 'processes') server.onMessage((message) => socket.send(busy(String(message))));
-    });
-  }
+  let files: WebSocketRoute | undefined;
+  await page.routeWebSocket(/\/ws\/files$/, async (socket) => {
+    files = socket;
+    if (held) await new Promise<void>((resolve) => waiting.push(resolve));
+    socket.connectToServer();
+  });
   const release = () => {
     held = false;
     for (const resolve of waiting.splice(0)) resolve();
@@ -266,13 +256,13 @@ try {
     },
     pane,
   );
-  const openBrowser = (mode: 'process' | 'git', dir: string | null = null) =>
+  const openGit = (dir: string) =>
     page.evaluate(
-      async ({ mode, dir, pane }) => {
+      async ({ dir, pane }) => {
         const { useStore } = await import('/src/state/store.tsx' as string);
-        useStore.getState().setFileBrowserOpen(true, dir, pane, mode);
+        useStore.getState().setFileBrowserOpen(true, dir, pane, 'git');
       },
-      { mode, dir, pane },
+      { dir, pane },
     );
   const header = page.locator('[data-loading-header]');
   const close = async (name: string) => {
@@ -294,53 +284,8 @@ try {
       await mark.waitFor({ state: 'hidden' });
     });
 
-    await step(`the process viewer's header cuts nothing ${at}`, async () => {
-      held = true;
-      await openBrowser('process');
-      const summary = page.locator('[data-process-summary]');
-      const uncut = async (state: string) => {
-        await settled(page);
-        assert.deepEqual(await cutText(header), [], `${state} ${at}`);
-        assert.equal(await header.getByText(/^sort:/).count(), 0, 'the column header shows the sort');
-      };
-      await summary.getByText('Connecting…', { exact: true }).waitFor();
-      await uncut('connecting');
-      const connecting = await header.boundingBox();
-      release();
-      await summary.getByText(/^load \d/).waitFor();
-      await uncut('processes');
-      const title = (await header.getByText('Processes', { exact: true }).boundingBox())!;
-      assert((await summary.boundingBox())!.y >= title.y + title.height, 'the summary has its own line');
-      if (size.width === 390) assert.deepEqual(await header.boundingBox(), connecting, 'the header keeps its height');
-      await page.keyboard.press('/');
-      await page.keyboard.type('oodi');
-      await header.getByText('Filter: oodi', { exact: true }).waitFor();
-      await uncut('filtering');
-      await page.keyboard.press('Escape');
-      await header.getByText(/^Filter:/).waitFor({ state: 'detached' });
-      // The most it holds: ports sorted by a column, with follow on.
-      await page.keyboard.press('F');
-      await header.getByText('follow', { exact: true }).waitFor();
-      await page.keyboard.press('p');
-      await page.locator('[data-port-list]').waitFor();
-      await page.getByRole('button', { name: 'Sort by port', exact: true }).click();
-      await header.getByRole('button', { name: 'Sort by listeners first' }).waitFor();
-      await uncut('ports');
-      await header.getByRole('button', { name: 'Sort by listeners first' }).click();
-      await page.keyboard.press('p');
-      await page.keyboard.press('F');
-      await header.getByText('follow', { exact: true }).waitFor({ state: 'detached' });
-      held = true;
-      await open.get('processes')!.close();
-      await summary.getByText('Reconnecting…', { exact: true }).waitFor();
-      await uncut('reconnecting');
-      release();
-      await summary.getByText(/^load \d/).waitFor();
-      await close('Close process viewer');
-    });
-
     await step(`Git mode shows the current directory ${at}`, async () => {
-      await openBrowser('git', repo);
+      await openGit(repo);
       const branch = header.getByRole('button', { name: 'Branch changes', exact: true });
       // It appears with Git's status, taking room from the path.
       await branch.waitFor();
@@ -358,7 +303,7 @@ try {
       await settled(page);
       await poll(shown, { message: `${DIRECTORY} is cut off beside Branch changes ${at}` });
       held = true;
-      await open.get('files')!.close();
+      await files!.close();
       await header.getByRole('status').getByText('Reconnecting…', { exact: true }).waitFor({ state: 'attached' });
       await settled(page);
       await poll(shown, { message: `${DIRECTORY} is cut off while reconnecting ${at}` });
@@ -519,34 +464,6 @@ try {
     await expectChartLabels('in a 200px chart', 5);
     await page.goBack();
     await page.locator('[data-agent-chart]').first().waitFor({ state: 'detached' });
-  });
-
-  await step('a three-digit CPU% keeps clear of the next column', async () => {
-    // Between them these use each of the list's column layouts.
-    for (const fontSize of [null, 24]) {
-      if (fontSize) await command(page, { type: 'update_config', update: { font_size: fontSize } });
-      for (const width of [320, 390, 800, 1440, 2200]) {
-        await page.setViewportSize({ width, height: 900 });
-        await openBrowser('process');
-        const row = page.locator('[data-process-pid]', { hasText: '234.5%' });
-        await row.waitFor();
-        await settled(page);
-        const gaps = await row.evaluate((row) => {
-          const boxes = [...row.children].map((cell) => {
-            const range = document.createRange();
-            range.selectNodeContents(cell);
-            return { text: cell.textContent, box: range.getBoundingClientRect(), cell: cell.getBoundingClientRect() };
-          });
-          return boxes.flatMap(({ text, box }, i) =>
-            text?.endsWith('%') ? [{ text, gap: boxes[i + 1].cell.left - box.right }] : [],
-          );
-        });
-        assert(gaps.length > 0);
-        for (const { text, gap } of gaps)
-          assert(gap >= 4, `${text} is ${gap}px from the next column at ${width}px, font ${fontSize ?? 'default'}`);
-        await close('Close process viewer');
-      }
-    }
   });
 
   await step('the drawer and scrolling page hints of narrow windows', async () => {
@@ -747,7 +664,7 @@ try {
   });
 
   assert.deepEqual(errors, []);
-  console.log('PASS Usage, the process viewer, and Git mode fit narrow windows');
+  console.log('PASS Usage and Git mode fit narrow windows');
 } finally {
   await browser.close();
   rmSync(temp, { recursive: true, force: true });

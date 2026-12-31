@@ -1140,13 +1140,6 @@ export function runAction(
       if (paneId) store.setBrowserOpen(!(store.browserOpen && store.browserPaneId === paneId), paneId);
       break;
     }
-    case 'process-view': {
-      const win = session?.windows[session.active_window];
-      const pane = win?.panes[win.active_pane];
-      const cwd = pane?.cwd ?? null;
-      store.setFileBrowserOpen(true, cwd, pane?.id ?? null, 'process');
-      break;
-    }
     default: {
       if (EDITOR_COMMANDS.includes(action)) {
         const win = session?.windows[session.active_window];

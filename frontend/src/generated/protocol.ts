@@ -2865,10 +2865,17 @@ replace: boolean,
 order: number[] | null, } | { "type": "epics", epics: Array<EpicView>, } | { "type": "task_profiles", profiles: Array<TaskProfile>, } | { "type": "members", members: Array<MemberName>, };
 
 // prettier-ignore
-export type FileBrowserMode = "files" | "git" | "process";
+export type FileBrowserMode = "files" | "git";
 
 // prettier-ignore
-export type PortInfo = { pid: number | null, protocol: string, local_address: string, local_port: number, remote_address: string | null, state: string, };
+export type ListeningPort = { local_port: number, protocol: string, local_address: string, pid: number, };
+
+// prettier-ignore
+export type OutsidePanes = { cpu: number, memory: number, disk_read: number, disk_write: number, processes: number,
+/**
+ * As of the last port sample.
+ */
+ports: number, };
 
 export const MAX_WALLPAPER_SHADER_LAYERS = 8;
 

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ColumnHeader, FoldButton, GraphSurface, SortButton, ViewerPanel, ViewerRow } from '../Viewer';
+import { FoldButton, GraphSurface, ViewerPanel, ViewerRow } from '../Viewer';
 import { IconButton } from '../Button';
 import { Ellipsis } from 'lucide-react';
 import { Text } from '../Text';
@@ -7,18 +7,9 @@ import { States } from './States';
 
 export default function Viewers() {
   const [collapsed, fold] = useState(false);
-  const [sorted, sort] = useState(true);
   return (
     <>
       <ViewerPanel fontSize={16}>
-        <ColumnHeader className="flex gap-4 p-2">
-          <SortButton aria-pressed={sorted} onClick={() => sort(true)}>
-            PID
-          </SortButton>
-          <SortButton aria-pressed={!sorted} onClick={() => sort(false)}>
-            Command
-          </SortButton>
-        </ColumnHeader>
         <ViewerRow selection="current" className="flex items-center gap-2 px-2">
           <FoldButton label="shell" collapsed={collapsed} onToggle={() => fold(!collapsed)} />
           shell

@@ -1,7 +1,7 @@
 ---
 title: "Resources"
 sidebar:
-  order: 8
+  order: 7
 ---
 
 The Resources page shows what your sessions use: CPU, memory, disk, and
@@ -10,6 +10,9 @@ which window holds a port, or a process to stop.
 
 Open **Resources** in the [side nav](../agents/index.md#side-nav-and-pages),
 press `<prefix> + r`, or go to `/resources`. It isn't on phones.
+
+![The Resources page with a session selected: CPU, memory, cores, network and disk at the top, the sessions as a tree, and the selected session's last minute, ports and busiest processes on the right](../../../assets/screenshots/resources-dark.png)
+![The Resources page with a session selected: CPU, memory, cores, network and disk at the top, the sessions as a tree, and the selected session's last minute, ports and busiest processes on the right](../../../assets/screenshots/resources-light.png)
 
 ## The whole server
 
@@ -52,7 +55,11 @@ process shows only its own numbers, without the processes below it.
 - Three or more sessions that only wait, under 1% CPU and 50 MB of memory and
   without ports, share one row. Sessions that can't be counted keep their own.
 - **Outside panes** is everything else on the server: the system, other apps,
-  oodi itself, and daemons that detached from the pane that started them.
+  oodi itself, and daemons that detached from the pane that started them. It is
+  one total: oodi doesn't list these processes, find them with the filter, or
+  signal them.
+- Ports are those that wait for connections: listening TCP ports, and UDP
+  ports below 32768.
 
 Numbers refresh every second and ports every 3 seconds. The busiest rows come
 first. Click a column to sort by it instead. Rows change places only when one
@@ -88,6 +95,3 @@ parent, running time, and command, and **Terminate** asks it to exit.
 | `s`                     | Sort by CPU, memory, disk, or name                  |
 | `x` / `X`               | Terminate / kill the process (asks first)           |
 | Page Down / Page Up     | Scroll the details                                  |
-
-The [process viewer](process-viewer.md) lists every process and socket on the
-server, also those outside your panes.

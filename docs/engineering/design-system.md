@@ -196,7 +196,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `ArmedKey` | The configured prefix or next key, in semibold accent text. Keep `KeyCap` for key help, the overlay, settings, tooltips and running text |
 | `ViewerHints` | A single row ending in close. Pass `hints` as expandable groups with shortcuts in priority order, or as a flat list for a short mode like filtering |
 | `ViewerPanel`, `ViewerRow` | A terminal-sized viewer and rows with a keyboard cursor |
-| `ColumnHeader`, `SortButton`, `FoldButton` | Sticky headings and controls in a viewer's tree |
+| `FoldButton` | Folds a row of a tree |
 | `GraphSurface`, `ResizeHandle` | A graph over rows and a draggable divider between panels |
 | `List`, `ListRow` | Rows that open, have controls, or only show something |
 | `StateDot` | The state of a task, epic, or agent, or a notification's level |

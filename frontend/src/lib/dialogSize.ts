@@ -1,7 +1,7 @@
 /**
  * Fixed dialog size classes, so no dialog fills a desktop viewport:
  * S for prompts, M for small forms and info, L for lists and settings,
- * XL for the file browser, process viewer, and popups.
+ * XL for the file browser and popups.
  */
 export type DialogSize = 'S' | 'M' | 'L' | 'XL';
 

@@ -160,7 +160,6 @@ pub fn parse_prefix(value: &str) -> Result<String, String> {
 const UNBOUND_ACTIONS: &[&str] = &[
     "page-needs-you",
     "page-epics",
-    "page-tasks",
     "page-workspaces",
     "page-sessions",
     "page-live",
@@ -271,11 +270,11 @@ const SHARED_ACTIONS: &[&str] = &[
 const PAGE_ACTIONS: &[&str] = &["new-epic", "new-task", "new-workspace", "new-chat"];
 
 /// The pages' default keys: key -> action. Besides `PAGE_ACTIONS`,
-/// they bind the shared page actions, which `[keys]` moves for windows and pages.
+/// they bind the shared page actions without a key in windows, which `[keys]`
+/// moves for windows and pages.
 const PAGE_BINDS: &[(&str, &str)] = &[
     ("n", "page-needs-you"),
     ("e", "page-epics"),
-    ("t", "page-tasks"),
     ("w", "page-workspaces"),
     ("l", "page-live"),
     ("u", "page-usage"),
@@ -2877,7 +2876,7 @@ const DEFAULT_BINDS: &[(&str, &str)] = &[
     (":", "command-palette"),
     ("f", "file-browser"),
     ("g", "git-view"),
-    ("t", "process-view"),
+    ("t", "page-tasks"),
     ("r", "page-resources"),
     ("e", "editor"),
     ("b", "browser"),
@@ -3336,8 +3335,8 @@ pub fn generate_config_toml() -> String {
 # pages look up after their own.
 # [keys]
 {keys_lines}
-# The pages are shared actions, unbound in windows. On pages they default
-# to these keys; setting one in [keys] moves it in windows too.
+# The other pages are shared actions too, unbound in windows. On pages they
+# default to these keys; setting one in [keys] moves it in windows too.
 {page_actions_lines}
 # Pages' own actions, after the prefix. On pages, keys set here come first,
 # then keys of shared actions set in [keys], then the defaults. A key bound
@@ -5503,9 +5502,10 @@ opencode-args = ["--auto"]"#
         assert!(has(&defaults.page_binds, "a", "toggle-page"));
         assert!(has(&defaults.page_binds, ":", "command-palette"));
         assert!(!defaults.page_binds.iter().any(|b| b.action == "editor"));
-        assert!(!defaults.binds.iter().any(|b| b.action == "page-tasks"));
-        // Resources is the one page with a default key in windows too.
+        assert!(!defaults.binds.iter().any(|b| b.action == "page-epics"));
+        // Tasks and Resources have their default keys in windows too.
         for binds in [&defaults.binds, &defaults.page_binds] {
+            assert!(has(binds, "t", "page-tasks"));
             assert!(has(binds, "r", "page-resources"));
         }
         assert!(defaults.shared_actions.iter().any(|a| a == "page-tasks"));
@@ -5541,7 +5541,17 @@ opencode-args = ["--auto"]"#
             assert_eq!(binds.iter().filter(|b| b.key == "e").count(), 1);
         }
         assert!(!resolved.binds.iter().any(|b| b.action == "editor"));
-        assert!(has(&resolved.binds, "t", "process-view"));
+
+        // A key set for another action takes it from the default, where that
+        // action applies.
+        let file: FileConfig =
+            toml::from_str("[keys]\nzoom-pane = \"t\"\n\n[page-keys]\nnew-chat = \"r\"\n").unwrap();
+        let resolved = resolve_binds(&file, ColorMode::Dark);
+        assert!(has(&resolved.binds, "t", "zoom-pane"));
+        assert!(!resolved.binds.iter().any(|b| b.action == "page-tasks"));
+        assert!(has(&resolved.page_binds, "t", "page-tasks"));
+        assert!(has(&resolved.binds, "r", "page-resources"));
+        assert!(has(&resolved.page_binds, "r", "new-chat"));
 
         // Clashing overrides: [page-keys] wins over [keys], then the
         // alphabetically first action: choose-tree over page-usage.
@@ -5578,6 +5588,7 @@ opencode-args = ["--auto"]"#
             "[keys]\nagents = \"a\"\n",
             "[keys]\npanes = \"b\"\n",
             "[keys]\nagents-tasks = \"t\"\n",
+            "[keys]\nprocess-view = \"t\"\n",
             "start-view = \"agents\"\n",
             "start-view = \"panes\"\n",
         ] {

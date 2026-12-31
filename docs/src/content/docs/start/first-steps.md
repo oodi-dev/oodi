@@ -151,9 +151,9 @@ again or press Esc twice quickly.
 | `<prefix> + g`   | [Git mode](../features/files-and-git.md#git-mode)        |
 | `<prefix> + e`   | [Editor](../features/editors.md)                         |
 | `<prefix> + b`   | [Browser](../features/browser.md)                        |
-| `<prefix> + t`   | [Process and port viewer](../features/process-viewer.md) |
+| `<prefix> + t`   | [Tasks](../agents/tasks.md) for coding agents            |
 | `<prefix> + r`   | [Resources](../features/resources.md): what each session uses |
-| `<prefix> + a`   | The [page](../agents/index.md#side-nav-and-pages) you showed last, such as [tasks](../agents/tasks.md), and back |
+| `<prefix> + a`   | The [page](../agents/index.md#side-nav-and-pages) you showed last, such as Tasks, and back |
 | `<prefix> + A`   | [New chat](../agents/chat.md) in a pane beside this one  |
 
 ## Make it yours

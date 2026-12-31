@@ -20,6 +20,11 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- **Resources** replaces the process viewer. It lists only what runs in panes:
+  everything else is one total and can't be signaled. The `process-view` action
+  and the `process` mode of `open-file-browser` in the REST API are gone.
+  `<prefix> + t` opens **Tasks**, in windows as on pages
+  ([T573](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A573-remove-process-viewer)).
 - The server's CPU, memory, disk and network use moved from the sidebar to
   **Resources**, which leaves more room for Recent. While memory pressure is
   warning or critical, the Resources icon shows a sign

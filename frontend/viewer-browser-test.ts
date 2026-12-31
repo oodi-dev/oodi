@@ -60,79 +60,6 @@ try {
           });
           const errors: string[] = [];
           page.on('pageerror', (e) => errors.push(e.message));
-          let updateSnapshot!: () => void;
-          const ipv6 = '2001:0db8:85a3:0000:0000:8a2e:0370:7334';
-          await page.routeWebSocket(/\/ws\/processes$/, (socket) => {
-            const processes = ['node', 'cargo', 'bun', 'fish', 'git', 'vite', 'sh', 'rg'].map((name, i) => ({
-              pid: 1000 + i,
-              parent_pid: null,
-              name,
-              command: name,
-              binary: name,
-              cpu: 32 - i * 4,
-              memory: (16 - i) << 20,
-              virtual_memory: 1 << 26,
-              status: 'Run',
-              user: 'demo',
-              start_time: 1,
-              disk_read: 1024,
-              disk_write: 0,
-              pane_id: session.pane_id,
-            }));
-            const ports = processes.slice(0, 3).map(({ pid }, i) => ({
-              pid,
-              protocol: 'TCP',
-              local_address: '127.0.0.1',
-              local_port: 4000 + i,
-              remote_address: null,
-              state: 'LISTEN',
-            }));
-            const stats = {
-              uncounted_panes: [],
-              cpu_count: 4,
-              mem_total: 1 << 30,
-              mem_used: 1 << 28,
-              load_average: [0, 0, 0],
-            };
-            socket.send(
-              JSON.stringify({
-                ...stats,
-                type: 'snapshot',
-                seq: 1,
-                sampled_at: 61,
-                processes,
-                ports,
-                ports_error: null,
-              }),
-            );
-            updateSnapshot = () => {
-              socket.send(
-                JSON.stringify({
-                  ...stats,
-                  type: 'delta',
-                  seq: 2,
-                  sampled_at: 62,
-                  removed: [],
-                  added: [],
-                  changed: processes.map(({ pid }) => ({
-                    pid,
-                    cpu: 1,
-                    memory: 1024,
-                    disk_read: 100_000_000,
-                    disk_write: 100_000_000,
-                  })),
-                  ports: {
-                    removed: [],
-                    added: [
-                      [2, { ...ports[1], local_address: '192.168.178.24' }],
-                      [4, { ...ports[2], local_address: ipv6 }],
-                    ],
-                    error: null,
-                  },
-                }),
-              );
-            };
-          });
           await signIn(page, `${url}/s/demo`);
           await waitForAsync(
             page,
@@ -162,7 +89,7 @@ try {
           const expectViewerFocus = async (name: string) =>
             assert(await dialog.evaluate((el) => el.contains(document.activeElement)), name);
           const close = async () => {
-            await page.getByRole('button', { name: /^Close (file browser|process viewer)$/ }).click();
+            await page.getByRole('button', { name: 'Close file browser' }).click();
             await dialog.waitFor({ state: 'hidden' });
           };
           await open('files');
@@ -226,109 +153,6 @@ try {
             await compare.waitFor();
           }
           await close();
-          await open('process');
-          await page.locator('[data-process-pid="1000"]').waitFor();
-          await capture('processes');
-          if (touch) {
-            await page.locator('[data-process-pid="1000"]').tap();
-            await dialog.getByRole('group', { name: 'Process details' }).waitFor();
-            await checkContrast(dialog, 'process details');
-            await back.tap();
-            await page.locator('[data-process-pid="1000"]').waitFor();
-            await page.keyboard.press('/');
-            const filter = page.getByRole('textbox', { name: 'Filter' });
-            await dialog
-              .locator('[data-field]')
-              .filter({ has: filter })
-              .tap({ position: { x: 4, y: 22 } });
-            assert(await filter.evaluate((el) => el === document.activeElement), 'filter padding focuses the input');
-            await page.keyboard.press('Escape');
-            await filter.waitFor({ state: 'hidden' });
-          } else {
-            await dialog.getByRole('group', { name: 'Process details' }).getByText('Command', { exact: true }).click();
-            await page.keyboard.press('/');
-            await page.keyboard.press('z');
-            await dialog.getByText('Select a process').waitFor();
-            await expectViewerFocus('empty process filter keeps navigation');
-            const list = dialog.getByRole('group', { name: 'Process list' });
-            const emptyOffset = await list.getByText('No processes', { exact: true }).evaluate((el) => {
-              const area = el.closest('[role="group"]')!.getBoundingClientRect();
-              const box = el.getBoundingClientRect();
-              return (box.top + box.bottom - area.top - area.bottom) / 2;
-            });
-            // The column headers take the first line.
-            assert(emptyOffset >= 0 && emptyOffset < 30, `empty process list offset by ${emptyOffset}px`);
-            await page.keyboard.press('Escape');
-            await page.locator('[data-process-pid="1000"]').waitFor();
-
-            // On a narrow desktop these panels are hidden in place, including the focused control.
-            await page.setViewportSize({ width: 600, height: 800 });
-            const details = dialog.getByRole('group', { name: 'Process details' });
-            const row = list.locator('[data-process-pid="1000"]');
-            await details.waitFor({ state: 'hidden' });
-            await row.click();
-            await details.waitFor();
-            await expectViewerFocus('opening details keeps navigation');
-            await page.keyboard.press('Escape');
-            await row.waitFor();
-            await row.click();
-            await back.click();
-            await row.waitFor();
-            await expectViewerFocus('Back to list keeps navigation');
-            await list.click();
-            await page.keyboard.press('Tab');
-            await dialog.getByRole('treegrid', { name: 'Pane usage' }).waitFor();
-            await expectViewerFocus('switching to pane usage keeps navigation');
-            await dialog.getByRole('group', { name: 'Pane usage list' }).click();
-            await page.keyboard.press('Tab');
-            await row.waitFor();
-            await expectViewerFocus('switching back to processes keeps navigation');
-            await page.setViewportSize({ width: 1440, height: 900 });
-            await details.waitFor();
-          }
-          const usage = dialog.getByRole('treegrid', { name: 'Pane usage' });
-          const columns = () =>
-            usage
-              .getByRole('columnheader')
-              .evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().left));
-          await page.keyboard.press('p');
-          await page.locator('[data-port-list]').waitFor();
-          await capture('ports');
-          const ports = dialog.getByRole('table', { name: 'Ports', exact: true });
-          if (touch) await page.keyboard.press('Tab');
-          await usage.getByText('144.0%', { exact: true }).waitFor();
-          const before = await columns();
-          updateSnapshot();
-          await usage.getByText('8.00%', { exact: true }).waitFor();
-          assert.deepEqual(await columns(), before, 'pane usage columns stay put across snapshots');
-          if (touch) await page.keyboard.press('Tab');
-          await ports.getByText(ipv6, { exact: true }).waitFor();
-          for (const [port, addresses] of [
-            [4000, ['127.0.0.1']],
-            [4001, ['127.0.0.1', '192.168.178.24']],
-            [4002, ['127.0.0.1', ipv6]],
-          ] as const) {
-            const row = ports.getByRole('row').filter({ has: page.getByText(String(port), { exact: true }) });
-            for (const address of addresses) {
-              const line = row.getByText(address, { exact: true });
-              assert(
-                await line.evaluate((el) => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth),
-                `cut off ${address}`,
-              );
-            }
-          }
-          const sort = dialog.getByRole('button', { name: 'Sort by port', exact: true });
-          if (touch) await sort.tap();
-          else await sort.click();
-          const column = dialog
-            .getByRole('columnheader')
-            .filter({ has: page.getByRole('button', { name: 'Sort by port', exact: true }) });
-          assert.equal(await column.getAttribute('aria-sort'), 'ascending');
-          if (touch) await sort.tap();
-          else await sort.click();
-          assert.equal(await column.getAttribute('aria-sort'), 'descending');
-          await dialog.getByRole('button', { name: 'Close process viewer' }).press('Enter');
-          await dialog.waitFor({ state: 'hidden' });
           assert.deepEqual(errors, []);
           await page.close();
         });

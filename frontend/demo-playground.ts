@@ -79,7 +79,7 @@ export function createPlayground() {
   );
   write('tests/orders.test.ts', `import { expect, test } from 'bun:test';\n\ntest.todo('creates an order');\n`);
   // A small Rust server: the program the server window runs (a listening port
-  // for the process viewer) and the file the editor shots and demo edit.
+  // on the Resources page) and the file the editor shots and demo edit.
   const router = path.join(home, 'router');
   mkdirSync(path.join(router, 'src'), { recursive: true });
   writeFileSync(path.join(router, 'Cargo.toml'), '[package]\nname = "router"\nversion = "0.1.0"\nedition = "2024"\n');

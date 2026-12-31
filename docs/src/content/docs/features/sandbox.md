@@ -113,7 +113,7 @@ instance lacks (like `starship init`) fails there; install them with your own
   them or running Git on the host, or run Git in a sandboxed pane. The status
   and diffs oodi shows run none of this; Git mode's actions, such as pull
   and push, run `git`.
-- The process viewer doesn't count programs in the instance.
+- [Resources](resources.md) doesn't count programs in the instance.
 - Shells run over Multipass's SSH connection: if the host sleeps or Multipass
   restarts while the instance keeps running, a pane whose shell was cut off
   closes.

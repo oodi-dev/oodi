@@ -757,7 +757,6 @@ try {
       for (const [mode, what] of [
         ['files', 'Files are on a computer'],
         ['git', 'Git is on a computer'],
-        ['process', 'Processes are on a computer'],
       ] as const) {
         await post(`/panes/${homelab.pane_id}/open-file-browser`, { path: repo, mode });
         const toast = page.locator('[data-toast-id]').filter({ hasText: what });
