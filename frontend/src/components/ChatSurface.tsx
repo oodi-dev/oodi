@@ -928,12 +928,12 @@ function RequestPanel({
       const height = pane.clientHeight;
       if (!height) return;
       if (
-        height < 180 &&
+        height < 182 &&
         !short &&
         !pane.querySelector('[data-chat-request]:focus-within, [data-answering] textarea:focus')
       )
         collapse(true);
-      short = height < 180;
+      short = height < 182;
     });
     observer.observe(pane);
     return () => observer.disconnect();

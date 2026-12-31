@@ -59,8 +59,8 @@ first scale, Colors, shows the lowest contrast for each sample. Expand a
 sample for ratios on every fill.
 
 **Scheme** switches between the bundled palettes and two muted test ones
-from `frontend/test-fixtures/colors`, whose colors need adjusting to read. **Phone width** limits
-the iframe to 24rem (384px by default) and applies the touch type scale.
+from `frontend/test-fixtures/colors`, whose colors need adjusting to read.
+**Phone width** limits the iframe to 24rem (384px by default) and applies the touch type scale.
 Media queries, dialogs and portals see that viewport. The pointer still
 belongs to the actual device. Both controls keep the examples mounted and
 preserve the position within the entry at the top of the preview.
@@ -448,9 +448,9 @@ and label with the text. The **TextInput** gallery entry shows both uses.
 Page Down by ten, and Home and End go to the bounds. `formatValue` supplies
 the visible and spoken value. Keep `bg-thumb` against `bg-track` on both sides.
 The tokens check 3:1 contrast on every bundled scheme and the gallery test
-checks the rendered colors, also in `muted-light`, whose accent is too faint. Keep the track continuous. In forced colors,
-fill only the enabled thumb's interior with `CanvasText`. The disabled thumb
-stays hollow and the browser controls the focus outline on both components.
+checks the rendered colors, also in `muted-light`, whose accent is too faint.
+Keep the track continuous. In forced colors, fill only the enabled thumb's
+interior with `CanvasText`. The disabled thumb stays hollow and the browser controls the focus outline on both components.
 With touch and pen, a tap on the track applies
 on release and a horizontal drag updates live. Leave vertical swipes and
 pinch zoom to the browser. Keep Base UI on pointer events here, as its native touch listener

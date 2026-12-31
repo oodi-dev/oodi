@@ -116,7 +116,7 @@
       --request-controls: 284px;
     }
   }
-  @container (height < 180px) {
+  @container (height < 182px) {
     /* Leave one 44px row below the request header, even with a draft image. */
     [data-chat-dock] [data-chat-requests][data-expanded] + [data-chat-composer-row] {
       max-height: clamp(44px, 100cqh - 100px, 76px);

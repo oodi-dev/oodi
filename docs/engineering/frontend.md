@@ -1082,8 +1082,8 @@ background); with terminal transparency the other panes hide during the
 motion instead, as they'd show through. Neovim, VS Code, and the browser are
 revealed by a clip, so a `PaneFrame` (`SessionPane`) moves a background under
 them. Another moves the zoom line above every kind of pane. Pinned surface
-rects drop a consumed `from`, so showing a surface again replays nothing. Window and session switches,
-drags, and the one-pane view (`useOnePane`) don't animate; entering it
+rects drop a consumed `from`, so showing a surface again replays nothing.
+Window and session switches, drags, and the one-pane view (`useOnePane`) don't animate; entering it
 cancels running motions. A motion's `box()` is null once it finishes or is
 canceled, so the next one starts from layout, not from the new rect.
 
