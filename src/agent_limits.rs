@@ -405,14 +405,15 @@ fn exhausted(limits: &AgentLimits, now: f64) -> Option<u64> {
         .max()
 }
 
-/// The limits each reader has, marked `refreshing` while a read is due or under way.
+/// The limits each reader has, marked `refreshing` while a read is due,
+/// which it stays until the read ends.
 fn reply(readers: &[Reader], now: Instant, cache: Duration) -> Vec<AgentLimits> {
     readers
         .iter()
         .filter_map(|reader| {
             let slot = reader.slot();
             let mut limits = slot.cached(now)?.clone();
-            limits.refreshing = slot.due(now, cache) || reader.reading.try_lock().is_err();
+            limits.refreshing = slot.due(now, cache);
             Some(limits)
         })
         .collect()
@@ -1653,27 +1654,6 @@ mod tests {
         assert!(slot.due(now + Duration::from_secs(60), CACHE_FOR));
         assert!(!slot.due(now + Duration::from_secs(280), LAUNCH_CACHE_FOR));
         assert!(slot.due(now + Duration::from_secs(300), LAUNCH_CACHE_FOR));
-    }
-
-    #[test]
-    fn replies_follow_an_in_progress_refresh() {
-        let start = Instant::now();
-        let readers = [Reader::default()];
-        readers[0].slot().update(
-            Ok(Some(AgentLimits {
-                cli: AgentCli::Codex,
-                agent: "Codex".into(),
-                plan: None,
-                updated_at: NOW,
-                limits: vec![],
-                refreshing: false,
-            })),
-            start,
-        );
-        let now = start + Duration::from_secs(20);
-        assert!(!reply(&readers, now, CACHE_FOR)[0].refreshing);
-        let _reading = readers[0].reading.try_lock().unwrap();
-        assert!(reply(&readers, now, CACHE_FOR)[0].refreshing);
     }
 
     #[test]
