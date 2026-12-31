@@ -35,13 +35,13 @@ describe('the dot font', () => {
     expect(textArt('dev')!.width).toBe(4 + 1 + 4 + 1 + 5);
   });
 
-  test('keeps icons on a 9 by 9 grid, and state marks apart', () => {
+  test('keeps icons on a 9 by 9 grid, and marks apart', () => {
     for (const icon of ['plus', 'list', 'timeline'] as const) {
       const { dots, width } = iconArt(icon);
       expect(width).toBe(9);
       expect(Math.max(...dots.map(([, y]) => y))).toBeLessThan(9);
     }
-    const marks: DotMark[] = ['attention', 'error', 'working', 'success', 'ready', 'done', 'pending', 'zoom'];
+    const marks: DotMark[] = ['zoom', 'box', 'down', 'up'];
     expect(new Set(marks.map((mark) => JSON.stringify(markArt(mark)))).size).toBe(marks.length);
   });
 });
@@ -80,8 +80,8 @@ describe('the ring of windows', () => {
   });
 
   test('cuts neighbors that have no room, keeping their number and marks', () => {
-    const long = labels(...Array.from({ length: 5 }, (_, i) => `a-window-with-a-long-name-${i}`));
-    long[1].marks = ['attention'];
+    const long = labels(...Array.from({ length: 5 }, (_, i) => `a-window-with-quite-a-long-name-${i}`));
+    long[1].marks = ['zoom'];
     const items = ring(long, 0, { left: 10, right: 710, middle: 360 });
     expect(items.map(({ index }) => index)).toEqual([3, 4, 0, 1, 2]);
     expect(items[2].label.text).toBe(long[0].text);

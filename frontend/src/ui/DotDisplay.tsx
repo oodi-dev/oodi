@@ -20,7 +20,6 @@ import { DISPLAY_ROWS, labelWidth, PREFIX_TEXT } from './dotText';
 import { ring, type WindowLabel, type WindowRoom } from './dotWindows';
 import { keyText } from './keys';
 import { moveFocus } from './roving';
-import type { DotShape } from './StateDot';
 import { Tooltip } from './Tooltip';
 import { useMediaQuery } from './useMediaQuery';
 
@@ -322,8 +321,6 @@ export interface DotWindow {
   /** Shown after its number. */
   name: string;
   zoomed?: boolean;
-  /** The shape of its state, and what it says. */
-  state?: { shape: DotShape; label: string };
 }
 
 export interface DotWindowsProps {
@@ -341,10 +338,10 @@ export interface DotWindowsProps {
   right: number;
 }
 
-export const windowLabel = ({ name, zoomed, state }: DotWindow, index: number): WindowLabel => ({
+export const windowLabel = ({ name, zoomed }: DotWindow, index: number): WindowLabel => ({
   text: `${index} · ${name}`,
   number: String(index).length,
-  marks: [...(zoomed ? (['zoom'] as const) : []), ...(state ? [state.shape] : [])],
+  marks: zoomed ? ['zoom'] : [],
 });
 
 /**
@@ -384,7 +381,7 @@ export function DotWindows({ label, list, windows, value, onChange, left, right 
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(null);
       }}
     >
-      {windows.map(({ id, name, state }, index) => {
+      {windows.map(({ id, name, zoomed }, index) => {
         const item = shown.get(id);
         return (
           <Tooltip key={id} content={item && item.label.text !== labels[index].text ? name : undefined} isLabel>
@@ -401,15 +398,7 @@ export function DotWindows({ label, list, windows, value, onChange, left, right 
             >
               <span className="sr-only">
                 {labels[index].text}
-                {windows[index].zoomed && ' ⛶'}
-                {state && (
-                  <span
-                    role="img"
-                    aria-label={state.label}
-                    data-state-shape={state.shape}
-                    className="inline-block size-px"
-                  />
-                )}
+                {zoomed && ' ⛶'}
               </span>
             </button>
           </Tooltip>

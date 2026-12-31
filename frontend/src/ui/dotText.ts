@@ -74,7 +74,8 @@ export function labelWidth({ text, marks = [] }: DotLabel): number {
 export interface LabelArt {
   /** Dots of the text, from the label's left edge and the display's top. */
   dots: Dot[];
-  marks: { mark: DotMark; dots: Dot[] }[];
+  /** Those of its marks. */
+  marks: Dot[];
   /** Shown in the regular font instead, as a character has no dots. */
   plain: { text: string; x: number; width: number } | null;
 }
@@ -96,11 +97,11 @@ function drawLabel({ text, marks = [] }: DotLabel): LabelArt {
   return {
     dots: art ? place(art.dots, PAD, TEXT_TOP) : [],
     plain: art ? null : { text, x: PAD, width: textWidth(text) },
-    marks: marks.map((mark) => {
+    marks: marks.flatMap((mark) => {
       const { dots, width } = markArt(mark);
       const placed = place(dots, x + MARK_GAP, TEXT_TOP);
       x += MARK_GAP + width;
-      return { mark, dots: placed };
+      return placed;
     }),
   };
 }

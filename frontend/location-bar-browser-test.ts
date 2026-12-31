@@ -798,24 +798,24 @@ try {
     }
   });
 
-  await step("a window's state and zoom stay beside its name in the middle", async () => {
+  await step("a window shows its zoom beside its name in the middle, and no agent state", async () => {
     await resize(1440);
     await page.goto(`${url}/s/alpha/w/dev`);
     await windowTabs(page).locator('[aria-current="true"]').waitFor();
     const session_id = alpha.id;
     await command(page, { type: 'rename_window', session_id, name: 'developer-console-with-long-output' });
     const width = async () => {
-      const { current } = await expectFits(page, 'with states');
+      const { current } = await expectFits(page, 'with a zoom mark');
       return Math.round(current[1] - current[0]);
     };
     const plain = await width();
     const pane_id = alpha.windows[0].panes[0].id;
-    const status = `/api/panes/${alpha.windows[1].panes[0].id}/agent-status`;
+    const status = `/api/panes/${pane_id}/agent-status`;
     await rest('POST', status, { agent: 'claude', state: 'blocked' });
-    await windowTabs(page).getByRole('img', { name: 'Agent blocked' }).waitFor();
-    await width();
+    await settled(page);
+    assert.equal(await width(), plain);
+    assert.equal(await windowTabs(page).getByRole('img').count(), 0);
     await rest('DELETE', status);
-    await windowTabs(page).getByRole('img', { name: 'Agent blocked' }).waitFor({ state: 'hidden' });
     for (const zoomed of [true, false]) {
       await command(page, { type: 'zoom_pane', session_id, pane_id });
       await settled(page);

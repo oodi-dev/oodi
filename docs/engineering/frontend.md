@@ -761,7 +761,7 @@ change to one task leaves another task's alerts in place.
 
 Use `levelShape` to choose the mark independently of priority. Neutral
 attention news keeps the info disc in a toast and the success mark when
-unread. A blocked agent takes precedence in the tab. The toast names the
+unread, unless the pane's agent is blocked. The toast names the
 original level for readers exploring the card. Only the live region
 announces its arrival.
 
@@ -1300,7 +1300,8 @@ the session disappears or becomes the last one.
 `useWindowList` gives the bar's `DotWindows` and the status bar's `WindowTabs`
 all windows, including workspace windows, in the same order as `prefix 0`–`9`.
 The bar shows the current one in the middle and up to two on each side, and
-the others when they get the keyboard's focus. For a
+the others when they get the keyboard's focus. Both show a window's number,
+name and zoom mark, and leave agent state and alerts to its panes. For a
 live workspace, `windowLinks` takes the epic, task and workspace from the
 window's ladder path. Each ID is a link
 with its title in the tooltip and accessible name. The workspace button uses

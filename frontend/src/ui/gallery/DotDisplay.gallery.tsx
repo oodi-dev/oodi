@@ -33,14 +33,6 @@ const MANY = windows(
   'scratch',
 );
 
-const STATES: DotWindow[] = [
-  { id: 'a', name: 'dev', state: { shape: 'working', label: 'Agent working' } },
-  { id: 'b', name: 'api', state: { shape: 'attention', label: 'Agent blocked' } },
-  { id: 'c', name: 'web', zoomed: true, state: { shape: 'done', label: 'Agent done' } },
-  { id: 'd', name: 'ci', state: { shape: 'error', label: 'Build failed' } },
-  { id: 'e', name: 'docs', state: { shape: 'success', label: 'Tests passed' } },
-];
-
 const LONG = windows(
   'a-window-with-quite-a-long-name-that-is-cut',
   'another-window-with-a-long-name',
@@ -131,7 +123,11 @@ const sessions: { label: string; name: string; items: DotWindow[]; links?: strin
   { label: 'Five windows', name: 'oodi', items: MANY.slice(0, 5), links: ['E44', 'T562'], prefix: PREFIX_TEXT },
   { label: 'Twelve windows', name: 'acme', items: MANY, links: ['T7'] },
   { label: 'Long names', name: 'long-names', items: LONG, prefix: '^a' },
-  { label: 'States', name: 'states', items: STATES },
+  {
+    label: 'Zoomed windows',
+    name: 'zoomed',
+    items: windows('dev', 'api', 'web', 'ci').map((item, i) => ({ ...item, zoomed: i > 1 })),
+  },
   { label: 'Other characters', name: 'büro', items: windows('dev', 'größe', '日本語', 'tests', 'logs') },
   {
     label: 'Long names in other characters',
