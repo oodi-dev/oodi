@@ -6,6 +6,8 @@ export const PAD = 3;
 /** Rows of the display, and the first of its letters. */
 export const DISPLAY_ROWS = 13;
 export const TEXT_TOP = 3;
+/** Stands for the armed prefix, whatever key it is. */
+export const PREFIX_TEXT = '[prefix]';
 /** Between a label and its marks, in dots. */
 const MARK_GAP = 4;
 

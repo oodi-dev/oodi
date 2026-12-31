@@ -132,6 +132,30 @@ export function ring(
   return items.sort((a, b) => a.slot - b.slot);
 }
 
+/**
+ * Whether `less` room costs no window anything as the selected one: its name is
+ * cut no further, also beside a window with the focus, and it has as many neighbors.
+ */
+export function fitsAsWell(labels: readonly WindowLabel[], room: WindowRoom, less: WindowRoom): boolean {
+  const { middle } = room;
+  const [left, right] = [middle - less.left, less.right - middle];
+  const widths = labels.map(labelWidth);
+  const leasts = labels.map((label) => Math.max(leastHalf(label), Math.ceil(leastWidth(label) / 2)));
+  return labels.every((_, selected) => {
+    // Next to a whole name on the right, the selected one keeps its half, or what the left side allows.
+    const half = Math.max(leasts[selected], Math.min(left, Math.ceil(widths[selected] / 2)));
+    const clear = (focus: number) => right > left && right - 1 - widths[focus] >= half;
+    const same = (focus: number | null) => {
+      const [before, after] = [room, less].map((room) => ring(labels, selected, room, focus));
+      const own = (items: RingItem[]) => items.find(({ slot }) => !slot)!.label.text;
+      return before.length === after.length && own(before) === own(after) && before;
+    };
+    const alone = same(null);
+    // Only a window without neighbors makes room for the focus.
+    return alone && (alone.length > 1 || labels.every((_, focus) => clear(focus) || same(focus)));
+  });
+}
+
 /** The selected window in the middle, and beside it the one with the focus. */
 function withFocused(
   labels: readonly WindowLabel[],

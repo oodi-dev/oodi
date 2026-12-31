@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../state/store';
@@ -51,9 +51,14 @@ export function LocationBar({
   );
 }
 
-function PageBar({ route }: { route: PageRoute }) {
+/** Alone in following the prefix, so that arming it lays out nothing. */
+function PrefixMark(props: { text?: string; left?: number }) {
   const prefix = useStore((s) => getPrefix(s.config));
-  const prefixActive = useStore((s) => s.prefixActive);
+  const active = useStore((s) => s.prefixActive);
+  return <DotKey {...props} keys={prefix} active={active} />;
+}
+
+function PageBar({ route }: { route: PageRoute }) {
   const setActionsSlot = useStore((s) => s.setLocationActionsSlot);
   return (
     <>
@@ -63,18 +68,17 @@ function PageBar({ route }: { route: PageRoute }) {
         </DotRow>
       </nav>
       <DotRow side="end">
-        <DotKey keys={prefix} active={prefixActive} />
+        <PrefixMark />
         <DotSlot onSlot={setActionsSlot} data-location-actions />
       </DotRow>
     </>
   );
 }
 
-function SessionBar({ session, send }: { session: SessionSnapshot; send: Send }) {
+const SessionBar = memo(function SessionBar({ session, send }: { session: SessionSnapshot; send: Send }) {
   const { cols } = useDotDisplay();
   const ladder = useStore(ladderOf);
   const prefix = useStore((s) => getPrefix(s.config));
-  const prefixActive = useStore((s) => s.prefixActive);
   const { windows, current, choose } = useWindowList(session, send);
   const links = session.windows.map(({ id }) => windowLinks(ladder, id));
   const fit = fitSession(cols, {
@@ -104,7 +108,7 @@ function SessionBar({ session, send }: { session: SessionSnapshot; send: Send })
         left={fit.left}
         right={fit.right}
       />
-      <DotKey keys={prefix} active={prefixActive} left={fit.prefix} />
+      <PrefixMark text={fit.prefixText} left={fit.prefix} />
       <DotRow side="end">
         {links[session.active_window]
           ?.filter(({ label }) => fit.links.includes(label))
@@ -116,7 +120,7 @@ function SessionBar({ session, send }: { session: SessionSnapshot; send: Send })
       </DotRow>
     </nav>
   );
-}
+});
 
 const sandboxed = (session: SessionSnapshot) => session.runtime.type === 'multipass';
 

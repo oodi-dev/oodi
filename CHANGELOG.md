@@ -20,6 +20,9 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- While the prefix is armed, the top bar shows `[prefix]` instead of its key. In a
+  window whose bar has no room to spare, it still shows the key
+  ([T583](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A583-prefix-label)).
 - The empty **Live agents** view shows only "No agents detected", without the
   list of agent CLIs to start in a pane
   ([T580](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A580-drop-live-agents-description)).

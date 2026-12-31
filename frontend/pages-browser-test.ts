@@ -1503,7 +1503,10 @@ try {
       const before = await names();
       await page.keyboard.press(`Control+${prefix}`);
       await mark.waitFor();
-      assert.equal(await mark.textContent(), '^' + prefix);
+      // These windows leave room for the word too.
+      assert.equal(await mark.textContent(), '[prefix]');
+      const name = await mark.getAttribute('aria-label');
+      assert.match(name!, new RegExp(`^Prefix, (Ctrl|Control)\\+${prefix}$`));
       assert.deepEqual(await names(), before);
       assert(await nav.getByRole('button', { name: 'Go to', exact: true }).isVisible());
       assert(await nav.getByRole('button', { name: 'Commands', exact: true }).isVisible());
