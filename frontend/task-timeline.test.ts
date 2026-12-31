@@ -21,6 +21,7 @@ import {
   nearestDay,
   nextDay,
   onDay,
+  onTimeline,
   spanDays,
   labelExtent,
   maxBreaks,
@@ -579,6 +580,16 @@ test("a running task's days follow the clock, and drafts are on no day", () => {
     expect(onDay(index.tasks[0], local(2026, 11, 3), later)).toBe(true);
     expect(onDay(index.tasks[0], local(2026, 11, 3), start + 3600)).toBe(false);
   });
+});
+
+test('the timeline lists open drafts, but no finished task that never ran', () => {
+  expect(onTimeline(task({ phase: 'draft', workspace: null }))).toBe(true);
+  const canceled = { phase: 'canceled', finished_at: 100, workspace: null } as const;
+  expect(onTimeline(task({ ...canceled, cancel_reason: 'Canceled with epic E42' }))).toBe(false);
+  // Canceled while blocked, queued or running.
+  expect(onTimeline(task({ ...canceled, blocked: { after: [2], until: null } }))).toBe(true);
+  expect(onTimeline(task({ ...canceled, waits: [{ reason: 'task_limit', since: 10, until: 100 }] }))).toBe(true);
+  expect(onTimeline(task({ ...canceled, steps: [step({ started_at: 10, ended_at: 100 })] }))).toBe(true);
 });
 
 test('paging skips days without tasks and stops at either end', () => {

@@ -717,6 +717,39 @@ try {
       await settled(page);
     });
   }
+
+  await step('the timeline leaves out canceled drafts', async () => {
+    const post = async (path: string, body: object) => {
+      const response = await fetch(`${url}/api/${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
+      assert(response.ok, `${path}: ${response.status}`);
+      return response;
+    };
+    const { id: epic } = await (await post('epics', { title: 'Dropped epic' })).json();
+    await post('tasks', { title: 'Dropped', repo, implementer: { cli: 'claude' }, draft: true, epic });
+    await post(`epics/${epic}/action`, { type: 'close', cancel_tasks: true });
+    await page.setViewportSize(desktop);
+    await page.goto(`${url}/tasks`);
+    // The list keeps it.
+    await filter.fill('Dropped');
+    await page.locator('[data-task-row]').getByText('Dropped', { exact: true }).waitFor();
+    await page.getByRole('radio', { name: 'Timeline', exact: true }).click();
+    await page.getByRole('heading', { name: 'The tasks that match the filter never started.' }).waitFor();
+    assert.equal(await page.locator('[data-task-timeline-all]').count(), 0);
+    await filter.focus();
+    await expectPageHints(page, ['tab: next control'], results);
+    await clearMiss('The tasks that match the filter never started.');
+    // Open drafts stay.
+    await page.locator('[data-timeline-row]').getByText('Other').waitFor();
+    assert.equal(await page.locator('[data-timeline-row]').getByText('Dropped').count(), 0);
+    // With nothing else, and no filter to clear.
+    await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const state = useStore.getState();
+      state.setTasks(state.tasks.filter((task: TaskView) => task.phase === 'canceled'));
+    });
+    await page.getByRole('heading', { name: 'Nothing on the timeline' }).waitFor();
+    assert.equal(await resetFilter.count(), 0);
+  });
 } finally {
   await browser.close();
   rmSync(parent, { recursive: true, force: true });
