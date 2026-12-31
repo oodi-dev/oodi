@@ -364,7 +364,7 @@ fn limit_held(mgr: &SessionManager, cli: AgentCli, owner: Option<Uuid>, now: u64
     if !mgr.chats.resumes_after_limit() {
         return None;
     }
-    let plan = crate::agent_limits::last_exhausted(cli, owner)
+    let plan = crate::agent_limits::last_exhausted(cli, crate::team::RunAs::key_for(owner))
         .map(|at| at + crate::chat::store::resume_delay());
     mgr.chats
         .exhausted(cli, now, |pane| {
@@ -5361,6 +5361,11 @@ mod tests {
                 (wait.agent, wait.until),
                 (cli, plan_reset + crate::chat::store::resume_delay())
             );
+            // An owner without a home shares the server's logins, and so its limits.
+            let mut owned = task.task.clone();
+            owned.owner = Some(Uuid::new_v4());
+            let shared = limit_wait(&*state.read().await, &owned, 0);
+            assert_eq!(shared.map(|wait| wait.until), Some(wait.until));
             // Not once it reset.
             let mut reset = limits;
             reset.limits[0].resets_at = Some((now() - 1) as f64);

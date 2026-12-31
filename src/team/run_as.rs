@@ -15,6 +15,11 @@ pub struct RunAs {
     member: Option<(Uuid, PathBuf)>,
 }
 
+/// `member` where they have a home of their own.
+fn home_key(member: Option<Uuid>, team: bool, homes: bool) -> Option<Uuid> {
+    member.filter(|_| team && homes)
+}
+
 thread_local! {
     /// What `RunAs::spawn_blocking` runs its work as, for `RunAs::thread`.
     static THREAD: RefCell<RunAs> = RefCell::default();
@@ -39,12 +44,9 @@ impl RunAs {
     /// platforms without homes give the server: a member who is gone,
     /// disabled, suspended, or without a valid handle is an error.
     pub async fn member(member: Option<Uuid>) -> Result<Self, String> {
-        let (Some(id), Some(team)) = (member, super::get()) else {
+        let (Some(id), Some(team)) = (Self::key_for(member), super::get()) else {
             return Ok(Self::server());
         };
-        if cfg!(not(unix)) {
-            return Ok(Self::server());
-        }
         let (home, profile) = team.work_home(id)?;
         let checked = home.clone();
         tokio::task::spawn_blocking(move || super::homes::ensure(&checked, &profile))
@@ -53,6 +55,12 @@ impl RunAs {
         Ok(Self {
             member: Some((id, home)),
         })
+    }
+
+    /// The `key` of `member`'s `RunAs`, without making it: `None` where they
+    /// run as the server.
+    pub fn key_for(member: Option<Uuid>) -> Option<Uuid> {
+        home_key(member, super::get().is_some(), cfg!(unix))
     }
 
     /// For tests: as a member with `home`, made or not.
@@ -179,6 +187,17 @@ mod tests {
         assert_eq!(var(&command, "PATH"), Some(Some("/shell/bin".into())));
         assert_eq!(RunAs::server().path(None), None);
         assert_eq!(RunAs::server().key(), None);
+    }
+
+    #[test]
+    fn members_without_homes_share_the_servers_caches() {
+        let (ada, bob) = (Some(Uuid::new_v4()), Some(Uuid::new_v4()));
+        assert_eq!(home_key(ada, true, true), ada);
+        assert_ne!(home_key(ada, true, true), home_key(bob, true, true));
+        // As on Windows, and outside team mode.
+        assert_eq!(home_key(ada, true, false), None);
+        assert_eq!(home_key(ada, false, true), None);
+        assert_eq!(home_key(None, true, true), None);
     }
 
     #[test]

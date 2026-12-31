@@ -351,11 +351,11 @@ pub(crate) async fn exhausted_reset(
     exhausted(reader.slot().cached(Instant::now())?, now_seconds())
 }
 
-/// As `exhausted_reset`, from the limits last read as `member` (`None`: the
-/// server), without reading them: for the task runner, which holds launches
+/// As `exhausted_reset`, from the limits last read under `key`
+/// (`RunAs::key_for`), without reading them: for the task runner, which holds launches
 /// of an agent until then. `read_before_launch` keeps them recent.
-pub(crate) fn last_exhausted(agent: AgentCli, member: Option<Uuid>) -> Option<u64> {
-    let readers = existing_readers(member)?;
+pub(crate) fn last_exhausted(agent: AgentCli, key: Option<Uuid>) -> Option<u64> {
+    let readers = existing_readers(key)?;
     exhausted(
         readers[limit_index(agent)?].slot().cached(Instant::now())?,
         now_seconds(),
@@ -2074,6 +2074,23 @@ mod tests {
             assert!(std::ptr::eq(readers(Some(ada)), readers(Some(ada))));
             assert!(!std::ptr::eq(readers(None), readers(Some(ada))));
             assert!(last_exhausted(AgentCli::Claude, Some(Uuid::new_v4())).is_none());
+            // Bob's used-up limit holds only Bob.
+            let resets_at = now_seconds().ceil() + 600.0;
+            readers(as_bob.key())[limit_index(AgentCli::Codex).unwrap()]
+                .slot()
+                .limits = Some(AgentLimits {
+                cli: AgentCli::Codex,
+                agent: "Codex".into(),
+                plan: None,
+                updated_at: NOW,
+                limits: vec![limit(LimitType::Weekly, "Weekly", 100.0, Some(resets_at))],
+                refreshing: false,
+            });
+            assert_eq!(
+                last_exhausted(AgentCli::Codex, Some(bob)),
+                Some(resets_at as u64)
+            );
+            assert!(last_exhausted(AgentCli::Codex, Some(ada)).is_none());
         }
 
         #[tokio::test]
