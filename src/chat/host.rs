@@ -459,12 +459,16 @@ impl Host {
                         self.apply(out);
                     }
                     Some(LinkIn::Command { command, automated }) => self.command(command, automated),
-                    Some(LinkIn::TaskStep(step)) => self.driver.set_task_step(step),
+                    Some(LinkIn::TaskStep(step)) => {
+                        let mut out = Out::default();
+                        self.driver.set_task_step(step, &mut out);
+                        self.take(out);
+                    }
                     Some(LinkIn::Accepted(_)) => {}
                     Some(LinkIn::Gone) => return Exit::Hangup,
                     None => {
                         self.link = None;
-                        self.driver.set_task_step(None);
+                        self.driver.set_task_step(None, &mut Out::default());
                     }
                 },
                 typed = stdin.next_line(), if stdin_open => match typed {

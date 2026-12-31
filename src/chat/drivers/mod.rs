@@ -167,8 +167,9 @@ pub trait Driver: Send {
     fn command(&mut self, command: HostCommand, out: &mut Out) -> Result<(), String> {
         self.host_command(command, false, out)
     }
-    /// The task step the chat runs changed.
-    fn set_task_step(&mut self, step: Option<usize>);
+    /// The task step the chat runs changed. Its report may already wait for
+    /// approval, as an agent can be quicker than the server's word.
+    fn set_task_step(&mut self, step: Option<usize>, out: &mut Out);
     fn running(&self) -> bool;
     /// When the driver wants `wake` called, if ever.
     fn deadline(&self) -> Option<std::time::Instant> {

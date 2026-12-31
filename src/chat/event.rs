@@ -481,6 +481,16 @@ pub struct Answer {
     pub selections: Option<std::collections::BTreeMap<String, Vec<String>>>,
 }
 
+impl Answer {
+    /// Picks permission option `id`.
+    pub fn option(id: &str) -> Self {
+        Self {
+            option_id: Some(id.into()),
+            ..Self::default()
+        }
+    }
+}
+
 /// What the server asks of a host.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]

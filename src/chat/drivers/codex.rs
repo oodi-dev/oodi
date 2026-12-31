@@ -16,8 +16,9 @@ use crate::chat::event::{
 const MAX_OUTPUT: usize = crate::chat::transcript::MAX_OUTPUT;
 
 enum Pending {
-    /// Command and file change approvals take a decision.
-    Decision,
+    /// Command and file change approvals take a decision. A command's has
+    /// what it asked.
+    Decision(Option<Value>),
     /// Permission requests grant what they asked.
     Permissions(Value),
     UserInput,
@@ -765,7 +766,8 @@ impl Codex {
             }
             "item/commandExecution/requestApproval" => {
                 let command = params["command"].as_str().unwrap_or("a command");
-                self.pending.insert(key.clone(), (id, Pending::Decision));
+                self.pending
+                    .insert(key.clone(), (id, Pending::Decision(Some(params.clone()))));
                 out.event(ChatEvent::Permission {
                     request_id: key,
                     title: format!("Run {}", headline(unwrap_shell(command))),
@@ -778,7 +780,8 @@ impl Codex {
                 });
             }
             "item/fileChange/requestApproval" => {
-                self.pending.insert(key.clone(), (id, Pending::Decision));
+                self.pending
+                    .insert(key.clone(), (id, Pending::Decision(None)));
                 out.event(ChatEvent::Permission {
                     request_id: key,
                     title: "Edit files".into(),
@@ -1494,7 +1497,7 @@ impl Codex {
             .ok_or("that request was already answered")?;
         let option = answer.option_id.as_deref();
         let (result, outcome) = match pending {
-            Pending::Decision => {
+            Pending::Decision(_) => {
                 let decision = option
                     .filter(|o| matches!(*o, "accept" | "acceptForSession" | "cancel"))
                     .unwrap_or("decline");
@@ -1695,8 +1698,19 @@ fn unwrap_shell(command: &str) -> &str {
 }
 
 impl Driver for Codex {
-    fn set_task_step(&mut self, step: Option<usize>) {
+    fn set_task_step(&mut self, step: Option<usize>, out: &mut Out) {
         self.options.task_step = step;
+        let reports: Vec<_> = self
+            .pending
+            .iter()
+            .filter(|(_, (_, pending))| {
+                matches!(pending, Pending::Decision(Some(params)) if self.reports_step(params))
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in reports {
+            let _ = self.answer(&id, Answer::option("accept"), out);
+        }
     }
 
     fn args(&self) -> Vec<String> {
@@ -3625,8 +3639,8 @@ mod tests {
         let (_, request) = fixtures::load("codex-task-report.jsonl").remove(0);
         let ask = |step, request: &Value| {
             let mut codex = Codex::new(Options::default());
-            codex.set_task_step(step);
             let mut out = Out::default();
+            codex.set_task_step(step, &mut out);
             codex.receive(request.clone(), &mut out);
             out
         };
@@ -3681,11 +3695,30 @@ mod tests {
         }
         // The user stopped the turn.
         let mut codex = Codex::new(Options::default());
-        codex.set_task_step(Some(2));
         codex.interrupts.insert(1, "u".into());
         let mut out = Out::default();
-        codex.receive(request, &mut out);
+        codex.set_task_step(Some(2), &mut out);
+        codex.receive(request.clone(), &mut out);
         assert!(out.writes.is_empty());
         assert!(matches!(out.events[..], [ChatEvent::Permission { .. }]));
+
+        // It came before the server said which step runs.
+        let late = |step, request: &Value| {
+            let mut codex = Codex::new(Options::default());
+            codex.receive(request.clone(), &mut Out::default());
+            let mut out = Out::default();
+            codex.set_task_step(step, &mut out);
+            out
+        };
+        let out = late(Some(2), &request);
+        assert_eq!(
+            out.writes,
+            [json!({"id": request["id"], "result": {"decision": "accept"}})]
+        );
+        assert!(matches!(out.events[..], [ChatEvent::RequestDone { .. }]));
+        assert!(late(Some(1), &request).writes.is_empty());
+        for request in &asked {
+            assert!(late(Some(2), request).writes.is_empty(), "{request}");
+        }
     }
 }
