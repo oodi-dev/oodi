@@ -26,9 +26,12 @@ If the server's operating system reports memory pressure, Memory shows
 The Resources icon in the side nav shows the same sign on every page.
 
 - **Cores** has a bar for the load of each core, and the busiest core's number.
+  With more than 53 cores, neighbors share a bar, which shows the busiest of
+  them.
 - **Network** is the last minute, sent above the middle row and received below
-  it. It keeps recording while you are on other pages. The scale is logarithmic,
-  so light traffic shows beside large transfers.
+  it. The scale is logarithmic, so light traffic shows beside large transfers.
+  It keeps recording while you are on other pages, except in a narrow window
+  while the side nav is closed. Times without a reading stay unlit.
 - **Disk** is the volume with the server's home directory.
 
 Hover or tap one for details.

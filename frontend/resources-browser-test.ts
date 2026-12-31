@@ -637,7 +637,73 @@ try {
     assert(await shown(details(page)), 'Page Down shows the details');
     await keys(page, ['g'], 'build');
     assert(await shown(row(page, 'build')));
+    // The strip and an error wrap, and still leave whole rows in the tree.
+    const { data } = server;
+    server.data = { ...base(), ports: null, ports_error: 'Could not read network ports: Operation not permitted (os error 1)' };
+    server.set(201, { name: 'a-process-with-a-very-long-name-that-wraps', binary: 'a-process-with-a-very-long-name-that-wraps' });
+    server.send();
+    server.machine.send({ pressure: 'warning' });
+    await row(page, 'pane 0').click();
+    await page.keyboard.press('l');
+    for (const [width, height] of [[360, 640], [700, 500], [1000, 400]]) {
+      await page.setViewportSize({ width, height });
+      for (const [key, name] of [['G', 'Outside panes'], ['g', 'build']]) {
+        await keys(page, [key], name);
+        const { above, below, rows } = await row(page, name).evaluate((el) => {
+          const area = el.closest('[role="group"]')!.getBoundingClientRect();
+          const header = el.closest('table')!.querySelector('thead')!.getBoundingClientRect();
+          const box = el.getBoundingClientRect();
+          return { above: box.top - header.bottom, below: area.bottom - box.bottom, rows: (area.bottom - header.bottom) / box.height };
+        });
+        const at = `${name} at ${width}×${height}`;
+        assert(above > -1 && below > -1, `${at} is hidden in the tree: ${above}, ${below}`);
+        assert(rows >= 4, `${at}: room for ${rows} rows`);
+        assert(await shown(row(page, name)), `${at} is outside the page`);
+      }
+      await row(page, 'a-process-with-a-very-long-name-that-wraps').click();
+      await settled(page);
+      assert(await shown(row(page, 'a-process-with-a-very-long-name-that-wraps')), `the long name at ${width}×${height}`);
+      await capture(page, `short-${width}`);
+    }
+    await row(page, 'pane 0').click();
+    await page.keyboard.press('h');
+    await row(page, 'build').click();
+    server.data = data;
+    server.send();
+    server.machine.send();
     await page.setViewportSize({ width: 1440, height: 900 });
+  });
+
+  await step('readings stay in their plots at larger font sizes', async () => {
+    // At the usual size, a value is beside its title.
+    for (const name of ['Cores', 'Network', 'Disk']) {
+      const line = page.getByRole('region', { name, exact: true }).getByRole('heading').locator('..');
+      assert(await line.evaluate((el) => el.clientHeight < 1.5 * el.firstElementChild!.clientHeight), `${name} wraps`);
+    }
+    for (const [width, height, size] of [[820, 1000, 20], [1280, 900, 22], [1600, 900, 22], [480, 900, 32]]) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate((size) => (document.documentElement.style.fontSize = `${size}px`), size);
+      await settled(page);
+      const boxes = await page.locator('section:has([data-dot-plot]):visible').evaluateAll((plots) =>
+        plots.map((plot) => {
+          const { left, right, top, bottom } = plot.getBoundingClientRect();
+          const text = document.createRange();
+          text.selectNodeContents(plot);
+          return { left, right, top, bottom, text: Math.max(...[...text.getClientRects()].map((rect) => rect.right)) };
+        }),
+      );
+      const at = `${width}px, font ${size}px: ${JSON.stringify(boxes)}`;
+      assert.equal(boxes.length, 3);
+      for (const [i, box] of boxes.entries()) {
+        assert(box.text <= box.right + 0.5, `text leaves its plot at ${at}`);
+        for (const other of boxes.slice(i + 1))
+          assert(box.right <= other.left || other.right <= box.left || box.bottom <= other.top, `plots overlap at ${at}`);
+      }
+      await capture(page, `font-${width}-${size}`);
+    }
+    await page.evaluate(() => (document.documentElement.style.fontSize = ''));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await settled(page);
   });
 
   await step('Tab to Go to, then keys and readings that remove it', async () => {

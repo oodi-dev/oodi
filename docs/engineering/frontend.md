@@ -1074,8 +1074,11 @@ and swap use 1024-based units, disk and network decimal ones. When the socket
 drops, the last frame stays a level dimmer, without readings.
 
 The page is one container. Below 80rem (`@7xl`) Cores, Network and Disk go
-under the two bars. Below 56rem (`@4xl`) the details go under the tree,
-and the table drops the small bars, then disk, then ports by its own
+under the two bars. The tree keeps a minimum height, whatever wraps above it,
+and the page scrolls if the window is too short for that. The tree, and the
+details beside it, are positioned in their boxes, so their content adds nothing
+to that height. Below 56rem (`@4xl`) the details go under the tree, and the
+table drops the small bars, then disk, then ports by its own
 width. Ports have no Open button, as the [browser surface](browser.md) can't be
 given an address from outside. Phones have no such page: `phoneRoute` leads to
 Now.

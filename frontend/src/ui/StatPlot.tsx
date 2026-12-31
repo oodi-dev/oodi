@@ -40,8 +40,9 @@ export function StatPlot({
         </>
       }
     >
-      <section aria-label={title} className="flex shrink-0 flex-col gap-2" style={{ width: COLS * PITCH }}>
-        <div className="flex items-baseline justify-between gap-2">
+      <section aria-label={title} className="flex w-min shrink-0 flex-col gap-2" style={{ minWidth: COLS * PITCH }}>
+        {/* Text grows with the browser's font size, the plot doesn't. */}
+        <div className="flex flex-wrap items-baseline justify-between gap-x-1">
           <Heading level={3}>{title}</Heading>
           <Text variant="supporting" mono color="primary" className="whitespace-pre">
             {value}

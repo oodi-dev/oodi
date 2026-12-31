@@ -428,12 +428,12 @@ export function ResourcesView({
           </LoadingText>
         </div>
       ) : (
-        // The strip, the tree and the details below it need more height than a short window has.
-        <div className="flex h-full min-h-105 flex-col @max-4xl:min-h-165 @max-xl:min-h-185">
+        // Whatever wraps above it, the tree keeps some rows. A window too short for that scrolls the page.
+        <div className="flex h-full flex-col">
           <MachineStrip snapshot={snapshot} resources={resources} selected={node} />
           <Divider />
-          <div className="flex min-h-0 flex-1 @max-4xl:flex-col">
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="flex flex-1 @max-4xl:flex-col">
+            <div className="flex min-w-0 flex-1 flex-col">
               <div className="flex shrink-0 items-center gap-3 px-4 py-2 @max-lg:flex-wrap">
                 <Text color="secondary" lines={1} className="min-w-0 flex-1">
                   {[
@@ -465,58 +465,63 @@ export function ResourcesView({
                   {snapshot.ports_error}
                 </Text>
               )}
-              <ScrollArea ref={listRef} label="Resources by session" className="@container min-h-0 flex-1">
-                {rows.length ? (
-                  <ResourceTable
-                    rows={rows}
-                    selected={row?.node.key}
-                    isOpen={tree.isOpen}
-                    panes={resources.panes}
-                    portsUnknown={!portsKnown}
-                    sort={tree.sort}
-                    onSort={tree.setSort}
-                    onSelect={(key) => {
-                      tree.select(key);
-                      focusView();
-                    }}
-                    onToggle={(node) => {
-                      tree.select(node.key);
-                      tree.toggle(node);
-                      focusView();
-                    }}
-                  />
-                ) : (
-                  <FilterMiss
-                    title="Nothing matches the filter."
-                    onClear={() => {
-                      tree.setQuery('');
-                      filterRef.current?.focus();
-                    }}
-                  />
-                )}
-              </ScrollArea>
+              {/* Its rows add nothing to the page's height. */}
+              <div className="relative min-h-42 flex-1 pointer-coarse:min-h-66">
+                <ScrollArea ref={listRef} label="Resources by session" className="absolute inset-0 @container">
+                  {rows.length ? (
+                    <ResourceTable
+                      rows={rows}
+                      selected={row?.node.key}
+                      isOpen={tree.isOpen}
+                      panes={resources.panes}
+                      portsUnknown={!portsKnown}
+                      sort={tree.sort}
+                      onSort={tree.setSort}
+                      onSelect={(key) => {
+                        tree.select(key);
+                        focusView();
+                      }}
+                      onToggle={(node) => {
+                        tree.select(node.key);
+                        tree.toggle(node);
+                        focusView();
+                      }}
+                    />
+                  ) : (
+                    <FilterMiss
+                      title="Nothing matches the filter."
+                      onClear={() => {
+                        tree.setQuery('');
+                        filterRef.current?.focus();
+                      }}
+                    />
+                  )}
+                </ScrollArea>
+              </div>
             </div>
             <Divider vertical className="@max-4xl:h-px @max-4xl:w-full" />
             {node && (
-              <ScrollArea
-                ref={detailsRef}
-                label="Details"
-                className="w-104 shrink-0 @max-4xl:max-h-2/5 @max-4xl:w-full"
-              >
-                <ResourceDetails
-                  key={node.key}
-                  node={node}
-                  history={history}
-                  portsUnknown={!portsKnown}
-                  sort={tree.sort}
-                  onSelect={(key) => {
-                    tree.reveal(key);
-                    focusView();
-                  }}
-                  onGo={() => run('resource-go')}
-                  onTerminate={() => run('resource-terminate')}
-                />
-              </ScrollArea>
+              <div className="relative w-104 shrink-0 @max-4xl:w-full">
+                <ScrollArea
+                  ref={detailsRef}
+                  label="Details"
+                  className="absolute inset-0 @max-4xl:relative @max-4xl:max-h-[max(--spacing(64),30vh)]"
+                >
+                  <ResourceDetails
+                    key={node.key}
+                    node={node}
+                    history={history}
+                    portsUnknown={!portsKnown}
+                    sort={tree.sort}
+                    onSelect={(key) => {
+                      tree.reveal(key);
+                      focusView();
+                    }}
+                    onGo={() => run('resource-go')}
+                    onTerminate={() => run('resource-terminate')}
+                  />
+                </ScrollArea>
+              </div>
             )}
           </div>
         </div>
