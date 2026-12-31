@@ -30,7 +30,7 @@ Multiple clients can follow the same session or work in different ones.
 - Edit files together in the [native editor](https://oodi-dev.github.io/oodi/features/native-editor/)
   with language server support and Vim mode, or use
   [Neovim or VS Code](https://oodi-dev.github.io/oodi/features/editors/).
-- Inspect [processes and ports](https://oodi-dev.github.io/oodi/features/process-viewer/).
+- See the CPU, memory, and [ports of each session and process](https://oodi-dev.github.io/oodi/features/resources/).
   Open a dev server in the [built-in browser](https://oodi-dev.github.io/oodi/features/browser/)
   or forward its port to your computer.
 

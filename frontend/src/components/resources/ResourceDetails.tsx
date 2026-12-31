@@ -1,12 +1,12 @@
 import { ArrowRight, OctagonX } from 'lucide-react';
 import { useRef, type ReactNode } from 'react';
-import { UNCOUNTED } from '../../lib/paneUsage';
 import { formatBytes, formatCpu, formatElapsed } from '../../lib/processFormat';
 import {
   HISTORY,
   loadHistory,
   processesIn,
   sortNodes,
+  UNCOUNTED,
   type LoadSample,
   type Ranks,
   type ResourceNode,

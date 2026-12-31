@@ -8,8 +8,8 @@ regenerate rather than edit them: `just protocol` (the API reference, from
 `generate-config`), `just docs-cli` (All commands, from `--help`; a new command
 needs a group in `docs/scripts/cli-reference.mjs`), and `just docs-screenshots`
 (`frontend/docs-screenshots.ts`, demo sessions on a browser-test stack; it
-must show nothing of the host, so the process viewer shot is scoped to the
-demo session with the user's name and the host's load masked; its editor and Neovim shots use rust-analyzer,
+must show nothing of the host, so the Resources shot replaces the machine's
+readings and everything outside panes with made-up ones; its editor and Neovim shots use rust-analyzer,
 which needs `RUST_SRC_PATH` set to the standard library's sources, and a Rust
 tree-sitter parser with queries, taken from your Neovim or `NVIM_TS_RUNTIME`;
 `DOCS_SHOTS=settings,phone-task` retakes only those, and the phone shots come

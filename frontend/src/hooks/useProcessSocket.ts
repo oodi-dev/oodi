@@ -8,14 +8,11 @@ import type {
 } from '../protocol/process-messages';
 import { applyProcessFrame } from '../lib/processSnapshot';
 import { useStore } from '../state/store';
-import { useProcessStore } from '../state/processStore';
 
 const RECONNECT_MS = 2000;
 
-const toStore = (snapshot: ProcessSnapshot) => useProcessStore.getState().setSnapshot(snapshot);
-
-/** Reads processes while mounted. `publish` gets each complete sample and must be stable. */
-export function useProcessSocket(publish: (snapshot: ProcessSnapshot) => void = toStore) {
+/** Reads the processes in panes while mounted. `publish` gets each complete sample and must be stable. */
+export function useProcessSocket(publish: (snapshot: ProcessSnapshot) => void) {
   const socketRef = useRef<WebSocket | null>(null);
   const [state, setState] = useState<ConnectionState>('connecting');
 

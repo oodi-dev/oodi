@@ -1,21 +1,10 @@
 import { useCallback, useState, type RefObject } from 'react';
 
-export const MIN_SIDEBAR_RATIO = 0.2;
-export const MAX_SIDEBAR_RATIO = 0.5;
-
-interface ResizeOptions {
-  /** `x` resizes width (side-by-side panels), `y` resizes height (stacked panels). */
-  axis?: 'x' | 'y';
-  min?: number;
-  max?: number;
-}
+const MIN_SIDEBAR_RATIO = 0.2;
+const MAX_SIDEBAR_RATIO = 0.5;
 
 /** First-panel size as a ratio of the container, resized by dragging a divider. */
-export function useSidebarResize(
-  rootRef: RefObject<HTMLElement | null>,
-  initialRatio: number,
-  { axis = 'x', min = MIN_SIDEBAR_RATIO, max = MAX_SIDEBAR_RATIO }: ResizeOptions = {},
-) {
+export function useSidebarResize(rootRef: RefObject<HTMLElement | null>, initialRatio: number) {
   const [sidebarRatio, setSidebarRatio] = useState(initialRatio);
 
   const onDividerPointerDown = useCallback(
@@ -23,25 +12,23 @@ export function useSidebarResize(
       const root = rootRef.current;
       if (!root) return;
 
-      const rootBounds = root.getBoundingClientRect();
-      const start = axis === 'x' ? rootBounds.left : rootBounds.top;
-      const size = axis === 'x' ? rootBounds.width : rootBounds.height;
-      if (size === 0) return;
+      const { left, width } = root.getBoundingClientRect();
+      if (width === 0) return;
 
-      const updateSidebarRatio = (event: { clientX: number; clientY: number }) => {
-        const ratio = ((axis === 'x' ? event.clientX : event.clientY) - start) / size;
-        setSidebarRatio(Math.max(min, Math.min(max, ratio)));
+      const updateSidebarRatio = (event: { clientX: number }) => {
+        const ratio = (event.clientX - left) / width;
+        setSidebarRatio(Math.max(MIN_SIDEBAR_RATIO, Math.min(MAX_SIDEBAR_RATIO, ratio)));
       };
 
       updateSidebarRatio(e);
-      document.body.style.cursor = axis === 'x' ? 'col-resize' : 'row-resize';
+      document.body.style.cursor = 'col-resize';
       document.body.style.userSelect = 'none';
       trackPointerDrag(e, updateSidebarRatio, () => {
         document.body.style.cursor = '';
         document.body.style.userSelect = '';
       });
     },
-    [rootRef, axis, min, max],
+    [rootRef],
   );
 
   return { sidebarRatio, onDividerPointerDown };

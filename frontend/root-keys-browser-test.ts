@@ -226,8 +226,11 @@ try {
       return useStore.getState().config?.root_binds.length === 0;
     });
     await terminal(left).click();
-    await prefixKey('a');
-    await poll(async () => isPagePath(await path()));
+    // t opens Tasks from a window as on pages.
+    await prefixKey('t');
+    await poll(async () => (await path()) === '/tasks');
+    await prefixKey('u');
+    assert.equal(await path(), '/usage');
     await prefixKey('t');
     assert.equal(await path(), '/tasks');
     const filter = page.locator('[data-page-filter] input');
@@ -298,7 +301,8 @@ try {
     await help.getByRole('tab', { name: 'Windows' }).click();
     const windowKeys = help.getByRole('tabpanel', { name: 'Windows' });
     await windowKeys.locator('[data-key-group="own"] li', { hasText: 'Zoom pane' }).waitFor();
-    assert.equal(await windowKeys.getByText('Tasks page', { exact: true }).count(), 0);
+    await windowKeys.locator('[data-key-group="shared"] li', { hasText: 'Tasks page' }).waitFor();
+    assert.equal(await windowKeys.getByText('Epics page', { exact: true }).count(), 0);
     await page.keyboard.press('Escape');
     await help.waitFor({ state: 'detached' });
     // The palette shows this view's keys: none for a window action.

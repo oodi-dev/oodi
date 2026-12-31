@@ -37,7 +37,12 @@ import { ResourceTable } from './ResourceTable';
 import { useResources } from './useResources';
 import { useResourceTree } from './useResourceTree';
 
-const NOTHING = { processes: [], ports: null, uncounted_panes: [] };
+const NOTHING = {
+  processes: [],
+  ports: null,
+  uncounted_panes: [],
+  outside: { cpu: 0, memory: 0, disk_read: 0, disk_write: 0, processes: 0, ports: 0 },
+};
 const formatCores = (cpu: number) => (cpu / 100).toFixed(1);
 const formatMemory = (bytes: number) => formatBytes(Math.round(bytes));
 

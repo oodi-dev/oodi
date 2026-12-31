@@ -8,7 +8,7 @@ const AXES = {
 };
 
 export interface ScrollAreaProps extends Omit<ComponentProps<'div'>, 'role' | 'tabIndex'> {
-  /** What scrolls, such as `Process list`. */
+  /** What scrolls, such as `File list`. */
   label: string;
   axis?: keyof typeof AXES;
 }

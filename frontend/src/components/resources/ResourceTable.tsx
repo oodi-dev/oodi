@@ -1,9 +1,8 @@
 import { Bot } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { cliLabel } from '../../lib/agents';
-import { UNCOUNTED, type Usage } from '../../lib/paneUsage';
 import { formatBytes, formatCpu } from '../../lib/processFormat';
-import type { ResourceNode, ResourceRow, ResourceSort } from '../../lib/resources';
+import { UNCOUNTED, type ResourceNode, type ResourceRow, type ResourceSort, type Usage } from '../../lib/resources';
 import { progressDots } from '../../ui/dots';
 import { DotPlot } from '../../ui/Meter';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/Table';

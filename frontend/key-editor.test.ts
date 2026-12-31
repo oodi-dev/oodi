@@ -6,7 +6,7 @@ const config = {
   prefix: 'C-a',
   binds: [],
   popups: [],
-  shared_actions: ['toggle-page', 'page-tasks', 'command-palette'],
+  shared_actions: ['toggle-page', 'page-epics', 'command-palette'],
   page_actions: ['new-epic', 'new-task'],
   default_binds: [
     { key: 'a', action: 'toggle-page' },
@@ -18,7 +18,7 @@ const config = {
   ],
   alias_binds: [{ key: 'h', action: 'navigate-left' }],
   page_default_binds: [
-    { key: 't', action: 'page-tasks' },
+    { key: 't', action: 'page-epics' },
     { key: 'E', action: 'new-epic' },
     { key: 'T', action: 'new-task' },
   ],
@@ -36,16 +36,16 @@ test('groups rows by view, page actions under shared with their page default', (
     'zoom-pane',
   ]);
   expect(rows.filter((r) => r.group === 'pages').map((r) => r.action)).toEqual(['new-epic', 'new-task']);
-  expect(find(rows, 'shared', 'page-tasks')).toMatchObject({ key: 't', unbound: false, taken: [] });
+  expect(find(rows, 'shared', 'page-epics')).toMatchObject({ key: 't', unbound: false, taken: [] });
   expect(find(rows, 'pages', 'new-task').key).toBe('T');
 });
 
 test('a set key displaces a default and says so', () => {
-  const draft = { keys: { 'page-tasks': 'z' }, pageKeys: { 'new-task': 'E' } };
+  const draft = { keys: { 'page-epics': 'z' }, pageKeys: { 'new-task': 'E' } };
   const rows = keyRows(config, draft);
   const zoom = find(rows, 'windows', 'zoom-pane');
   expect(zoom).toMatchObject({ unbound: true, key: 'z' });
-  expect(takenNote(zoom, config)).toBe('z runs Tasks page instead');
+  expect(takenNote(zoom, config)).toBe('z runs Epics page instead');
   const epic = find(rows, 'pages', 'new-epic');
   expect(takenNote(epic, config)).toBe('E runs New task instead');
   // Windows keep their own new-task key.
@@ -80,7 +80,7 @@ test('a recorded chord keeps its modifiers and case', () => {
     pageKeys: { 'new-task': recordedKey({ ctrlKey: true, altKey: false, metaKey: false, key: 't' })! },
   });
   expect(find(rows, 'pages', 'new-task')).toMatchObject({ key: 'C-t', unbound: false });
-  expect(find(rows, 'shared', 'page-tasks')).toMatchObject({ key: 't', unbound: false, taken: [] });
+  expect(find(rows, 'shared', 'page-epics')).toMatchObject({ key: 't', unbound: false, taken: [] });
 });
 
 test('an alias keeps an action whose key was taken, beside the note', () => {

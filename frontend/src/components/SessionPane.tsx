@@ -7,7 +7,6 @@ import { ChatSurface } from './ChatSurface';
 import { workspaceFolder } from '../lib/vscodeFolder';
 import { FileBrowserOverlay } from './FileBrowserOverlay';
 import { PopupDialog } from './PopupDialog';
-import { ProcessOverlay } from './ProcessOverlay';
 import { ClientConfig, LayoutRect } from '../state/types';
 import {
   computeRectsAndDividers,
@@ -452,26 +451,17 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
           key="file-browser"
           open
           onClose={() => useStore.getState().setFileBrowserOpen(false)}
-          aria-label={fileBrowserMode === 'process' ? 'Processes' : fileBrowserMode === 'files' ? 'Files' : 'Git'}
+          aria-label={fileBrowserMode === 'files' ? 'Files' : 'Git'}
           size="XL"
           flush
         >
-          {fileBrowserMode === 'process' ? (
-            <ProcessOverlay
-              sessionId={sessionId}
-              paneId={fileBrowserPaneId}
-              send={send}
-              onClose={() => useStore.getState().setFileBrowserOpen(false)}
-            />
-          ) : (
-            <FileBrowserOverlay
-              cwd={fileBrowserCwd}
-              sessionId={sessionId}
-              paneId={fileBrowserPaneId}
-              send={send}
-              onClose={() => useStore.getState().setFileBrowserOpen(false)}
-            />
-          )}
+          <FileBrowserOverlay
+            cwd={fileBrowserCwd}
+            sessionId={sessionId}
+            paneId={fileBrowserPaneId}
+            send={send}
+            onClose={() => useStore.getState().setFileBrowserOpen(false)}
+          />
         </Dialog>
       )}
       {shownPopup && <PopupDialog key={shownPopup.id} popup={shownPopup} sessionId={sessionId} send={send} />}

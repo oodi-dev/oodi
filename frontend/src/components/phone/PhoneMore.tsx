@@ -44,7 +44,7 @@ export function PhoneMore() {
       </Card>
       <Text variant="supporting" as="p" className="px-1" data-phone-computer>
         Use a computer or tablet for editors, files, Git, the browser, splitting or closing panes, the timeline,
-        processes, and key bindings.
+        Resources, and key bindings.
       </Text>
     </PhonePage>
   );

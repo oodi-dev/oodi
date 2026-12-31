@@ -163,11 +163,11 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # next-session = ")"
 # next-window = "n"
 # page-resources = "r"
+# page-tasks = "t"
 # parent = "Backspace"
 # paste-clipboard = "]"
 # prev-session = "("
 # prev-window = "p"
-# process-view = "t"
 # recent-windows = "w"
 # remove-worktree = "X"
 # rename-session = "$"
@@ -192,12 +192,11 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # toggle-page = "a"
 # zoom-pane = "z"
 
-# The pages are shared actions, unbound in windows. On pages they default
-# to these keys; setting one in [keys] moves it in windows too.
+# The other pages are shared actions too, unbound in windows. On pages they
+# default to these keys; setting one in [keys] moves it in windows too.
 # page-epics = "e"
 # page-live = "l"
 # page-needs-you = "n"
-# page-tasks = "t"
 # page-usage = "u"
 # page-workspaces = "w"
 

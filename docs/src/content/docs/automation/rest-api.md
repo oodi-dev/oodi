@@ -42,8 +42,7 @@ curl -H "$auth" -X POST "$api/panes/<pane-id>/focus"
 - **`focus`** switches every connected client to the pane's window and
   session. It replies 204, or 404 for an unknown pane.
 - **`open-file-browser`** does the same and then opens a dialog there. Its
-  `mode` is `"files"` (default), `"git"`, or `"process"`, as `<prefix> + f`,
-  `g`, and `t` open. In file mode, `path` is the directory and optional
+  `mode` is `"files"` (default) or `"git"`, as `<prefix> + f` and `g` open. In file mode, `path` is the directory and optional
   `focus_file` names an entry in it to focus.
 
 ## Endpoints

@@ -11,23 +11,20 @@ export function Divider({ vertical = false, className }: { vertical?: boolean; c
 /** A draggable divider between panels. The screen owns the measurements. */
 export function ResizeHandle({
   label,
-  horizontal = false,
   onPointerDown,
 }: {
   label: string;
-  horizontal?: boolean;
   onPointerDown: React.PointerEventHandler<HTMLDivElement>;
 }) {
   return (
     <div
       role="separator"
-      aria-orientation={horizontal ? 'horizontal' : 'vertical'}
+      aria-orientation="vertical"
       aria-label={label}
       onPointerDown={onPointerDown}
       className={cn(
         DIVIDER_TOUCH_TARGET,
-        'flex-none border-border-strong hover:bg-accent-bg active:bg-accent-bg',
-        horizontal ? 'h-1 cursor-row-resize border-b' : 'w-1 cursor-col-resize border-r',
+        'w-1 flex-none cursor-col-resize border-r border-border-strong hover:bg-accent-bg active:bg-accent-bg',
       )}
     />
   );

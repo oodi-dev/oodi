@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 use uuid::Uuid;
 
-use crate::ws::processes::{sample_ports, AncestorPanes};
+use crate::ws::processes::{process_parents, sample_ports, AncestorPanes};
 
 /// How old a sample may be for listing ports. Checking a connection always
 /// takes one started after it was made.
@@ -161,15 +161,12 @@ impl Snapshot {
         let mut snapshot = Snapshot {
             started,
             sockets: Vec::new(),
-            parents: HashMap::new(),
+            parents: process_parents(&system),
             sessions: HashMap::new(),
             names: HashMap::new(),
         };
         for process in system.processes().values() {
             let pid = process.pid().as_u32();
-            if let Some(parent) = process.parent() {
-                snapshot.parents.insert(pid, parent.as_u32());
-            }
             // On Windows this is a Terminal Services session.
             if let Some(session) = process.session_id().filter(|_| cfg!(unix)) {
                 snapshot.sessions.insert(pid, session.as_u32());

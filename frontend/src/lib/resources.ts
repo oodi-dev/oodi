@@ -1,11 +1,43 @@
 import { paneIdsInOrder } from '../state/layout';
 import type { PaneState, SessionState } from '../state/types';
-import type { PortInfo, ProcessInfo, ProcessSnapshot } from '../protocol/process-messages';
+import type { ListeningPort, ProcessInfo, ProcessSnapshot } from '../protocol/process-messages';
 import { cliLabel } from './agents';
-import { addUsage, emptyUsage, isListening, processUsage, socketAddress, type Usage } from './paneUsage';
 import { smartCase } from './smartCase';
 
 /** The Resources page's tree: sessions, windows, panes and what runs in them. */
+
+export interface Usage {
+  cpu: number;
+  memory: number;
+  diskRead: number;
+  diskWrite: number;
+  processes: number;
+  ports: number;
+}
+
+export const UNCOUNTED = "Git Bash and WSL programs aren't the shell's Windows children, so they aren't counted";
+
+const emptyUsage = (): Usage => ({ cpu: 0, memory: 0, diskRead: 0, diskWrite: 0, processes: 0, ports: 0 });
+
+function addUsage(total: Usage, usage: Usage) {
+  total.cpu += usage.cpu;
+  total.memory += usage.memory;
+  total.diskRead += usage.diskRead;
+  total.diskWrite += usage.diskWrite;
+  total.processes += usage.processes;
+  total.ports += usage.ports;
+}
+
+const processUsage = (process: ProcessInfo): Usage => ({
+  cpu: process.cpu,
+  memory: process.memory,
+  diskRead: process.disk_read,
+  diskWrite: process.disk_write,
+  processes: 1,
+  ports: 0,
+});
+
+const socketAddress = (address: string, port: number) => `${address.includes(':') ? `[${address}]` : address}:${port}`;
 
 export type ResourceKind = 'session' | 'window' | 'pane' | 'process' | 'idle' | 'outside';
 
@@ -49,10 +81,9 @@ const EMPTY = { ownPorts: [], children: [] };
 export const processKey = (process: ProcessInfo) => `process:${process.pid}:${process.start_time}`;
 
 /** What each process listens on. A port on IPv4 and IPv6 is one. */
-function portsByPid(sockets: PortInfo[], names: Map<number, string>): Map<number, ResourcePort[]> {
+function portsByPid(sockets: ListeningPort[], names: Map<number, string>): Map<number, ResourcePort[]> {
   const byPid = new Map<number, ResourcePort[]>();
   for (const socket of sockets) {
-    if (socket.pid === null || !isListening(socket)) continue;
     const ports = byPid.get(socket.pid) ?? [];
     byPid.set(socket.pid, ports);
     const address = socketAddress(socket.local_address, socket.local_port);
@@ -135,7 +166,7 @@ function paneTitle(pane: PaneState, agent: boolean): string | null {
 
 export interface Resources {
   sessions: ResourceNode[];
-  /** Every process in none of the sessions' panes. */
+  /** What the server counts outside panes, and what runs in a pane that isn't listed yet or any more. */
   outside: ResourceNode;
   /** What all panes use. */
   panes: Usage;
@@ -143,7 +174,7 @@ export interface Resources {
 
 export function buildResources(
   sessions: SessionState[],
-  snapshot: Pick<ProcessSnapshot, 'processes' | 'ports' | 'uncounted_panes'>,
+  snapshot: Pick<ProcessSnapshot, 'processes' | 'ports' | 'uncounted_panes' | 'outside'>,
   agentPanes: ReadonlySet<string>,
 ): Resources {
   const uncounted = new Set(snapshot.uncounted_panes);
@@ -156,7 +187,7 @@ export function buildResources(
   const others: ProcessInfo[] = [];
   for (const process of snapshot.processes) {
     const pane = process.pane_id;
-    if (pane === null || !listed.has(pane)) others.push(process);
+    if (!listed.has(pane)) others.push(process);
     else if (byPane.has(pane)) byPane.get(pane)!.push(process);
     else byPane.set(pane, [process]);
   }
@@ -238,6 +269,9 @@ export function buildResources(
       ...(single ? only(single) : several(windows)),
     };
   });
+  const outside = sum(others);
+  const { disk_read: diskRead, disk_write: diskWrite, ...counted } = snapshot.outside;
+  addUsage(outside.usage, { ...counted, diskRead, diskWrite });
   return {
     sessions: nodes,
     outside: {
@@ -245,9 +279,9 @@ export function buildResources(
       key: 'outside',
       kind: 'outside',
       label: 'Outside panes',
-      detail: count(others.length, 'process', 'processes'),
+      detail: count(outside.usage.processes, 'process', 'processes'),
       panes: [],
-      ...sum(others),
+      ...outside,
     },
     panes: sum([...byPane.values()].flat()).usage,
   };
@@ -291,7 +325,6 @@ export function addLoadSample(
 ): (LoadSample | null)[] {
   const sample: LoadSample = { at: snapshot.sampled_at, panes: new Map(), processes: new Map() };
   for (const process of snapshot.processes) {
-    if (process.pane_id === null) continue;
     const load = loadOf(processUsage(process));
     sample.processes.set(processKey(process), load);
     sample.panes.set(process.pane_id, sumLoads([sample.panes.get(process.pane_id), load]));

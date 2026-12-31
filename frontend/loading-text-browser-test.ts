@@ -278,32 +278,31 @@ try {
   }
   console.log('PASS files and Git show one spinner while they connect');
 
-  // Process viewer, whose ports have a loading state too.
+  // The Resources page, which shows nothing before the first reading.
   const processes = await holdable(/\/ws\/processes$/, true);
-  await page.evaluate(async () => {
-    const { useStore } = await import('/src/state/store.tsx' as string);
-    const state = useStore.getState();
-    state.setFileBrowserOpen(true, null, [...state.terminals.keys()][0], 'process');
-  });
-  await connecting.waitFor();
-  const count = header.locator('[data-process-count]');
-  // Nothing is known yet, so neither an empty list nor a count.
-  for (const text of ['Loading processes', 'Loading ports']) {
-    await overlay.getByRole('status').getByText(text, { exact: true }).waitFor();
-    assert.equal(await spinners(overlay).count(), 1);
-    assert.equal(await spinners(header).count(), 0);
-    assert(await connecting.isVisible());
-    assert.equal(await overlay.getByText(/^No (processes|ports)$/).count(), 0);
-    assert.equal(await count.count(), 0);
-    await page.keyboard.press('p');
-  }
+  const place = new URL(page.url()).pathname;
+  const goTo = (path: string) =>
+    page.evaluate(async (path) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().navigateFn(path);
+    }, path);
+  await goTo('/resources');
+  const resources = page.locator('#page-resources');
+  const loading = resources.getByRole('status').getByText('Loading resources…', { exact: true });
+  await loading.waitFor();
+  assert.equal(await spinners(resources).count(), 1);
   processes.release();
-  await connecting.waitFor({ state: 'detached' });
-  await overlay.locator('[data-process-pid]').first().waitFor();
-  assert(Number(await count.innerText()) > 0);
-  await page.keyboard.press('Escape');
-  await header.waitFor({ state: 'detached' });
-  console.log('PASS the process viewer shows one spinner while it connects');
+  await loading.waitFor({ state: 'detached' });
+  await resources.getByRole('treegrid').waitFor();
+  assert.equal(await spinners(resources).count(), 0);
+  await processes.drop();
+  await resources.getByRole('status').getByText('Reconnecting…', { exact: true }).waitFor();
+  assert.equal(await spinners(resources).count(), 1);
+  processes.release();
+  await poll(async () => (await spinners(resources).count()) === 0);
+  await goTo(place);
+  await resources.waitFor({ state: 'hidden' });
+  console.log('PASS the Resources page shows one spinner while it connects');
 
   // Info dialog.
   for (const [tab, name, api, text] of [

@@ -1,23 +1,19 @@
-export type { PortInfo } from '../generated/protocol';
-import type { PortInfo } from '../generated/protocol';
+export type { ListeningPort, OutsidePanes } from '../generated/protocol';
+import type { ListeningPort, OutsidePanes } from '../generated/protocol';
 
+/** A process in a pane. */
 export interface ProcessSample {
   pid: number;
   parent_pid: number | null;
   name: string;
   command: string;
-  /** File name of the executable, as the OS reports it. */
-  binary: string | null;
   cpu: number;
   memory: number;
-  virtual_memory: number;
-  status: string;
-  user: string | null;
   start_time: number;
   /** Bytes per second. */
   disk_read: number;
   disk_write: number;
-  pane_id: string | null;
+  pane_id: string;
 }
 
 export interface ProcessInfo extends ProcessSample {
@@ -29,16 +25,15 @@ interface SampleStats {
   sampled_at: number;
   /** Panes whose programs can't be attributed to them. */
   uncounted_panes: string[];
+  outside: OutsidePanes;
   cpu_count: number;
-  mem_used: number;
   mem_total: number;
-  load_average: [number, number, number];
 }
 
 export interface ProcessSnapshotMessage extends SampleStats {
   type: 'snapshot';
   processes: ProcessSample[];
-  ports: PortInfo[] | null;
+  ports: ListeningPort[] | null;
   ports_error: string | null;
 }
 
@@ -54,7 +49,7 @@ export interface ProcessDelta extends SampleStats {
   changed: (Pick<ProcessSample, 'pid'> & Partial<Omit<ProcessSample, 'pid' | 'start_time'>>)[];
   ports?: {
     removed: number[];
-    added: [number, PortInfo][];
+    added: [number, ListeningPort][];
     error: string | null;
   };
 }

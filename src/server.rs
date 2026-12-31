@@ -1285,7 +1285,7 @@ async fn api_editors() -> Json<EditorsStatus> {
     tag = "Panes",
     operation_id = "open-the-file-browser",
     summary = "Open the file browser",
-    description = "Switches every client to the pane, then opens the file browser, Git mode, or the process viewer there.",
+    description = "Switches every client to the pane, then opens the file browser or Git mode there.",
     params(
         ("pane_id", description = "Pane ID"),
     ),

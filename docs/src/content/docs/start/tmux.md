@@ -26,7 +26,7 @@ Most default keys match tmux. oodi uses `Ctrl+A` for the prefix. Set
 | ------- | ----------- | ------------------------------------------------- |
 | `w`     | choose-tree | recent windows (live thumbnails)                  |
 | `s`     | choose-tree | Go to: epics, tasks, sessions, windows, and panes |
-| `t`     | clock       | process viewer                                    |
+| `t`     | clock       | the [Tasks](../agents/tasks.md) page              |
 | `r`     | refresh     | the [Resources](../features/resources.md) page    |
 | `f`     | find-window | file browser                                      |
 | `m`     | mark pane   | LaTeX overlay                                     |

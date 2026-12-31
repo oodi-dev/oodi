@@ -1439,7 +1439,7 @@ try {
     await page.locator('[data-pages-view]').waitFor({ state: 'detached' });
     await counts.waitFor();
     await arm();
-    assert.deepEqual(await keys.allTextContents(), ['s', ':', 'a', 'r']);
+    assert.deepEqual(await keys.allTextContents(), ['s', ':', 't', 'a', 'r']);
     assert.equal(await liveLink.locator('kbd').textContent(), 'a');
     assert(await nav.locator('[data-page-count="sessions"]').isVisible());
     await page.keyboard.press('Escape');

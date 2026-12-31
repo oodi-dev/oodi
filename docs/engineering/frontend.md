@@ -157,10 +157,8 @@ spinner in place while a body spinner intersects the viewport
 body the spinner so two don't flash together. Folding a group or scrolling
 the last running call out of view brings the header spinner back.
 While Files or Git loads its list, the preview beside it is empty; it has the
-spinner only where it hides the list. Until the process viewer's first snapshot,
-its list says "Loading processes" and the header has no count. That spinner sits
-below the list's scroll area: inside it, WebKit stopped taking taps in the viewer
-later on (`mobile-browser-test.ts`).
+spinner only where it hides the list. Until the Resources page's first reading,
+it shows only "Loading resources…".
 Other loading indicators use `Spinner` with a `label`.
 Spinner's `animate-dots` and the text caret's `animate-caret` stop for reduced motion and for
 `data-no-animations` on the root, set by `OodiTheme` when animations are off.
@@ -293,7 +291,7 @@ Body text and headings use Geist Sans. The code role and `KeyCap` use the
 configured terminal font. Use `mono` on text components or `.btm-mono` on a
 group of identifiers. It sets the terminal weight and tabular numerals.
 It covers the narrow status bar, plan limits, pane titles,
-file browser, process viewer, Neovim surface, command palette labels, and
+file browser, Neovim surface, command palette labels, and
 session/window names; prose, labels, and descriptions stay sans.
 
 Terminal geometry, live mirrors, and file previews retain specialized rendering.
@@ -344,12 +342,11 @@ turns, the property is a layout late, and WebKit would clamp a chat to it. Swipe
 alternate-screen or mouse-tracking programs become wheel events. Below 768px,
 the status bar's session button opens the side nav drawer (no location bar), its
 tools are one menu, and the file browser
-and process viewer are fullscreen, showing a list or, after a tap, the
-preview or details. Footer key hints everywhere type their key when tapped
+is fullscreen, showing a list or, after a tap, the preview. Footer key hints everywhere type their key when tapped
 (`usePressHint`); on touch screens, filters type into an input and a tap on a
 Go to result opens it.
 
-Processes and desktop Files and Git share `ViewerHints`. The row reserves
+Desktop Files and Git share `ViewerHints`. The row reserves
 room for **All keys** and close. A resize observer hides whole hints from
 the end of the left group. Each view lists the first key of each priority
 hint in order. Only enabled hints from the groups appear there. Pressing
@@ -379,7 +376,7 @@ Make the place and its state clear at a glance. Every button has to earn its spa
 Work and Terminals are full list pages. Agents shares its data with Live agents
 on a computer. Phones can select existing panes and show one at a time.
 Leave splitting and closing panes, editors, the browser, Files and Git,
-processes, the timeline, Recent windows, palettes, key bindings and their
+Resources, the timeline, Recent windows, palettes, key bindings and their
 settings (`COMPUTER_SETTINGS`) to computers and tablets.
 
 `Screen` in `src/ui/` frames a window in `App.tsx` or a page selected by
@@ -602,7 +599,7 @@ Until the first edit, include matches from the list filters too, such as a
 cleaned up workspace by number or a task by repository and title together.
 An item in a list opens its page. A workspace that a task owns leads to the task, and another
 has a page of its own (`PhoneWorkspace`). `/live` opens Agents. A trailing slash leads to the address without it. Commands that open files,
-Git, processes, or an editor show a toast with **View pane** (`useControlSocket`). The native
+Git, or an editor show a toast with **View pane** (`useControlSocket`). The native
 editor is every client's, so a phone shows and acknowledges the terminal under it.
 
 **Find.** Keep the kind buttons and search field together above the tabs.
@@ -748,9 +745,7 @@ See `file-hints-browser-test.ts` for Chromium
 in both orientations and `mobile-browser-test.ts` for WebKit.
 
 Headers on narrow screens cut nothing down to 320px (`narrow-views-browser-test.ts`
-measures them). The process viewer's leaves out the sort, which the column
-headers show, wraps, and has a line for the summary or, in its place, the
-connection's state. In Git mode the path scrolls to its end whenever its width
+measures them). In Git mode the path scrolls to its end whenever its width
 changes, as **Branch changes** appears with Git's status. That button reads
 "Branch" there, keeping its accessible name, and a connection state shows its
 spinner only. Usage charts set their `viewBox` to their measured width, so
@@ -872,9 +867,9 @@ between them. Check `:modal` and watch for unexpected `close` events:
 
 ## Files and Git filters
 
-Files, Git, and Processes share a flush `Dialog` in `SessionPane`.
-Their `ViewerPanel` owns shortcuts while focus is inside it. A list, preview,
-or details panel can disappear while it has focus. `useViewerFocus` watches
+Files and Git share a flush `Dialog` in `SessionPane`.
+Their `ViewerPanel` owns shortcuts while focus is inside it. A list or
+preview can disappear while it has focus. `useViewerFocus` watches
 the focused child and its ancestors for removal or hiding. It returns focus
 to the viewer if it is still on the hidden child or fell to the document.
 Its mouse handler leaves presses inside a field to the field. Enter and Space
@@ -974,58 +969,15 @@ menus when expanded. Keep the state and actions visible when folded.
 Pause and end notices sit above the transcript with their resume actions.
 `chat-browser-test.ts` checks the labels before focus in a three-pane split.
 
-## Process viewer
+## Selection in lists
 
-Process rows use the same keyboard cursor as Files. Ports and pane usage use
-`Table` with active and inactive selections. The port sort buttons keep their
-full action names and the sorted heading exposes `aria-sort`. Give each
-address a full line, even if reaching its end requires horizontal scrolling.
-Pane usage reserves digit widths so the columns stay put between snapshots.
-The three grid templates in `ProcessTree` are exceptions in `lint-ui.ts`.
-They match the
-header and rows to the measured list width and use character widths for
-percentages at larger terminal font sizes.
+`useSelectedRowInView` keeps a list's selected row in view, below a sticky
+header if there is one. A change of selection or row index reveals it.
+Resizing the list or receiving new rows keeps a visible row in view without
+undoing manual scrolling. The ratio of rendered to layout height accounts for
+a dialog's opening animation.
 
-`prefix + t` mounts `ProcessOverlay.tsx`. Only the mounted viewer opens
-[`/ws/processes`](architecture.md#websocket-channels). Each connection starts
-with a full snapshot. `useProcessSocket` applies one delta per second with
-`lib/processSnapshot.ts` and publishes the complete view to `processStore`.
-Compute elapsed seconds from the server's `sampled_at` and `start_time`.
-An omitted field stays unchanged and an explicit null clears it. Keep the
-last ports or sampling error between samples. A sequence gap or a patch for
-an unknown PID closes the socket and starts a fresh snapshot. The store
-keeps each port group's last known owner start time across missing processes
-and failed port samples. A reused PID clears the old owner's selection and
-expanded connections.
-
-The viewer is split in two
-(`Tab` switches; one at a time below 768px): the process or port list, and
-per-pane usage. The server assigns each process a `pane_id`, from its nearest
-ancestor that is a pane's shell, else the shell leading its session
-(`AncestorPanes`), so a daemon that calls `setsid` and reparents counts for no pane,
-nor do the built-in editors and browser. Threads aren't listed. On Windows, Git
-Bash and WSL programs aren't the shell's descendants, so those panes are marked
-as not counted. `lib/paneUsage.ts` groups by session, window, and pane, summing
-CPU (100% is one core), resident memory (shared pages count once per process),
-disk rates, and listening sockets, listed under panes. That is TCP in `LISTEN`
-and UDP below the ephemeral range, as nothing tells a UDP server from a client.
-Sessions start folded. On the usage side, the list shows only the processes and
-ports of the focused row's panes; going back keeps that scope, so the list doesn't
-change under a click, until Esc clears it or the row goes away (a closed port's
-row hands focus and scope to its pane).
-
-While confirming a signal, reserve space for a header and one row above the
-question. The name wraps. If even the wrapped question is too tall (a missing
-name falls back to the command), Up and Down scroll it with both keys in view.
-
-The process and port lists keep the selected row below the sticky header
-(`useSelectedRowInView`). A change of selection or row index reveals it.
-Resizing the list, wrapping a question or receiving a sample keeps a visible
-row in view without undoing manual scrolling. Pressing `G` again or asking
-to signal the process brings the row back. The ratio of rendered to layout
-height accounts for the dialog's opening animation.
-
-Files, Git status, and Git history use the same hook with index selectors
+Files, Git status, and Git history use it with index selectors
 (`data-index`, `data-git-index`, `data-git-log-index`) and no header. They
 select after every render, so a replaced row is watched again while an
 unchanged one only stays in view if it was. Hidden lists (fullscreen or the
@@ -1038,15 +990,33 @@ so another `G` reveals it and canceling a confirmation leaves it alone.
 ## Resources
 
 `/resources` (`components/resources/`) shows what `/ws/processes` sends as a
-tree. `useResources` opens the socket through `useProcessSocket` with its own
-`publish` and keeps the last snapshot and 60 samples in React state, so it
-ends with the page and shares nothing with the process viewer's store.
+tree. `useResources` opens the socket through `useProcessSocket` and keeps the
+last snapshot and 60 samples in React state, so both end with the page.
+
+Each [connection](architecture.md#websocket-channels) starts
+with a full snapshot. `useProcessSocket` applies one delta per second with
+`lib/processSnapshot.ts`.
+Compute elapsed seconds from the server's `sampled_at` and `start_time`.
+An omitted field stays unchanged and an explicit null clears it. Keep the
+last ports or sampling error between samples. A sequence gap or a patch for
+an unknown PID closes the socket and starts a fresh snapshot.
+
+The server assigns each process a `pane_id`, from its nearest
+ancestor that is a pane's shell, else the shell leading its session
+(`AncestorPanes`), so a daemon that calls `setsid` and reparents counts for no pane,
+nor do the built-in editors and browser. It sums those up in `outside` and sends
+nothing else about them. Threads aren't listed. On Windows, Git
+Bash and WSL programs aren't the shell's descendants, so those panes are marked
+as not counted. CPU is per core (100% is one), memory is resident (shared pages
+count once per process), and listening ports are TCP in `LISTEN`
+and UDP below the ephemeral range, as nothing tells a UDP server from a client.
 
 `lib/resources.ts` has the logic without React. `buildResources` joins the
 pushed sessions and the snapshot. A lone window or pane has no row, and its
 parent takes over its agent, directory and processes. The oldest root process
-of a pane is its shell, which the pane's row stands for. Processes in no
-listed pane sum up to Outside panes, so the totals add up. Rows of processes
+of a pane is its shell, which the pane's row stands for. Outside panes is the
+server's total plus processes of a pane that isn't in the pushed sessions yet or
+any more, so the totals add up. Rows of processes
 are keyed by PID and start time, so a reused PID never inherits a selection,
 a fold, a history or a confirmation.
 
@@ -1352,7 +1322,7 @@ live workspace, `windowLinks` takes the epic, task and workspace from the
 window's ladder path. Each ID is a link
 with its title in the tooltip and accessible name. The workspace button uses
 `workspacePath` because the step's own route would reopen this window.
-The bar has no tools. Editors, browser, chat, files, Git and processes are in
+The bar has no tools. Editors, browser, chat, files and Git are in
 Commands and on keys, and the narrow status bar's `WindowTools` menu.
 
 Shared action `parent` (`prefix Backspace`) uses `parentRoute` independently

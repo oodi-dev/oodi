@@ -31,7 +31,7 @@ prefix = "C-a"   # the default: Ctrl+A
 split-vertical = "|"
 split-horizontal = "-"
 resize-pane-left = "M-ArrowLeft"
-page-tasks = "F2"   # shared: opens Tasks from anywhere
+page-epics = "F2"   # shared: opens Epics from anywhere
 
 [page-keys]
 new-task = "n"
@@ -79,7 +79,7 @@ prefix itself can't follow the prefix, and its row says so.
 | `w`                     | `recent-windows`                       |
 | `$`                     | `rename-session`                       |
 | `W` `X`                 | `new-worktree`, `remove-worktree`      |
-| `f` `g` `t`             | `file-browser`, `git-view`, `process-view` |
+| `f` `g`                 | `file-browser`, `git-view`             |
 | `e` `b`                 | `editor`, `browser`                    |
 | `T`                     | `new-task`                             |
 | `A`                     | `new-chat`                             |
@@ -96,14 +96,15 @@ are unbound.
 ## Pages
 
 Lowercase keys go to a page, uppercase ones create something. The pages are
-shared actions: they have these keys only on pages, and setting one
-in `[keys]` moves it in windows too. `r` for Resources works in both.
+shared actions: most have these keys only on pages, and setting one
+in `[keys]` moves it in windows too. `t` for Tasks and `r` for Resources
+work in both.
 
 | Key                     | Action                                 |
 | ----------------------- | -------------------------------------- |
 | `n`                     | `page-needs-you`                       |
 | `e` `E`                 | `page-epics`, `new-epic`               |
-| `t` `T`                 | `page-tasks`, `new-task`               |
+| `T`                     | `new-task`                             |
 | `w` `W`                 | `page-workspaces`, `new-workspace`     |
 | `l`                     | `page-live`                            |
 | `u`                     | `page-usage`                           |
@@ -123,14 +124,15 @@ These are set in `[keys]` and work in windows and on pages.
 | Key                     | Action                                 |
 | ----------------------- | -------------------------------------- |
 | `a`                     | `toggle-page` (the last page, and back) |
+| `t`                     | `page-tasks` (the [Tasks page](../agents/tasks.md)) |
 | `r`                     | `page-resources` (the [Resources page](../features/resources.md)) |
 | `C` `s`                 | `new-session`, `go-to`                 |
 | `Backspace` `>`         | `parent` (up a level), `session-menu` (open the [session menu](../agents/index.md#sessions) in a desktop window) |
 | `(` `)` `L`             | `prev-session`, `next-session`, `last-session` |
 | `?` `:`                 | `list-keys`, `command-palette`         |
 
-The other pages (`page-needs-you`, `page-epics`, `page-tasks`,
-`page-workspaces`, `page-live`, `page-usage`) are unbound in windows.
+The other pages (`page-needs-you`, `page-epics`, `page-workspaces`,
+`page-live`, `page-usage`) are unbound in windows.
 `page-sessions` and `return-to-window` both return from a page to the last
 session's active window. Both are unbound by default, as are
 `choose-tree`, `choose-colors`, `choose-appearance`,

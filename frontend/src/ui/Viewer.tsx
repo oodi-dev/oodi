@@ -59,32 +59,6 @@ export function ViewerRow({
   );
 }
 
-/** Header for a list with columns, such as the process tree. */
-export function ColumnHeader({ className, ...props }: ComponentProps<'div'>) {
-  return (
-    <div
-      className={cn(
-        'sticky top-0 z-10 border-b border-border bg-surface text-secondary pointer-coarse:min-h-11',
-        className,
-      )}
-      {...props}
-    />
-  );
-}
-
-export function SortButton({ className, ...props }: ComponentProps<'button'>) {
-  return (
-    <button
-      type="button"
-      className={cn(
-        'focus-ring-inset flex cursor-pointer items-center gap-1 text-left hover:text-primary aria-pressed:text-primary',
-        className,
-      )}
-      {...props}
-    />
-  );
-}
-
 export function FoldButton({
   collapsed,
   label,
