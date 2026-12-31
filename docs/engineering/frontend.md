@@ -1335,7 +1335,8 @@ All windows leave the room of the longest links that still show, so they
 stay in place from one to the next. The prefix mark is the key, such as `^a`,
 where the wider `[prefix]` would fold a link, cut the current name further or
 hide a neighbor in any of the session's windows (`fitsAsWell`). That depends on the
-layout alone, so all windows show the same mark and arming moves nothing.
+layout alone, so all windows show the same mark and arming moves nothing. Only
+`PrefixMark` follows `prefixActive`, so arming doesn't lay out the bar again.
 `ring` in `ui/dotWindows.ts` lays out the
 windows in between: with two neighbors on each side, then one, then none, and
 only then does it cut the current name.

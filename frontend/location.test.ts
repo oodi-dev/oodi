@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { createLadder, type LadderState } from './src/lib/ladder';
 import { fitSession, parentRoute, windowLinks } from './src/lib/location';
 import { labelWidth, type DotLabel } from './src/ui/dotText';
-import { ring, type WindowLabel } from './src/ui/dotWindows';
+import { fitsAsWell, ring, type WindowLabel } from './src/ui/dotWindows';
 import type { EpicView, Layout, SessionSnapshot, TaskView, Workspace } from './src/generated/protocol';
 
 const epic = (id: number, title: string) => ({ id, title, state: 'open', closed_at: null }) as unknown as EpicView;
@@ -156,6 +156,50 @@ describe('the ends of the bar', () => {
       }
       expect([...texts].sort()).toEqual(['[prefix]', '^a']);
     }
+  });
+
+  test('comparing two rooms agrees with every focus, and takes no longer per window in a large session', () => {
+    const make = (count: number, name: (i: number) => string): WindowLabel[] =>
+      Array.from({ length: count }, (_, i) => ({ text: `${i} · ${name(i)}`, number: String(i).length }));
+    const sets = [
+      make(12, (i) => `task-${500 + i}`),
+      make(6, (i) => 'long-name-'.repeat(1 + (i % 3))),
+      make(5, (i) => 'i'.repeat(i + 1)),
+      make(4, (i) => (i % 2 ? 'größe-日本語' : 'dev')).map((label, i) => ({ ...label, marks: i ? ['zoom', 'done'] : [] })),
+    ];
+    const own = (items: ReturnType<typeof ring>) => [items.length, items.find(({ slot }) => !slot)!.label.text];
+    const answers = new Set<boolean>();
+    for (const labels of sets)
+      for (let left = 20; left <= 140; left += 8)
+        for (let right = 40; right <= 200; right += 4) {
+          const room = { left: -left, right, middle: 0 };
+          const less = { ...room, right: right - 20 };
+          const agree = labels.every((_, selected) =>
+            [null, ...labels.keys()].every(
+              (focus) => `${own(ring(labels, selected, room, focus))}` === `${own(ring(labels, selected, less, focus))}`,
+            ),
+          );
+          expect(fitsAsWell(labels, room, less)).toBe(agree);
+          answers.add(agree);
+        }
+    expect(answers.size).toBe(2);
+
+    /** How often it reads a name. */
+    const reads = (count: number) => {
+      let reads = 0;
+      const labels = make(count, (i) => `task-${500 + (i % 100)}`).map(({ text, number }) => ({
+        number,
+        get text() {
+          reads++;
+          return text;
+        },
+      }));
+      const alone = ring(labels, 0, { left: -62, right: 131, middle: 0 });
+      expect(alone.length).toBe(1);
+      expect(fitsAsWell(labels, { left: -62, right: 131, middle: 0 }, { left: -62, right: 111, middle: 0 })).toBeTrue();
+      return reads;
+    };
+    expect(reads(80)).toBeLessThan(6 * reads(20));
   });
 
   test('the prefix stays a key rather than fold a link, cut the current name or hide a neighbor', () => {
