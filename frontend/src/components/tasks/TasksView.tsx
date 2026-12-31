@@ -457,8 +457,11 @@ export function TasksView({
     () => listed.filter((task) => matchesTaskFilter(task, taskWorkspace(task, workspaces), filter)),
     [listed, workspaces, filter],
   );
-  // The shown tasks the timeline lists.
-  const charted = useMemo(() => (timeline ? shown.filter(onTimeline) : []), [timeline, shown]);
+  // The shown tasks the timeline lists. An open task's detail replaces it: that task keeps its place for the keys.
+  const charted = useMemo(
+    () => (timeline ? shown.filter((task) => task.id === selectedId || onTimeline(task)) : []),
+    [timeline, shown, selectedId],
+  );
   const filtering = filter.trim() !== '';
   const allGroups = useMemo(() => groupTasks(shown), [shown]);
   // The finished group grows without bound: the list renders it a batch at a time.

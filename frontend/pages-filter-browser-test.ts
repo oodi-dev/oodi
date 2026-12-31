@@ -725,7 +725,12 @@ try {
       return response;
     };
     const { id: epic } = await (await post('epics', { title: 'Dropped epic' })).json();
-    await post('tasks', { title: 'Dropped', repo, implementer: { cli: 'claude' }, draft: true, epic });
+    const { id: dropped } = await (
+      await post('tasks', { title: 'Dropped', repo, implementer: { cli: 'claude' }, draft: true, epic })
+    ).json();
+    const { id: later } = await (
+      await post('tasks', { title: 'Later', repo, implementer: { cli: 'claude' }, draft: true })
+    ).json();
     await post(`epics/${epic}/action`, { type: 'close', cancel_tasks: true });
     await page.setViewportSize(desktop);
     await page.goto(`${url}/tasks`);
@@ -741,6 +746,21 @@ try {
     // Open drafts stay.
     await page.locator('[data-timeline-row]').getByText('Other').waitFor();
     assert.equal(await page.locator('[data-timeline-row]').getByText('Dropped').count(), 0);
+    // Opened directly, the keys go to its neighbors, not to the first or last task.
+    const older = await page.evaluate(async (dropped) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const ids = useStore.getState().tasks.map((task: TaskView) => task.id) as number[];
+      return Math.max(...ids.filter((id) => id < dropped));
+    }, dropped);
+    for (const [key, neighbor] of [['k', later], ['j', older]] as const) {
+      await page.goto(`${url}/tasks/${dropped}`);
+      await page.locator(`[data-task-detail="${dropped}"]`).waitFor();
+      await settled(page);
+      await press(key);
+      await page.waitForURL(`**/tasks/${neighbor}`, { timeout: 5000 });
+    }
+    await page.goto(`${url}/tasks`);
+    await page.locator('[data-timeline-row]').getByText('Other').waitFor();
     // With nothing else, and no filter to clear.
     await page.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
