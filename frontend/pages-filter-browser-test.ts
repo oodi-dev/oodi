@@ -731,7 +731,7 @@ try {
     await page.goto(`${url}/tasks`);
     // The list keeps it.
     await filter.fill('Dropped');
-    await page.locator('[data-task-row]').getByText('Dropped', { exact: true }).waitFor();
+    await page.locator('[data-task-row]').getByText(/^T\d+ Dropped$/).waitFor();
     await page.getByRole('radio', { name: 'Timeline', exact: true }).click();
     await page.getByRole('heading', { name: 'The tasks that match the filter never started.' }).waitFor();
     assert.equal(await page.locator('[data-task-timeline-all]').count(), 0);
