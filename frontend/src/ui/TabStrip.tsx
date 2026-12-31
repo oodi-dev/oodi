@@ -157,11 +157,9 @@ export function TabStrip({ label, value, onChange, className, children, ...props
 export interface StripTabProps {
   value: string;
   label: string;
-  /** After the label: a `StateDot`. No controls. */
-  end?: ReactNode;
 }
 
-export function StripTab({ value, label, end }: StripTabProps) {
+export function StripTab({ value, label }: StripTabProps) {
   const strip = useContext(Context);
   if (!strip) throw new Error('Not in a TabStrip');
   const selected = strip.value === value;
@@ -172,7 +170,7 @@ export function StripTab({ value, label, end }: StripTabProps) {
       aria-current={selected || undefined}
       tabIndex={strip.stop === value ? 0 : -1}
       className={cn(
-        'focus-ring-inset touch-target relative flex h-control-sm phone:min-h-11 phone:min-w-11 phone:font-mono shrink-0 cursor-pointer items-center gap-1 rounded-md px-3 type-body whitespace-nowrap select-none',
+        'focus-ring-inset touch-target relative flex h-control-sm phone:min-h-11 phone:min-w-11 phone:font-mono shrink-0 cursor-pointer items-center rounded-md px-3 type-body whitespace-nowrap select-none',
         'hover:veil-hover active:veil-pressed',
         selected ? 'font-semibold text-primary' : 'text-secondary hover:text-primary',
       )}
@@ -185,7 +183,6 @@ export function StripTab({ value, label, end }: StripTabProps) {
       >
         {label}
       </span>
-      {end}
       {selected && (
         <span
           data-tab-line

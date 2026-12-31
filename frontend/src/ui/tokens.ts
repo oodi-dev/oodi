@@ -264,10 +264,8 @@ export function colorTokens(source: Theme, scheme?: BaseTheme | null): Tokens {
     tokens[`--color-text-${name}`] = text;
     tokens[`--color-icon-${name}`] = text;
   }
-  // The selected block of a dot display has the text's color. On it are text and state marks.
+  // The selected block of a dot display has the text's color. This is what shows on it.
   tokens['--on-inverted-text'] = readableColor(background, foreground);
-  for (const name of ['success', 'warning', 'error', 'accent'])
-    tokens[`--on-inverted-${name}`] = readableColor(tokens[`--color-text-${name}`], foreground, 3);
   // A segmented control's options: secondary text on a neutral fill, also hovered and pressed.
   tokens['--on-neutral-text-secondary'] = readableColor(TEXT[mode].secondary, states(neutral));
   // Selected rows have their own text colors, as they are tinted and pressed too. Badges keep their tint there.

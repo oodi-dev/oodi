@@ -55,6 +55,9 @@ actions, saved state, and API types can change in any release.
 - The `kauz-dark` and `kauz-light` color schemes are no longer bundled. To keep
   using one, save it as a YAML file in `~/.config/oodi/colors/`
   ([T570](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A570-small-ui-changes)).
+- Window names in the top bar and the status bar no longer show agent states or
+  unread notifications. Panes, tasks and **Live agents** still do
+  ([T581](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A581-drop-window-state-marks)).
 
 ## [0.0.271] - 2026-12-30
 

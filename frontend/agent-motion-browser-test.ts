@@ -62,39 +62,35 @@ try {
 
   await command(page, { type: 'update_config', update: { show_pane_titles: true } });
   const title = page.locator('[data-pane-title-bar]');
-  // The location bar: a plain session's window tabs, and the window's tools.
-  const controls = page.locator('[data-location-bar]');
-  const tabDot = (name: string | RegExp) => controls.getByRole('img', { name });
+  const badge = (state: string) =>
+    title.getByText(state, { exact: true }).locator('xpath=ancestor-or-self::*[.//*[@data-state-shape]][1]').locator('[data-state-shape]');
+  const alertDot = (level: string) => title.getByRole('img', { name: `${level} notification` });
 
-  await step('a working agent has a steady gray dot on its window tab', async () => {
+  await step('a working agent has a steady gray dot on its pane', async () => {
     await setState('working');
-    const working = tabDot('Agent working');
+    const working = badge('working');
     await working.waitFor();
     assert.equal(await working.getAttribute('data-state-shape'), 'working');
-    assert(!(await moves(working)));
-    await title.getByText('working', { exact: true }).waitFor();
     assert(!(await moves(title)), 'the pane label and its dot stay still');
-    assert.equal(await controls.getByRole('progressbar').count(), 0);
     // Filled, where a waiting agent's is a dashed ring and a finished one's a ring.
     for (const [state, shape] of [
       ['waiting', 'pending'],
       ['done', 'done'],
     ] as const) {
       await setState(state);
-      const dot = tabDot(`Agent ${state}`);
+      const dot = badge(state);
       await dot.waitFor();
       assert.equal(await dot.getAttribute('data-state-shape'), shape);
       assert(!(await moves(dot)));
     }
   });
 
-  await step('a blocked agent stays still on its window tab, on Live agents, and in a phone\'s place', async () => {
+  await step('a blocked agent stays still on its pane, on Live agents, and in a phone\'s place', async () => {
     await setState('blocked');
-    const blocked = tabDot('Agent blocked');
+    const blocked = badge('blocked');
     await blocked.waitFor();
     assert.equal(await blocked.getAttribute('data-state-shape'), 'attention');
-    await expectStill(page, blocked, 'a blocked window tab');
-    await title.getByText('blocked', { exact: true }).waitFor();
+    await expectStill(page, blocked, 'a blocked pane');
     assert(!(await moves(title)));
 
     const phoneContext = await browser.newContext({ ...devices['iPhone 15'], defaultBrowserType: undefined });
@@ -132,13 +128,13 @@ try {
     await request('DELETE', 'agent-status');
   });
 
-  await step('a blocked agent takes precedence over an informational alert', async () => {
+  await step('a blocked agent shows beside an informational alert', async () => {
     await request('POST', 'notify', { level: 'info', title: 'Build', body: 'Build started' });
-    const started = tabDot('Build started');
+    const started = alertDot('info');
     await started.waitFor();
     assert(!(await moves(started)), 'an informational alert is still');
     await setState('blocked');
-    const blocked = tabDot('Agent blocked');
+    const blocked = badge('blocked');
     await blocked.waitFor();
     assert.equal(await blocked.getAttribute('data-state-shape'), 'attention');
     assert(!(await moves(blocked)), 'a blocked mark stays still');
@@ -148,19 +144,21 @@ try {
   await step('a blocked agent takes precedence over a finished turn', async () => {
     await hook({ hook_event_name: 'UserPromptSubmit' });
     await hook({ hook_event_name: 'Stop', last_assistant_message: 'All done' });
-    const finished = tabDot(/^All done/);
+    const finished = alertDot('attention');
     await finished.waitFor();
     assert.equal(await finished.getAttribute('data-state-shape'), 'success');
     assert(!(await moves(finished)), 'a finished turn is still');
     await setState('blocked');
-    await tabDot('Agent blocked').waitFor();
-    assert(!(await moves(tabDot('Agent blocked'))), 'a blocked mark stays still');
+    await badge('blocked').waitFor();
+    await title.locator('[data-state-shape="success"]').waitFor({ state: 'detached' });
+    assert.equal(await finished.getAttribute('data-state-shape'), 'attention');
+    assert(!(await moves(title)), 'a blocked mark stays still');
     await request('DELETE', 'agent-status');
   });
 
   await step('an error alert stays still', async () => {
     await request('POST', 'notify', { level: 'error', title: 'Failed', body: 'Build failed' });
-    const failed = tabDot('Build failed');
+    const failed = alertDot('error');
     await failed.waitFor();
     assert.equal(await failed.getAttribute('data-state-shape'), 'error');
     await expectStill(page, failed, 'an error');

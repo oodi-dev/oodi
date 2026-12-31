@@ -117,10 +117,7 @@ export function checks(palette: Theme, base?: BaseTheme): Check[] {
   }
   check('segment', tokens['--on-neutral-text-secondary'], states(neutral));
 
-  const inverted = { inverted: token('background-inverted') };
-  check('on inverted', tokens['--on-inverted-text'], inverted);
-  for (const name of ['success', 'warning', 'error', 'accent'])
-    check(`${name} mark on inverted`, tokens[`--on-inverted-${name}`], inverted, 3);
+  check('on inverted', tokens['--on-inverted-text'], { inverted: token('background-inverted') });
 
   check('accent control', token('accent'), surfaces, 3);
   check('control border', token('border-emphasized'), surfaces, 3);

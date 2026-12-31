@@ -15,7 +15,6 @@ import { chatAgents, newChat } from '../lib/chat/agents';
 import type { AgentCli } from '../generated/protocol';
 import { IconButton } from '../ui/Button';
 import { Menu, MenuGroup, MenuItem } from '../ui/Menu';
-import { StateDot } from '../ui/StateDot';
 import { StripTab, TabStrip } from '../ui/TabStrip';
 
 const closeModals = () => {
@@ -50,13 +49,8 @@ export function WindowTabs({
   const { windows, current, choose } = useWindowList(session, send);
   return (
     <TabStrip label="Windows" value={current} onChange={choose} className={className}>
-      {windows.map(({ id, name, zoomed, state }, index) => (
-        <StripTab
-          key={id}
-          value={id}
-          label={`${index} · ${name}${zoomed ? ' ⛶' : ''}`}
-          end={state && <StateDot {...state} />}
-        />
+      {windows.map(({ id, name, zoomed }, index) => (
+        <StripTab key={id} value={id} label={`${index} · ${name}${zoomed ? ' ⛶' : ''}`} />
       ))}
     </TabStrip>
   );

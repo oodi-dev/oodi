@@ -1452,21 +1452,17 @@ try {
       assert.equal(Math.round((await lines()) * 10) / 10, count, `${count} lines`);
     }
   });
-  await step('window tabs keep their status as keyboard focus moves', async () => {
+  await step('window tabs: arrows move the focus and Enter opens', async () => {
     await show('TabStrip');
-    const windows = main.getByRole('group', { name: 'Windows with states' });
+    const windows = main.getByRole('group', { name: 'Many windows' });
     const current = windows.locator('[aria-current="true"]');
     const server = windows.getByRole('button', { name: /server/ });
-    const status = server.getByRole('img', { name: 'blocked' });
-    const color = () => status.evaluate((el) => getComputedStyle(el).color);
-    const blocked = await color();
     await windows.getByRole('button', { name: /logs/ }).focus();
     await page.keyboard.press('ArrowLeft');
     await focused(server);
-    await current.getByRole('img', { name: 'idle' }).waitFor();
+    assert.equal(await current.innerText(), '1 · logs');
     await page.keyboard.press('Enter');
-    await current.getByRole('img', { name: 'blocked' }).waitFor();
-    assert.equal(await color(), blocked);
+    await current.filter({ hasText: '0 · server' }).waitFor();
   });
   await step('tabs: arrows move, Enter opens, and the row scrolls to the open one', async () => {
     await show('Tabs');
