@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import type { Locator, Page } from 'playwright';
 import {
   checkContrast,
+  command,
   engines,
   hasFocus,
   launchBrowser,
@@ -524,6 +525,36 @@ try {
         }, codex);
         await button(header, 'Chat').tap();
         await button(header, 'Terminal').waitFor();
+      });
+      await step(name + ' a split has the zoom line on its chat, not on its terminal', async () => {
+        const line = page.locator('[data-zoom-line]');
+        assert.equal(await line.count(), 0, 'a chat alone in its window has none');
+        const { pane_id } = await api<{ pane_id: string }>('/panes/' + codex + '/split', {
+          direction: 'right',
+          select: false,
+        });
+        await line.waitFor();
+        const show = (chat: boolean) =>
+          page.evaluate(
+            async ({ codex, chat }) => {
+              const { useStore } = await import('/src/state/store.tsx' as string);
+              useStore.getState().toggleChat(codex, chat);
+            },
+            { codex, chat },
+          );
+        await show(false);
+        await page.locator(`[data-pane-id="${codex}"] [data-pane-terminal]:visible`).waitFor();
+        assert.equal(await line.count(), 0);
+        await show(true);
+        await line.waitFor();
+        const session_id = await page.evaluate(async (id) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          const sessions = useStore.getState().allSessions as SessionSnapshot[];
+          return sessions.find((s) => s.windows.some((w) => w.panes.some((p) => p.id === id)))!.id;
+        }, codex);
+        await command(page, { type: 'kill_pane', session_id, pane_id });
+        await line.waitFor({ state: 'detached' });
+        await settled(page);
       });
       await step(name + ' chat prompts fit beside Go to at 320px and on its side', async () => {
         await ready();

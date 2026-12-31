@@ -1089,8 +1089,20 @@ try {
   await command(page, { type: 'swap_pane', session_id, delta: -1 });
   await chatNumber(0);
   await command(page, { type: 'swap_pane', session_id, delta: 1 });
+  const zoomLine = page.locator('[data-zoom-line]');
+  assert.equal(await zoomLine.count(), 0);
   await command(page, { type: 'zoom_pane', session_id, pane_id: claude });
   await chatNumber(1);
+  const [line, zoomed] = await Promise.all(
+    [zoomLine, chatPane].map((el) =>
+      el.evaluate((el) => {
+        const { x, y, width } = el.getBoundingClientRect();
+        return { box: [x, y, width], z: Number(getComputedStyle(el).zIndex) };
+      }),
+    ),
+  );
+  assert.deepEqual(line.box, zoomed.box);
+  assert(line.z > zoomed.z, 'the zoom line shows over the chat');
   await command(page, { type: 'update_config', update: { show_pane_titles: true } });
   await chatNumber(1);
   assert.equal(await chatPane.locator('[data-chat-header] [aria-label="Pane 1"]').count(), 0);
