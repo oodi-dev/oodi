@@ -145,8 +145,8 @@ wasn't failed initializes again once it's ready (`connect` in `lsp.ts`). The bac
 changes settle, publishing them with pushed ones; watches the root for
 registered `didChangeWatchedFiles` globs (`lsp/watch.rs`: never home or above,
 minus what the root's `.gitignore` ignores; on Linux, where each directory
-takes an inotify watch, at most 4096 that Git doesn't ignore), answering the
-registration once the watch runs; turns
+takes an inotify watch, at most 4096 that Git doesn't ignore), answering
+registrations once the watch runs or failed to, or the last one is withdrawn; turns
 `showMessageRequest` and `showDocument` into `lsp_prompt` and
 `lsp_show_document`, which only a focused tab acts on; a prompt waits in each
 tab for focus and an editor in the active pane showing a file of its server

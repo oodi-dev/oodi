@@ -592,6 +592,47 @@ impl Server {
         (secs > 0).then(|| Duration::from_secs(secs))
     }
 
+    fn new(
+        id: u64,
+        name: String,
+        root: PathBuf,
+        config: crate::config::LanguageServerConfig,
+        sandbox: Option<String>,
+    ) -> Self {
+        Self {
+            id,
+            name,
+            root,
+            generation: 0,
+            handle: None,
+            state: ServerState::Starting,
+            message: None,
+            init: None,
+            sync: Sync::default(),
+            buffers: HashSet::new(),
+            seen: HashMap::new(),
+            sockets: HashSet::new(),
+            waiting: Vec::new(),
+            pending: HashMap::new(),
+            next_request: 1,
+            heard: Instant::now(),
+            unresponsive: false,
+            diagnostics: BTreeMap::new(),
+            progress: BTreeMap::new(),
+            crashes: VecDeque::new(),
+            config,
+            sandbox,
+            pull: false,
+            inter_file: false,
+            pulls: HashMap::new(),
+            next_pull: 0,
+            watchers: Vec::new(),
+            root_watch: None,
+            prompts: BTreeMap::new(),
+            next_prompt: 0,
+        }
+    }
+
     fn send(&self, message: Value) {
         if let Some(handle) = &self.handle {
             let _ = handle.tx.send(message);
@@ -600,6 +641,16 @@ impl Server {
 
     fn ready(&self) -> bool {
         self.state == ServerState::Ready
+    }
+
+    /// Watch `watch` started or failed to: answers what registered for it.
+    fn watching(&mut self, watch: u64) {
+        let Some(root_watch) = &mut self.root_watch else {
+            return;
+        };
+        for reply in root_watch.started(watch) {
+            self.send(reply);
+        }
     }
 
     /// The version of a buffer (now at `current`) the server has, if any.
@@ -667,38 +718,7 @@ impl Inner {
                     self.lsp.by_key.insert(key, id);
                     self.lsp.servers.insert(
                         id,
-                        Server {
-                            id,
-                            name,
-                            root,
-                            generation: 0,
-                            handle: None,
-                            state: ServerState::Starting,
-                            message: None,
-                            init: None,
-                            sync: Sync::default(),
-                            buffers: HashSet::new(),
-                            seen: HashMap::new(),
-                            sockets: HashSet::new(),
-                            waiting: Vec::new(),
-                            pending: HashMap::new(),
-                            next_request: 1,
-                            heard: Instant::now(),
-                            unresponsive: false,
-                            diagnostics: BTreeMap::new(),
-                            progress: BTreeMap::new(),
-                            crashes: VecDeque::new(),
-                            config: server_config,
-                            sandbox: target.sandbox.clone(),
-                            pull: false,
-                            inter_file: false,
-                            pulls: HashMap::new(),
-                            next_pull: 0,
-                            watchers: Vec::new(),
-                            root_watch: None,
-                            prompts: BTreeMap::new(),
-                            next_prompt: 0,
-                        },
+                        Server::new(id, name, root, server_config, target.sandbox.clone()),
                     );
                     self.start_server(id, &config.shell);
                     id
@@ -1279,13 +1299,11 @@ impl super::Hub {
         });
     }
 
-    /// The watch a server registered for has begun, or can't.
-    fn lsp_watching(&self, id: u64, generation: u32, reply: Value) {
-        let inner = self.inner.lock().unwrap();
-        if let Some(server) = inner.lsp.servers.get(&id) {
-            if server.generation == generation {
-                server.send(reply);
-            }
+    /// A server's watch started, or failed to.
+    fn lsp_watching(&self, id: u64, watch: u64) {
+        let mut inner = self.inner.lock().unwrap();
+        if let Some(server) = inner.lsp.servers.get_mut(&id) {
+            server.watching(watch);
         }
     }
 
@@ -1606,6 +1624,7 @@ impl Inner {
             }
             "workspace/workspaceFolders" => response(rid, workspace_folders(&server.root)),
             "client/registerCapability" => {
+                let mut watches = false;
                 for registration in params["registrations"].as_array().into_iter().flatten() {
                     if registration["method"] != "workspace/didChangeWatchedFiles" {
                         continue;
@@ -1618,21 +1637,28 @@ impl Inner {
                         .collect();
                     let rid = registration["id"].as_str().unwrap_or_default().to_owned();
                     server.watchers.push((rid, watchers));
+                    watches = true;
                 }
-                if !server.watchers.is_empty() && server.root_watch.is_none() {
+                let reply = response(rid, Value::Null);
+                if !watches {
+                    return Answer::Reply(reply);
+                }
+                if server.root_watch.is_none() {
                     let generation = server.generation;
-                    let reply = response(rid.clone(), Value::Null);
                     server.root_watch = watch::RootWatch::start(
                         &server.root,
-                        // Once answered, the server relies on hearing of every change.
-                        move || super::hub().lsp_watching(id, generation, reply),
+                        move |watch| super::hub().lsp_watching(id, watch),
                         move |changes| super::hub().lsp_files_changed(id, generation, changes),
                     );
-                    if server.root_watch.is_some() {
-                        return Answer::Later;
-                    }
                 }
-                response(rid, Value::Null)
+                // Once answered, the server relies on hearing of every change.
+                match &mut server.root_watch {
+                    Some(watch) => match watch.hold(reply) {
+                        Some(reply) => reply,
+                        None => return Answer::Later,
+                    },
+                    None => reply,
+                }
             }
             "client/unregisterCapability" => {
                 // The spec's spelling.
@@ -1641,7 +1667,11 @@ impl Inner {
                     server.watchers.retain(|(rid, _)| rid != gone);
                 }
                 if server.watchers.is_empty() {
-                    server.root_watch = None;
+                    if let Some(watch) = server.root_watch.take() {
+                        for reply in watch.stop() {
+                            server.send(reply);
+                        }
+                    }
                 }
                 response(rid, Value::Null)
             }
@@ -1800,6 +1830,89 @@ impl Inner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Tasks run only while the test awaits, so a watch hasn't started before.
+    #[tokio::test]
+    async fn registrations_are_answered_once_the_watch_runs() {
+        const ID: u64 = u64::MAX;
+        let root = std::env::temp_dir().join(format!("oodi-lsp-watch-{}", Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        let hub = super::super::hub();
+        let (tx, mut sent) = tokio::sync::mpsc::unbounded_channel();
+        let (stop, _stopped) = tokio::sync::oneshot::channel();
+        let mut server = Server::new(
+            ID,
+            "watch-test".into(),
+            root.clone(),
+            Default::default(),
+            None,
+        );
+        server.handle = Some(process::Handle { tx, stop });
+        hub.inner.lock().unwrap().lsp.servers.insert(ID, server);
+        // Whether it is answered at once.
+        let ask = |rid: u64, method: &str, params: Value| {
+            let mut inner = hub.inner.lock().unwrap();
+            match inner.answer_server(ID, method, json!(rid), &params) {
+                Answer::Reply(reply) => {
+                    assert_eq!(reply["id"], rid);
+                    true
+                }
+                _ => false,
+            }
+        };
+        let register = |rid: u64| {
+            ask(
+                rid,
+                "client/registerCapability",
+                json!({ "registrations": [{
+                    "id": format!("w{rid}"),
+                    "method": "workspace/didChangeWatchedFiles",
+                    "registerOptions": { "watchers": [{ "globPattern": "**/*.rs" }] },
+                }] }),
+            )
+        };
+        let unregister = |rid: u64, watch: u64| {
+            ask(
+                rid,
+                "client/unregisterCapability",
+                json!({ "unregisterations": [{ "id": format!("w{watch}") }] }),
+            )
+        };
+
+        // Withdrawn while the watch starts, both are answered.
+        assert!(!register(1) && !register(2));
+        assert!(unregister(3, 1));
+        assert!(sent.try_recv().is_err(), "another registration needs it");
+        assert!(unregister(4, 2));
+        assert_eq!(sent.try_recv().unwrap()["id"], 1);
+        assert_eq!(sent.try_recv().unwrap()["id"], 2);
+
+        // Its replacement answers both once it runs, not for another watch.
+        assert!(!register(5) && !register(6));
+        hub.lsp_watching(ID, u64::MAX);
+        assert!(sent.try_recv().is_err());
+        for rid in [5, 6] {
+            let reply = tokio::time::timeout(Duration::from_secs(10), sent.recv()).await;
+            assert_eq!(reply.unwrap().unwrap()["id"], rid);
+        }
+        assert!(register(7), "it runs");
+        assert!(sent.try_recv().is_err());
+
+        // One that can't start answers too.
+        for (rid, watch) in [(8, 5), (9, 6), (10, 7)] {
+            assert!(unregister(rid, watch));
+        }
+        let missing = root.join("missing");
+        let mut inner = hub.inner.lock().unwrap();
+        inner.lsp.servers.get_mut(&ID).unwrap().root = missing;
+        drop(inner);
+        assert!(!register(11));
+        let reply = tokio::time::timeout(Duration::from_secs(10), sent.recv()).await;
+        assert_eq!(reply.unwrap().unwrap()["id"], 11);
+
+        hub.inner.lock().unwrap().lsp.servers.remove(&ID);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn diagnostics_carry_their_sources_versions() {

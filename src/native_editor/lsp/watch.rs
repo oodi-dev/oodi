@@ -2,6 +2,7 @@
 //! against changes under its root.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use notify::{EventKind, RecursiveMode, Watcher as _};
@@ -131,6 +132,10 @@ const MAX_DIRS: usize = 4096;
 /// Watches a server's root while it has watchers; changes go to `on_change`.
 pub struct RootWatch {
     task: tokio::task::AbortHandle,
+    /// Tells it from the watches before and after it.
+    id: u64,
+    /// Until it starts or fails to: replies to the registrations it is for.
+    starting: Option<Vec<Value>>,
 }
 
 impl Drop for RootWatch {
@@ -248,25 +253,24 @@ pub(super) fn too_broad(root: &Path) -> bool {
 }
 
 impl RootWatch {
-    /// Starts watching in the background, and calls `on_started` once it does or fails to.
+    /// Starts watching in the background, and calls `on_started` with the
+    /// watch's ID once it does or fails to.
     pub fn start(
         root: &Path,
-        on_started: impl FnOnce() + Send + 'static,
+        on_started: impl FnOnce(u64) + Send + 'static,
         on_change: impl Fn(Vec<(PathBuf, u8)>) + Send + 'static,
     ) -> Option<Self> {
         if too_broad(root) {
             tracing::info!("not watching {}", root.display());
             return None;
         }
+        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let root = root.to_path_buf();
         let task = tokio::spawn(async move {
             let (tx, mut rx) = mpsc::unbounded_channel::<(PathBuf, u8)>();
-            let started = tokio::task::spawn_blocking(move || {
-                let watching = Watching::start(root, tx);
-                on_started();
-                watching
-            })
-            .await;
+            let started = tokio::task::spawn_blocking(move || Watching::start(root, tx)).await;
+            on_started(id);
             #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
             let Ok(Some(mut watching)) = started
             else {
@@ -304,7 +308,34 @@ impl RootWatch {
         });
         Some(Self {
             task: task.abort_handle(),
+            id,
+            starting: Some(Vec::new()),
         })
+    }
+
+    /// Keeps `reply` until the watch has started or failed to; gives it back
+    /// if it has.
+    pub fn hold(&mut self, reply: Value) -> Option<Value> {
+        match &mut self.starting {
+            Some(replies) => {
+                replies.push(reply);
+                None
+            }
+            None => Some(reply),
+        }
+    }
+
+    /// Watch `id` started or failed to. Returns the replies to send.
+    pub fn started(&mut self, id: u64) -> Vec<Value> {
+        if self.id != id {
+            return Vec::new();
+        }
+        self.starting.take().unwrap_or_default()
+    }
+
+    /// Stops watching. Returns the replies still held.
+    pub fn stop(mut self) -> Vec<Value> {
+        self.starting.take().unwrap_or_default()
     }
 }
 
