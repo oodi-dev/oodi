@@ -23,7 +23,8 @@ use crate::AppState;
 #[derive(Deserialize)]
 pub struct ControlQuery {
     deflate: Option<String>,
-    /// The browser's system color mode, so the first config already matches it.
+    /// The browser's system color mode, so the first config already matches it
+    /// unless another client was focused last.
     color_mode: Option<ColorMode>,
 }
 
@@ -47,10 +48,14 @@ pub async fn handle(
     })
 }
 
-/// Record a browser's system color mode and broadcast the config if the shown
+/// Record a client's system color mode and broadcast the config if the shown
 /// color scheme changed.
-fn set_system_color_mode(mgr: &mut crate::session::manager::SessionManager, mode: ColorMode) {
-    if let Some(config) = mgr.set_system_color_mode(mode) {
+fn set_system_color_mode(
+    mgr: &mut crate::session::manager::SessionManager,
+    client: u32,
+    mode: ColorMode,
+) {
+    if let Some(config) = mgr.set_system_color_mode(client, mode) {
         let json = serde_json::to_string(&ServerMessage::Config {
             config: Box::new(config.clone()),
         })
@@ -234,10 +239,10 @@ async fn handle_socket(
     let (mut ws_tx, mut ws_rx) = socket.split();
     let encoding = super::compression::Encoding::new(query.deflate.as_deref(), relayed);
     let mut mgr = state.clone().write_owned().await;
-    if let Some(mode) = query.color_mode {
-        set_system_color_mode(&mut mgr, mode);
-    }
     let client = mgr.register_client();
+    if let Some(mode) = query.color_mode {
+        set_system_color_mode(&mut mgr, client, mode);
+    }
     // Keep another tab's color change behind this tab's first config.
     let (mut events, initial) = snapshot(tokio::sync::OwnedRwLockWriteGuard::downgrade(mgr)).await;
     let off = crate::surfaces::Off::client(relayed);
@@ -314,7 +319,7 @@ async fn handle_socket(
                     Ok(())
                 }
                 Ok(ClientMessage::SystemColorMode { mode }) => {
-                    set_system_color_mode(&mut *state.write().await, mode);
+                    set_system_color_mode(&mut *state.write().await, client, mode);
                     Ok(())
                 }
                 Ok(ClientMessage::WidgetShown { id }) => {
@@ -1241,6 +1246,7 @@ pub(crate) enum ClientMessage {
     /// This client's window gained focus, so it now shows OS notifications.
     FocusClient,
     /// The browser's system color mode, shown while `appearance` is `auto`.
+    /// Ignored while another client is the last focused one.
     SystemColorMode {
         mode: ColorMode,
     },

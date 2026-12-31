@@ -70,6 +70,60 @@ async fn concurrent_control_tabs_start_with_their_own_color_mode() {
     }
 }
 
+/// Skips to the next config.
+async fn shown_mode(client: &mut Client) -> Value {
+    loop {
+        let frame = next(client).await;
+        let compressed = frame.is_binary();
+        let message = decode(frame, compressed);
+        if message["type"] == "config" {
+            return message["config"]["color_mode"].clone();
+        }
+    }
+}
+
+async fn command(client: &mut Client, json: &str) {
+    client.send(Frame::text(json.to_owned())).await.unwrap();
+    loop {
+        let frame = next(client).await;
+        let compressed = frame.is_binary();
+        let message = decode(frame, compressed);
+        assert_ne!(message["type"], "config", "{json}");
+        if message["type"] == "command_result" {
+            assert!(message["error"].is_null(), "{message}");
+            return;
+        }
+    }
+}
+
+#[tokio::test]
+async fn background_control_clients_keep_the_focused_color_mode() {
+    let (_state, url, _) = server(false).await;
+    let connect = |mode: &str| connect_async(format!("{url}/control?color_mode={mode}"));
+    let light = r#"{"type":"system_color_mode","mode":"light"}"#;
+    let (mut focused, _) = connect("dark").await.unwrap();
+    assert_eq!(shown_mode(&mut focused).await, "dark");
+    command(&mut focused, r#"{"type":"focus_client"}"#).await;
+
+    let (mut background, _) = connect("light").await.unwrap();
+    assert_eq!(shown_mode(&mut background).await, "dark");
+    command(&mut background, light).await;
+    // Broadcasts go before the reply, so none reached the focused client.
+    command(&mut focused, r#"{"type":"ping"}"#).await;
+
+    focused.send(Frame::text(light)).await.unwrap();
+    assert_eq!(shown_mode(&mut focused).await, "light");
+    assert_eq!(shown_mode(&mut background).await, "light");
+
+    command(&mut background, r#"{"type":"focus_client"}"#).await;
+    background
+        .send(Frame::text(r#"{"type":"system_color_mode","mode":"dark"}"#))
+        .await
+        .unwrap();
+    assert_eq!(shown_mode(&mut background).await, "dark");
+    assert_eq!(shown_mode(&mut focused).await, "dark");
+}
+
 #[tokio::test]
 async fn control_initial_broadcasts_and_reconnect() {
     for relay in [false, true] {

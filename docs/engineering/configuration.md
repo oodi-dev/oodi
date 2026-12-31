@@ -28,8 +28,10 @@ line's most severe diagnostic after it, leaving out hints.
 
 There are dark and light schemes. `appearance` (`auto`, `dark`, `light`)
 picks the shown one; `auto` uses the system color mode browsers report
-(`?color_mode=` on `/ws/control`, then `system_color_mode` on change and focus;
-last report wins), held in `SessionManager` and passed to `resolve_binds`. The
+(`?color_mode=` on `/ws/control`, then `system_color_mode` on change and focus),
+held in `SessionManager` and passed to `resolve_binds`. Only the last focused
+client's reports count, or any client's while there is none, so a background
+browser can't change the scheme. Clients send `focus_client` first on focus. The
 shown variant is shared server state, like the theme PTY color queries answer.
 `ClientConfig` carries `theme`/`color_palette` for it, its `color_mode`, and
 both `dark_theme`/`light_theme` for previews and the first-paint cache.

@@ -17,8 +17,8 @@ colors-dark = "catppuccin-mocha"   # ~/.config/oodi/colors/catppuccin-mocha.yaml
 colors-light = "catppuccin-latte"  # ~/.config/oodi/colors/catppuccin-latte.yaml
 ```
 
-`"auto"` follows the system setting of the client that connected or was
-focused last. Clients and programs in panes see the same scheme. The sidebar's appearance
+`"auto"` follows the system setting of the client you focused last, or of any
+client that connects while there is none. Clients and programs in panes see the same scheme. The sidebar's appearance
 button and `choose-appearance` switch it until the next restart or config reload.
 
 In [team mode](../configuration/index.md#team-display-preferences), Auto
