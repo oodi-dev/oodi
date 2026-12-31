@@ -156,10 +156,10 @@ the command again to update it.
 
 The state appears as a badge on the pane. `done` becomes `idle` once you
 view the pane. Work an agent leaves running between turns, such as Claude
-Code's background shells, is shown beside the state. An agent at its prompt with such work is
-**waiting**, since it starts again by itself once the work ends: `waiting on
-2 shells, 1 monitor`. `oodi wait` and `wait_for_agent` keep waiting through
-it.
+Code's background shells, is shown beside the state. An agent at its prompt
+with such work is **waiting**, since it starts again by itself once the work
+ends: `waiting on 2 shells, 1 monitor`. `oodi wait` and `wait_for_agent` keep
+waiting through it.
 
 ## Side nav and pages
 

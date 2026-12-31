@@ -143,7 +143,7 @@ describe('the ends of the bar', () => {
   });
 
   test('the session, the system marker and the links leave the current window its number, marks and focus ring', () => {
-    const zoomed: WindowLabel[] = [
+    const mixed: WindowLabel[] = [
       { text: '0 · planner', number: 1, marks: ['zoom'] },
       { text: '1 · logs', number: 1 },
       { text: '10 · tests', number: 2, marks: ['zoom'] },
@@ -152,12 +152,12 @@ describe('the ends of the bar', () => {
     for (let cols = 160; cols < 260; cols++)
       for (const session of names)
         for (const system of [true, false])
-          for (const [active, label] of zoomed.entries()) {
-            const at = fit(cols, active, { session, system, windows: zoomed });
+          for (const [active, label] of mixed.entries()) {
+            const at = fit(cols, active, { session, system, windows: mixed });
             const end = 1 + labelWidth(at.session) + (at.system ? labelWidth({ text: 'system' }) : 0);
             expect(end).toBeLessThan(at.left);
             for (const focus of [null, 0, 1, 2]) {
-              const items = ring(zoomed, active, { left: at.left, right: at.right, middle: cols >> 1 }, focus);
+              const items = ring(mixed, active, { left: at.left, right: at.right, middle: cols >> 1 }, focus);
               const own = items.find(({ slot }) => !slot)!;
               expect(own.label.text.slice(0, label.number)).toBe(label.text.slice(0, label.number));
               expect(own.label.marks).toEqual(label.marks);
@@ -170,7 +170,7 @@ describe('the ends of the bar', () => {
               expect(own.x + own.width + 1).toBeLessThanOrEqual(at.prefix);
             }
           }
-    const narrow = fit(169, 0, { session: names[1], system: true, windows: zoomed.slice(0, 1) });
+    const narrow = fit(169, 0, { session: names[1], system: true, windows: mixed.slice(0, 1) });
     expect(narrow.system).toBeTrue();
     expect(narrow.session.text).toMatch(/^E.*…$/);
   });

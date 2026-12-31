@@ -63,7 +63,7 @@ try {
   await command(page, { type: 'update_config', update: { show_pane_titles: true } });
   const title = page.locator('[data-pane-title-bar]');
   const badge = (state: string) =>
-    title.getByText(state, { exact: true }).locator('xpath=ancestor-or-self::*[.//*[@data-state-shape]][1]').locator('[data-state-shape]');
+    title.locator('[data-color]', { has: page.getByText(state, { exact: true }) }).locator('[data-state-shape]');
   const alertDot = (level: string) => title.getByRole('img', { name: `${level} notification` });
 
   await step('a working agent has a steady gray dot on its pane', async () => {

@@ -264,7 +264,7 @@ export function colorTokens(source: Theme, scheme?: BaseTheme | null): Tokens {
     tokens[`--color-text-${name}`] = text;
     tokens[`--color-icon-${name}`] = text;
   }
-  // The selected block of a dot display has the text's color. This is what shows on it.
+  // Text on the selected block of a dot display, which has the text's color.
   tokens['--on-inverted-text'] = readableColor(background, foreground);
   // A segmented control's options: secondary text on a neutral fill, also hovered and pressed.
   tokens['--on-neutral-text-secondary'] = readableColor(TEXT[mode].secondary, states(neutral));
