@@ -1,5 +1,6 @@
 /** Run with `just test-browser-files resources-browser-test.ts`. */
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createServer, type AddressInfo } from 'node:net';
 import type { Page, WebSocketRoute } from 'playwright';
 import {
@@ -989,7 +990,7 @@ try {
     await new Promise<void>((resolve) => free.listen(0, '127.0.0.1', resolve));
     const { port } = free.address() as AddressInfo;
     await new Promise((resolve) => free.close(resolve));
-    // Outside panes: this listener, and a process to refuse a signal to.
+    // Outside panes.
     const own = createServer();
     await new Promise<void>((resolve) => own.listen(0, '127.0.0.1', resolve));
     await api('POST', `/panes/${lone}/input`, {
@@ -1017,10 +1018,24 @@ try {
     assert(!sent.includes('resources-browser-test'), 'no command line from outside panes');
     assert(!sent.includes(`"local_port":${(own.address() as AddressInfo).port},`), 'no port from outside panes');
 
-    const started = Number(first.sampled_at) - 5;
-    upstream!.send(JSON.stringify({ type: 'kill', pid: process.pid, start_time: started, signal: 'term' }));
-    await poll(() => frames.some((frame) => frame.type === 'kill_result'));
-    assert.equal(frames.find((frame) => frame.type === 'kill_result')!.success, false);
+    // Its start time is known to a few seconds, and a wrong one gets another refusal.
+    const outsider = spawn('sleep', ['60'], { stdio: 'ignore' });
+    try {
+      const now = Math.floor(Date.now() / 1000);
+      const reused = 'Process no longer exists (PID was reused)';
+      let answer: string | undefined = reused;
+      for (let start = now - 3; start <= now + 3 && answer === reused; start++) {
+        const results = () => frames.filter((frame) => frame.type === 'kill_result');
+        const before = results().length;
+        upstream!.send(JSON.stringify({ type: 'kill', pid: outsider.pid, start_time: start, signal: 'kill' }));
+        await poll(() => results().length > before);
+        answer = results().at(-1)!.message;
+      }
+      assert.equal(answer, 'Refusing to signal a process outside panes');
+      assert.equal(outsider.exitCode ?? outsider.signalCode, null);
+    } finally {
+      outsider.kill();
+    }
 
     // A lost frame starts over with a snapshot, ports included.
     frames.length = 0;
