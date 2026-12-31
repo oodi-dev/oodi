@@ -20,7 +20,7 @@ export const progressOff = colorOf('remaining');
 /** A segment's first column and the one after its last. */
 export type Segment = readonly [start: number, end: number];
 
-function segmentDots([start, end]: Segment) {
+export function segmentDots([start, end]: Segment) {
   const dots: Dot[] = [];
   for (let x = start; x < end; x++) for (let y = 0; y < PROGRESS_ROWS; y++) dots.push([x, y]);
   return dots;

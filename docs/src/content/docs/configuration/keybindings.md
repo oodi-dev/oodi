@@ -97,7 +97,7 @@ are unbound.
 
 Lowercase keys go to a page, uppercase ones create something. The pages are
 shared actions: they have these keys only on pages, and setting one
-in `[keys]` moves it in windows too.
+in `[keys]` moves it in windows too. `r` for Resources works in both.
 
 | Key                     | Action                                 |
 | ----------------------- | -------------------------------------- |
@@ -123,12 +123,13 @@ These are set in `[keys]` and work in windows and on pages.
 | Key                     | Action                                 |
 | ----------------------- | -------------------------------------- |
 | `a`                     | `toggle-page` (the last page, and back) |
+| `r`                     | `page-resources` (the [Resources page](../features/resources.md)) |
 | `C` `s`                 | `new-session`, `go-to`                 |
 | `Backspace` `>`         | `parent` (up a level), `session-menu` (open the [session menu](../agents/index.md#sessions) in a desktop window) |
 | `(` `)` `L`             | `prev-session`, `next-session`, `last-session` |
 | `?` `:`                 | `list-keys`, `command-palette`         |
 
-The pages (`page-needs-you`, `page-epics`, `page-tasks`,
+The other pages (`page-needs-you`, `page-epics`, `page-tasks`,
 `page-workspaces`, `page-live`, `page-usage`) are unbound in windows.
 `page-sessions` and `return-to-window` both return from a page to the last
 session's active window. Both are unbound by default, as are

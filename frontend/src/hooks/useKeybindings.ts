@@ -881,7 +881,8 @@ export function runAction(
     case 'page-tasks':
     case 'page-workspaces':
     case 'page-live':
-    case 'page-usage': {
+    case 'page-usage':
+    case 'page-resources': {
       // A page's own key goes back to its list; another page's restores what that page showed.
       const page = action.slice('page-'.length) as PageName;
       const route = parsePagePath(window.location.pathname);

@@ -431,6 +431,8 @@ describe("a phone's places", () => {
 
   test('keep links to Needs you and filtered lists', () => {
     expect(phoneRoute('/needs-you', '')).toBe('/');
+    // Not on phones.
+    expect(phoneRoute('/resources', '')).toBe('/');
     expect(phoneRoute('/needs-you', '?filter=E44')).toBe('/epics/44');
     expect(phoneRoute('/tasks', '?filter=two+words')).toBe(findPath('two words'));
     expect(phoneRoute('/find/', '?words=alpha')).toBe('/find?words=alpha');

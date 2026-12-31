@@ -3,7 +3,7 @@ import type { SessionState } from '../state/types';
 import { getSessionMruOrder } from '../state/sessionMru';
 
 /** The pages (`PagesView`), in nav order, each at `/<page>`; Tasks is the default. */
-export const PAGES = ['needs-you', 'epics', 'tasks', 'workspaces', 'live', 'usage'] as const;
+export const PAGES = ['needs-you', 'epics', 'tasks', 'workspaces', 'live', 'usage', 'resources'] as const;
 export type PageName = (typeof PAGES)[number];
 
 export interface PageRoute {
@@ -21,11 +21,11 @@ export const isPagePath = (pathname: string) => (PAGES as readonly string[]).inc
 
 /** The page and task, epic, or workspace a page path shows; null for other paths and unknown ones. */
 export function parsePagePath(pathname: string): PageRoute | null {
-  const match = /^\/(needs-you|epics|tasks|workspaces|live|usage)(?:\/(\d+))?\/?$/.exec(pathname);
+  const match = /^\/(needs-you|epics|tasks|workspaces|live|usage|resources)(?:\/(\d+))?\/?$/.exec(pathname);
   if (!match) return null;
   const page = match[1] as PageName;
   const id = match[2] !== undefined ? Number(match[2]) : null;
-  if (id !== null && (page === 'live' || page === 'usage')) return null;
+  if (id !== null && (page === 'live' || page === 'usage' || page === 'resources')) return null;
   return {
     page,
     taskId: page === 'tasks' || page === 'needs-you' ? id : null,
@@ -55,6 +55,7 @@ export const PAGE_TITLES: Record<PageName, string> = {
   workspaces: 'Workspaces',
   live: 'Live agents',
   usage: 'Usage',
+  resources: 'Resources',
 };
 
 // The path each page showed last in this browser tab, so going back restores its task, epic, or workspace.

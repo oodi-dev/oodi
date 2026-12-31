@@ -162,6 +162,7 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # next-pane = "o"
 # next-session = ")"
 # next-window = "n"
+# page-resources = "r"
 # parent = "Backspace"
 # paste-clipboard = "]"
 # prev-session = "("

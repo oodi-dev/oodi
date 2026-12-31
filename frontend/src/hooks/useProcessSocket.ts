@@ -12,7 +12,10 @@ import { useProcessStore } from '../state/processStore';
 
 const RECONNECT_MS = 2000;
 
-export function useProcessSocket() {
+const toStore = (snapshot: ProcessSnapshot) => useProcessStore.getState().setSnapshot(snapshot);
+
+/** Reads processes while mounted. `publish` gets each complete sample and must be stable. */
+export function useProcessSocket(publish: (snapshot: ProcessSnapshot) => void = toStore) {
   const socketRef = useRef<WebSocket | null>(null);
   const [state, setState] = useState<ConnectionState>('connecting');
 
@@ -30,7 +33,7 @@ export function useProcessSocket() {
           const message = JSON.parse(event.data) as ProcessServerMessage;
           if (message.type === 'snapshot' || message.type === 'delta') {
             snapshot = applyProcessFrame(snapshot, message);
-            useProcessStore.getState().setSnapshot(snapshot);
+            publish(snapshot);
             setState('connected');
           } else if (message.type === 'kill_result') {
             useStore.getState().showToast(message.message, message.success ? 'success' : 'error');
@@ -55,12 +58,12 @@ export function useProcessSocket() {
       socketRef.current?.close();
       socketRef.current = null;
     };
-  }, []);
+  }, [publish]);
 
   const sendKill = useCallback((pid: number, startTime: number, signal: ProcessSignal) => {
     const ws = socketRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) {
-      useStore.getState().showToast('Process viewer is not connected', 'error');
+      useStore.getState().showToast('Reconnecting… The signal was not sent.', 'error');
       return;
     }
     const request: ProcessKillRequest = { type: 'kill', pid, start_time: startTime, signal };

@@ -67,6 +67,7 @@
   "recent-browser-test.ts": 52,
   "reliability-test.ts": 27,
   "report-tasks-browser-test.ts": 46,
+  "resources-browser-test.ts": 13,
   "root-keys-browser-test.ts": 33,
   "sandbox-browser-test.ts": 59,
   "sessions-browser-test.ts": 42,

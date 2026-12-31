@@ -5,7 +5,9 @@ sidebar:
 ---
 
 `<prefix> + t` opens the process viewer. Use it to find the process holding a
-port or check CPU, memory, and disk usage by session, window, or pane.
+port or check CPU, memory, and disk usage by session, window, or pane. The
+[Resources page](resources.md) shows the same by what uses it, with the last
+minute.
 
 ![The process viewer scoped to one session: its processes on the left, and per-pane usage with a listening port on the right](../../../assets/screenshots/process-viewer-dark.png)
 ![The process viewer scoped to one session: its processes on the left, and per-pane usage with a listening port on the right](../../../assets/screenshots/process-viewer-light.png)

@@ -22,11 +22,12 @@ means the sequence you used in step 1.
 ![An oodi window split into three panes, with the sidebar on the left and the location bar on top](../../../assets/screenshots/panes-light.png)
 
 The [side nav](../agents/index.md#side-nav-and-pages) starts with **Go
-to** and **Commands**. Below them are six pages, **Needs you**, **Epics**,
-**Tasks**, **Workspaces**, **Live agents**, and **Usage**. **Sessions**
-returns to your last session's active window in this tab. **Recent** lists
-your latest epics, tasks, workspaces, and windows. A window shows its
-session first, as in `oodi:main`.
+to** and **Commands**. Below them are seven pages, **Needs you**, **Epics**,
+**Tasks**, **Workspaces**, **Live agents**, **Usage**, and
+[**Resources**](../features/resources.md). **Sessions** returns to your last
+session's active window in this tab. **Recent** lists your latest epics,
+tasks, workspaces, and windows. A window shows its session first, as in
+`oodi:main`.
 
 The meters at the bottom of the nav show the server's CPU, memory, disk,
 and network use. Hover or tap a meter for details. The memory meter shows
@@ -151,6 +152,7 @@ again or press Esc twice quickly.
 | `<prefix> + e`   | [Editor](../features/editors.md)                         |
 | `<prefix> + b`   | [Browser](../features/browser.md)                        |
 | `<prefix> + t`   | [Process and port viewer](../features/process-viewer.md) |
+| `<prefix> + r`   | [Resources](../features/resources.md): what each session uses |
 | `<prefix> + a`   | The [page](../agents/index.md#side-nav-and-pages) you showed last, such as [tasks](../agents/tasks.md), and back |
 | `<prefix> + A`   | [New chat](../agents/chat.md) in a pane beside this one  |
 

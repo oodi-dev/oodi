@@ -7,13 +7,15 @@ import { CutOff, isText } from './CutOff';
 export interface TableProps extends ComponentProps<'table'> {
   /** Lines between the rows. */
   divided?: boolean;
+  /** Rounds the rows' ends, where the table has space beside it. */
+  rounded?: boolean;
 }
 
 /**
  * A table as wide as its container, or as its columns need. It never scrolls by itself: put it in a
  * `ScrollArea`. Name it with `aria-label`, or `aria-labelledby` and its heading.
  */
-export function Table({ divided = false, className, ...props }: TableProps) {
+export function Table({ divided = false, rounded = false, className, ...props }: TableProps) {
   return (
     <table
       className={cn(
@@ -21,6 +23,7 @@ export function Table({ divided = false, className, ...props }: TableProps) {
         'w-full border-separate border-spacing-0 text-start type-body text-primary',
         // Only its own rows, not those of a table in it.
         divided && '[&>tbody>tr>*]:border-t [&>tbody>tr>*]:border-border',
+        rounded && '[&>tbody>tr>*:first-child]:rounded-s-md [&>tbody>tr>*:last-child]:rounded-e-md',
         className,
       )}
       {...props}

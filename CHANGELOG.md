@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- The **Resources** page (`<prefix> + r`) shows CPU, memory, disk and ports by
+  session, window, pane and process, with the last minute of each. Go to what
+  uses them, or terminate a process
+  ([T571](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A571-resources-page)).
 - Use the **Sandbox** command to see, start, stop or delete the Multipass
   sandbox. A notification says when it stops answering
   ([T569](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A569-dot-matrix-top-bar)).

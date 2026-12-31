@@ -81,6 +81,8 @@ const groups = new Map<string, string[]>([
       'MeterRow',
       'Timeline',
       'RunningTotalChart',
+      'UsageBar',
+      'HistoryPlot',
       'Table',
       'ListRow',
       'AgentRow',

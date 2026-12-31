@@ -17,7 +17,15 @@ import { Tab, TabList, TabPanel, Tabs } from '../ui/Tabs';
 import { Heading, Text } from '../ui/Text';
 
 /** The page actions. */
-const PAGE_ACTIONS = ['page-needs-you', 'page-epics', 'page-tasks', 'page-workspaces', 'page-live', 'page-usage'];
+const PAGE_ACTIONS = [
+  'page-needs-you',
+  'page-epics',
+  'page-tasks',
+  'page-workspaces',
+  'page-live',
+  'page-usage',
+  'page-resources',
+];
 
 /** Ordered keybinding-help sections, each matching a set of action names. */
 export const KEY_SECTIONS: { title: string; actions: string[] }[] = [
