@@ -1903,9 +1903,10 @@ mod tests {
             assert!(unregister(rid, watch));
         }
         let missing = root.join("missing");
-        let mut inner = hub.inner.lock().unwrap();
-        inner.lsp.servers.get_mut(&ID).unwrap().root = missing;
-        drop(inner);
+        {
+            let mut inner = hub.inner.lock().unwrap();
+            inner.lsp.servers.get_mut(&ID).unwrap().root = missing;
+        }
         assert!(!register(11));
         let reply = tokio::time::timeout(Duration::from_secs(10), sent.recv()).await;
         assert_eq!(reply.unwrap().unwrap()["id"], 11);
