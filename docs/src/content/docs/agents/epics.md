@@ -372,10 +372,18 @@ own pane, so only you apply what it did; agents may start one.
 Each epic gets a session of its own, **E3** for epic 3, where its
 compactions open their windows. Its **docs** window, in the epic's folder,
 holds the editor its page shows, so the files you open there show over that
-window too, and the other browser tabs see the same ones. It is a system
-session: oodi creates it
-when something needs it and kills it, with every window in it, when you
-delete the epic. **Go to** lists system sessions last, marked **system**.
+window too, and the other browser tabs see the same ones. oodi creates
+this system session when you first need it.
+
+Closing the epic removes the session unless a program is running in any
+window, a popup is open, a pane holds output saved by `--keep-open`,
+or the native editor has unsaved changes in the epic's folder.
+Opening a closed epic's doc creates the session again.
+At the next start or upgrade, oodi removes closed epics' sessions if the
+same checks pass. Deleting an epic always removes its session and every
+window in it.
+
+**Go to** lists system sessions last, marked **system**.
 `<prefix> + (` and `<prefix> + )` skip them. Open one from **Go to** or
 with **Open window**. Its session menu leaves out **Rename**.
 
