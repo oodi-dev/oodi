@@ -213,6 +213,7 @@ export async function checkAgents(source: Page, name: string, pane: string, shel
     ],
   });
   const allow = button('Allow once');
+  const bash = asking.getByText('Bash cd web cargo test', { exact: true });
   const pick = button('Amber Warm');
   await step(name + ': only a simple chat choice can be answered here', async () => {
     const count = sockets.length;
@@ -256,7 +257,7 @@ export async function checkAgents(source: Page, name: string, pane: string, shel
     }
     show(permit, question(q));
     await asking.getByText(/1 more after this/).waitFor();
-    await asking.getByText('Bash cd web cargo test', { exact: true }).waitFor();
+    await bash.waitFor();
     assert(await allow.isDisabled());
     assert.equal(await pick.count(), 0);
     await allow.tap();
@@ -275,7 +276,7 @@ export async function checkAgents(source: Page, name: string, pane: string, shel
   });
   await step(name + ': holding Space cannot bypass the wait or approve a replacement request', async () => {
     show(permit);
-    await allow.waitFor();
+    await bash.waitFor();
     await allow.focus();
     assert(await allow.isDisabled());
     await page.keyboard.down('Space');
@@ -295,7 +296,8 @@ export async function checkAgents(source: Page, name: string, pane: string, shel
   await step(name + ': losing a request or connection during a press', async () => {
     await page.setViewportSize({ width: 320, height: 568 });
     show(permit);
-    await asking.getByText(/cd web/).waitFor();
+    // The previous request has the same detail but a different title.
+    await bash.waitFor();
     for (const replace of [true, false]) {
       await poll(() => allow.isEnabled());
       await allow.scrollIntoViewIfNeeded();

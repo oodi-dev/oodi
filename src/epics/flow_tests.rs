@@ -1070,24 +1070,33 @@ async fn a_popup_keeps_the_docs_session_even_before_it_starts() {
     let pane = control::docs_pane(&state, id).await.unwrap();
     let popup = Uuid::new_v4();
     let spawn = Spawn {
-        command: PopupCommand::Exec(vec!["sleep".into(), "30".into()]),
+        command: PopupCommand::Exec(vec!["/bin/sleep".into(), "30".into()]),
         env: None,
     };
     popup::open(&mut *state.write().await, pane, popup, spawn, None, None).unwrap();
     close_epic(&state, id).await;
     let mut mgr = state.write().await;
     assert!(mgr.popups.contains(popup));
+    assert!(mgr.find_pty(popup).unwrap().runs_command());
     #[cfg(unix)]
     {
         let pty = mgr.find_pty_mut(popup).unwrap();
         pty.ensure_spawned(80, 24).unwrap();
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            while pty.foreground_program().is_none() {
+            while pty.foreground_program().as_deref() != Some("sleep") {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
         })
         .await
         .unwrap();
+        let checked = super::session::inspect(&mgr, id).unwrap();
+        assert!(
+            checked
+                .programs
+                .iter()
+                .any(|p| p.pane_id == popup && p.program == "Popup · sleep"),
+            "{checked:?}"
+        );
     }
     super::drop_closed_sessions(&mut mgr).await;
     assert!(mgr.find_pane(pane).is_some());

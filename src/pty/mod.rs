@@ -514,6 +514,7 @@ impl PtyHandle {
     pub fn with_popup(mut self, pane: Uuid, spawn: crate::popup::Spawn) -> Self {
         self.env_pane = pane;
         self.command = Some(spawn);
+        self.runs_command = true;
         self
     }
 
