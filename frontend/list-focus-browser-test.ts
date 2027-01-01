@@ -185,16 +185,29 @@ try {
       await task.waitFor();
       await page.emulateMedia({ forcedColors: 'active' });
       await page.keyboard.press('Shift');
-      await button.focus();
       const ring = (item: Locator, pseudo: string | null = null) => item.evaluate((el, pseudo) => {
         const style = getComputedStyle(el, pseudo);
         return [style.outlineStyle, style.outlineWidth, style.outlineOffset];
       }, pseudo);
+      await view.focus();
+      assert.deepEqual(await ring(task), ['solid', '2px', '-2px']);
+      await button.focus();
       assert.deepEqual(await ring(task), ['solid', '2px', '-2px']);
       await detail.focus();
       assert.deepEqual(await ring(detail, '::after'), ['solid', '2px', '-2px']);
+      assert.deepEqual(await ring(task), ['dashed', '2px', '-2px']);
       await list.focus();
       assert.deepEqual(await ring(list), ['solid', '2px', '-2px']);
+      const header = list.locator('[data-task-group-toggle]').first();
+      await header.click();
+      await task.waitFor({ state: 'detached' });
+      assert.deepEqual(await ring(header), ['solid', '2px', '-2px']);
+      await detail.focus();
+      assert.deepEqual(await ring(header), ['dashed', '2px', '-2px']);
+      await view.focus();
+      assert.deepEqual(await ring(header), ['solid', '2px', '-2px']);
+      await header.click();
+      await task.waitFor();
       await page.emulateMedia({ forcedColors: 'none' });
     });
 

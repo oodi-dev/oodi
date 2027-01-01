@@ -348,7 +348,9 @@ Page sections take focus without a ring. In a list beside a detail, use
 `bg-selection-focus` while the list or the page view takes row keys and
 `bg-accent-muted` otherwise. Pair both with `on-selected`. The selected
 epic tab follows its panel the same way. Use real outlines in forced colors,
-including on focused sections and selected rows.
+including on focused sections and selected rows. In lists beside a detail,
+use a solid outline for the active selection and a dashed one while reading
+the detail. A folded group header follows the same rule.
 
 Menus, selectors and the command palette use the strong tint for the
 highlighted option, including when the highlight follows the pointer.

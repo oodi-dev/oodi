@@ -74,9 +74,12 @@
     content: '';
     @apply absolute inset-0 z-40 pointer-events-none inset-focus-outline;
   }
-  [data-page-section='list'] button[data-page-section-focus]:not(:focus) {
+  /* A folded group header stands in for the selected row, even after a click. */
+  [data-page-section='list'] button[data-page-section-focus] {
     @apply inset-focus-outline outline-dashed;
   }
+  [data-page-section='list'] button[data-page-section-focus]:focus,
+  [data-pages-view]:focus [data-page-section='list'] [data-page-section-focus]:not([data-blocked-agent]),
   [data-page-section='resources'] tr[aria-selected='true'],
   .cm-oodi-problems li[aria-selected='true'],
   .cm-oodi-picker li[aria-selected='true'] {
