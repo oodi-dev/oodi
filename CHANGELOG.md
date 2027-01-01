@@ -8,6 +8,8 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+## [0.0.273] - 2027-01-01
+
 ### Changed
 
 - The sidebar’s **More** menu now holds Key bindings, Show pressed keys,
