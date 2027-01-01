@@ -1069,7 +1069,7 @@ try {
   assert(await timelineAll.getByRole('button', { name: 'Next day', exact: true }).isDisabled());
   // Its tooltip names its key, also while disabled.
   await timelineAll.getByRole('button', { name: 'Next day', exact: true }).hover();
-  await page.getByRole('tooltip').filter({ hasText: 'Next day' }).filter({ hasText: '→' }).waitFor();
+  await page.getByRole('tooltip').filter({ hasText: 'Next day' }).getByRole('img', { name: 'Right', exact: true }).waitFor();
   await page.mouse.move(0, 0);
   assert.equal(await timelineAll.getByRole('button', { name: 'Latest', exact: true }).count(), 0);
   if (oneDay) {

@@ -113,14 +113,13 @@ const tabOrder = async (scope: Locator, what: string) => {
 };
 
 /**
- * Checks a form footer's submit hint and buttons, by their real text, sit in
+ * Checks a form footer's submit hint and buttons sit in
  * the viewport and the footer, apart, with none clipped or overlapping.
  */
 const expectFooterFits = async (form: Locator, buttons: string[], key: string, what: string) => {
   const footer = form.locator('[data-form-footer]');
   const hint = form.locator('[data-submit-hint]');
-  await hint.waitFor();
-  assert((await hint.innerText()).includes(key), `${what}: the hint shows ${key}, not ${await hint.innerText()}`);
+  await hint.getByRole('img', { name: key, exact: true }).waitFor();
   const parts = [hint, ...buttons.map((name) => footer.getByRole('button', { name, exact: true }))];
   const viewport = form.page().viewportSize()!;
   const bounds = await footer.evaluate((el) => {
@@ -428,7 +427,7 @@ try {
       await small.getByRole('button', { name: 'Connect', exact: true }).click();
       await small.locator('[data-pages-view]').waitFor();
       await settled(small);
-      const key = mac ? '⌘' : 'Ctrl';
+      const key = mac ? 'Command+Enter' : 'Ctrl+Enter';
       const forms = [
         { binding: 'W', form: 'workspace', submit: 'Create workspace' },
         { binding: 'E', form: 'epic', submit: 'Create epic' },

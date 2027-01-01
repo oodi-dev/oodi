@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowRightToLine,
   ArrowUp,
   ChevronUp,
   Command,
@@ -18,7 +19,10 @@ const symbols: Record<string, LucideIcon> = {
   '⌃': ChevronUp,
   '⌘': Command,
   '↵': CornerDownLeft,
+  '⏎': CornerDownLeft,
+  '⇥': ArrowRightToLine,
   '⌫': Delete,
+  '⌦': Delete,
   '←': ArrowLeft,
   '→': ArrowRight,
   '↑': ArrowUp,
@@ -27,5 +31,9 @@ const symbols: Record<string, LucideIcon> = {
 
 export function KeyGlyph({ children }: { children: string }) {
   const Icon = symbols[children];
-  return Icon ? <Icon aria-hidden size="1em" strokeWidth={2.5} /> : children;
+  return Icon ? (
+    <Icon aria-hidden size="1em" strokeWidth={2.5} className={children === '⌦' ? '-scale-x-100' : undefined} />
+  ) : (
+    children
+  );
 }

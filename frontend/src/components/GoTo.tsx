@@ -205,9 +205,7 @@ function GoToPalette({ send }: Props) {
             ref={helpRef}
             id={helpId}
             role="status"
-            className={
-              helpOpen ? 'relative overflow-y-auto pointer-fine:-mx-1 pointer-fine:px-1 pointer-coarse:pt-2' : 'sr-only'
-            }
+            className={helpOpen ? 'relative overflow-y-auto pointer-coarse:pt-2' : 'sr-only'}
             style={HELP_SIZE}
             data-go-to-help
           >

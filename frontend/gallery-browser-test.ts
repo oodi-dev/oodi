@@ -495,6 +495,8 @@ try {
         if (name === 'KeyCap') {
           const enter = main.getByRole('img', { name: 'Enter', exact: true }).first();
           assert.equal(await enter.locator('svg[aria-hidden="true"]').count(), 1);
+          const overlay = main.getByRole('group', { name: 'Key overlay' }).getByRole('img', { name: 'Command+Enter' });
+          assert.equal(await overlay.locator('svg[aria-hidden="true"]').count(), 2);
         }
         if (name === 'KeyHint') {
           const arrows = main.getByRole('button', { name: /shift\+(up|down): group headings/ });

@@ -73,7 +73,7 @@ actions, saved state, and API types can change in any release.
 
 - Key symbols such as Shift and the arrows line up across platforms, and
   hover backgrounds leave space around clickable key hints
-  ([T591](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A591-key-hint-icons)).
+  ([#767](https://github.com/oodi-dev/oodi/pull/767)).
 - A task's chat no longer asks you to approve its own report when the agent
   finishes right after it starts
   ([T584](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A584-fix-flaky-browser-tests)).
