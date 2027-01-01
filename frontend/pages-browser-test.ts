@@ -465,6 +465,9 @@ try {
   await page.getByRole('treegrid', { name: 'Resources by session' }).waitFor();
   assert.equal(await selectedView(), 'resources');
   await page.keyboard.press('Tab');
+  await page.locator('[data-recent-windows]').waitFor();
+  assert.equal(await selectedView(), 'recent-windows');
+  await page.keyboard.press('Tab');
   await centered('Nothing needs you');
   assert.equal(await selectedView(), 'needs-you');
   await page.keyboard.press('Tab');
@@ -501,6 +504,8 @@ try {
   await page.keyboard.press('Shift+Tab');
   await page.getByRole('heading', { name: 'Nothing needs you' }).waitFor();
   await page.keyboard.press('Shift+Tab');
+  await page.locator('[data-recent-windows]').waitFor();
+  await page.keyboard.press('Shift+Tab');
   await page.getByRole('treegrid', { name: 'Resources by session' }).waitFor();
   await page.keyboard.press('Shift+Tab');
   await page.getByRole('heading', { name: 'No usage received yet' }).waitFor();
@@ -510,6 +515,10 @@ try {
   await pressAndExpect('1', rowIds[0]);
 
   section('hiding and showing agents');
+  // Start on Live agents alone so socket counts exclude the parked Recent windows mirrors.
+  await page.reload();
+  await replaysShown(page, 4);
+  await pressAndExpect('1', rowIds[0]);
   // Hidden agents leave the tiles, drop their mirror, and stay in the list.
   const tileCountNow = () => page.locator('[data-agent-tiles] [data-agent-mirror]').count();
   const openMirrors = () =>
@@ -1519,7 +1528,7 @@ try {
     await page.locator('[data-pages-view]').waitFor({ state: 'detached' });
     await counts.waitFor();
     await arm();
-    assert.deepEqual(await keys.allTextContents(), ['s', ':', 't', 'a', 'r']);
+    assert.deepEqual(await keys.allTextContents(), ['s', ':', 't', 'a', 'r', 'w']);
     assert.equal(await liveLink.locator('kbd').textContent(), 'a');
     assert(await nav.locator('[data-page-count="sessions"]').isVisible());
     await page.keyboard.press('Escape');
@@ -1549,9 +1558,9 @@ try {
       );
   assert.deepEqual(
     (await navItems()).map((name) => name!.split(',')[0]),
-    ['Go to', 'Commands', 'Needs you', 'Epics', 'Tasks', 'Workspaces', 'Live agents', 'Usage', 'Resources', 'Sessions'],
+    ['Go to', 'Commands', 'Needs you', 'Epics', 'Tasks', 'Workspaces', 'Live agents', 'Usage', 'Resources', 'Sessions', 'Recent windows'],
   );
-  for (const name of ['Panes', 'Agents', 'Switch session', 'Recent windows', 'New session'])
+  for (const name of ['Panes', 'Agents', 'Switch session', 'New session'])
     assert.equal(await nav.getByRole('link', { name, exact: true }).or(nav.getByRole('button', { name, exact: true })).count(), 0, name);
   // Sessions is the only window link outside Recent.
   assert.equal(await nav.locator('a[href^="/s/"]:not([data-recent-item])').count(), 1);
@@ -1783,6 +1792,7 @@ try {
     ['workspaces', '/workspaces', 'Workspaces'],
     ['usage', '/usage', 'Usage'],
     ['resources', '/resources', 'Resources'],
+    ['recent-windows', '/recent-windows', 'Recent windows'],
     ['live', '/live', 'Live agents'],
   ] as const) {
     await nav.locator(`a[data-nav-page="${name}"]`).click();
@@ -1896,7 +1906,7 @@ try {
   await expanded(false);
   assert.deepEqual(
     (await navItems()).map((name) => name!.split(/[,·]/)[0].trim()),
-    ['Go to', 'Commands', 'Needs you', 'Epics', 'Tasks', 'Workspaces', 'Live agents', 'Usage', 'Resources', 'Sessions'],
+    ['Go to', 'Commands', 'Needs you', 'Epics', 'Tasks', 'Workspaces', 'Live agents', 'Usage', 'Resources', 'Sessions', 'Recent windows'],
   );
   await nav.getByRole('button', { name: 'Recent', exact: true }).waitFor();
   assert.equal(await nav.locator('[data-recent-item]:visible').count(), 0, 'the rail shows individual places');
@@ -2039,7 +2049,7 @@ try {
     await page.keyboard.press('Control+a');
     await page.keyboard.press(key);
   };
-  // Resources is the last page. Keep the entire link clear of the scroll fades and fixed controls.
+  // Resources ends the main page group. Keep the entire link clear of the scroll fades and fixed controls.
   const expectLastInView = async () => {
     await settled(page);
     await waitForAsync(page, () => {

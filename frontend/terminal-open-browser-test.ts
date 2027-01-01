@@ -80,7 +80,7 @@ for (const type of engines)
         page.waitForEvent('requestfailed', (request) => request.url().includes('ghostty-vt.wasm')),
         page.evaluate(async () => {
           const { useStore } = await import('/src/state/store.tsx' as string);
-          useStore.getState().setRecentWindowsOpen(true);
+          useStore.getState().navigateFn('/recent-windows');
         }),
       ]);
       await page.getByRole('region', { name: 'Recent windows' }).waitFor();

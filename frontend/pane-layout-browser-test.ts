@@ -39,8 +39,10 @@ try {
   let slowPanes: PromiseWithResolvers<void> | undefined;
   // Pane connections, not counting mirrors.
   let paneSockets = 0;
+  let mirrorSockets = 0;
   await page.routeWebSocket(/\/ws\/pane\//, async (ws) => {
-    if (!ws.url().includes('mirror=1')) paneSockets++;
+    if (ws.url().includes('mirror=1')) mirrorSockets++;
+    else paneSockets++;
     if (slowPanes) await slowPanes.promise;
     ws.connectToServer();
   });
@@ -136,7 +138,7 @@ try {
     return id!;
   };
   /** Pauses motions with `id` as they start, at `progress` of their duration if given. */
-  const pauseNext = (id: 'pane-motion' | 'recent-windows-zoom', progress?: number) =>
+  const pauseNext = (id: 'pane-motion', progress?: number) =>
     page.evaluate(([id, progress]) => ((window as any).__pauseMotion = { id, progress }), [id, progress] as const);
   /** Waits for a paused motion with `id`, on `selector`'s element if given. */
   const motionPaused = (id: string, selector?: string) =>
@@ -625,10 +627,7 @@ try {
   assert.equal(await zoomedPane(), null);
   console.log('PASS closing a zoomed pane leaves the other filling the window');
 
-  // The recent windows view shrinks the shown window into its tile and grows the picked
-  // one out of its own, keeping terminals: no new connection, replay, or resize.
   await settled();
-  const stage = page.locator('[data-panes-stage]');
   const recentWindows = page.locator('[data-recent-windows]');
   const toggle = async () => {
     await page.keyboard.press('Control+a');
@@ -646,29 +645,16 @@ try {
       return ids.every((id, i) => useStore.getState().terminals.get(id) === (window as any).__terms[i]);
     }, zoomed.panes);
   const socketsBefore = paneSockets;
-  const fullStage = (await stage.boundingBox())!;
-  /** Seeks the stage's paused zoom to `progress`, giving its width there. */
-  const zoomWidthAt = (progress: number) =>
-    stage.evaluate((el, progress) => {
-      const zoom = el.getAnimations().find((animation) => animation.id === 'recent-windows-zoom')!;
-      zoom.currentTime = (zoom.effect!.getComputedTiming().duration as number) * progress;
-      return el.getBoundingClientRect().width;
-    }, progress);
-  await pauseNext('recent-windows-zoom');
   await toggle();
   await recentWindows.waitFor();
-  await motionPaused('recent-windows-zoom');
-  const tile = (await page.locator(`[data-recent-window="${zoomed.windowId}"]`).boundingBox())!;
-  const out = await zoomWidthAt(0.1);
-  const end = await zoomWidthAt(0.999);
-  assert((await resumeMotion()) > 0, 'the zoom plays on');
-  await settled();
-  assert(
-    out < fullStage.width - 50 && out > tile.width + 20,
-    `the window shrinks into its tile: ${Math.round(out)} (${Math.round(tile.width)}–${Math.round(fullStage.width)})`,
-  );
-  assert(end <= tile.width + 1 && end > tile.width / 2, `it ends on its tile: ${Math.round(end)}`);
-  assert.equal(await stage.getAttribute('inert'), '', 'the panes are hidden behind the recent windows view');
+  const mirrorsReady = () =>
+    page.waitForFunction(() => {
+      const panes = [...document.querySelectorAll('[data-recent-windows] [data-thumbnail-pane]')];
+      return panes.length > 1 && panes.every((pane) => pane.querySelector('[data-pane-terminal]')?.checkVisibility({ visibilityProperty: true }));
+    });
+  await mirrorsReady();
+  const firstMirrors = mirrorSockets;
+  assert(firstMirrors > 1);
   // Arrows move from the shown window, first, to the one before it.
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Enter');
@@ -683,28 +669,22 @@ try {
     zoomed.windowId,
   );
   await settled();
-  assert.equal(await stage.getAttribute('inert'), null);
   // The picked window's pane takes focus once it shows.
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Terminal');
   // Back with a digit, from the key binding.
-  await page.keyboard.press('Control+a');
-  await page.keyboard.press('w');
-  await recentWindows.waitFor();
+  const picked = await shown();
+  await toggle();
+  await mirrorsReady();
+  assert.equal(mirrorSockets, firstMirrors, 'reopening reuses every mirror socket');
+  const firstCard = recentWindows.locator('[data-recent-window]').first();
+  assert.equal(await firstCard.getAttribute('data-recent-window'), picked.windowId);
+  assert(await firstCard.evaluate((tile) => !!tile.parentElement?.querySelector('button[aria-current="true"]')));
   await settled();
   await page.keyboard.press('2');
-  await pauseNext('recent-windows-zoom');
   await page.keyboard.press('Enter');
-  await motionPaused('recent-windows-zoom');
-  const back = await zoomWidthAt(0.1);
-  await resumeMotion();
   await recentWindows.waitFor({ state: 'detached' });
   await settled();
   assert.equal((await shown()).windowId, zoomed.windowId);
-  assert(
-    back < fullStage.width - 50 && back > tile.width + 20,
-    `the window grows out of its tile: ${Math.round(back)}`,
-  );
-  // Esc zooms back into the shown window.
   await page.keyboard.press('Control+a');
   await page.keyboard.press('w');
   await recentWindows.waitFor();
@@ -713,77 +693,58 @@ try {
   await recentWindows.waitFor({ state: 'detached' });
   await settled();
   assert.equal((await shown()).windowId, zoomed.windowId);
-  assert.equal(Math.round((await stage.boundingBox())!.width), Math.round(fullStage.width));
   assert(await sameTerminals(), 'the terminals are the same instances');
   assert.equal(paneSockets, socketsBefore, 'no pane reconnects');
   for (const id of zoomed.panes) assert.equal(await resizes(id), 0, 'no terminal resizes');
-  console.log('PASS the recent windows view zooms windows out and in, keeping their terminals');
-
-  // Mid-zoom, the shrinking window is over the recent windows view; after it, the first
-  // terminal in the page is still a pane's, not a thumbnail's.
-  await pauseNext('recent-windows-zoom', 0.5);
-  await page.keyboard.press('Control+a');
-  await page.keyboard.press('w');
-  await motionPaused('recent-windows-zoom');
-  assert(
-    await stage.evaluate((el) => {
-      const box = el.getBoundingClientRect();
-      return el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
-    }),
-    'the window shows over the recent windows view while it zooms',
-  );
-  await resumeMotion();
-  await settled();
-  await page.waitForFunction(() => document.querySelector('[data-recent-windows] [data-pane-terminal]'));
-  assert(await page.evaluate(() => !!document.querySelector('[data-pane-terminal]')?.closest('[data-panes-stage]')));
-  await page.keyboard.press('Escape');
-  await recentWindows.waitFor({ state: 'detached' });
-  await settled();
-  console.log('PASS the zooming window shows over the recent windows view, which comes after the panes');
-
-  // With focus in the side nav, Esc and prefix + w still close it.
   const terminalFocused = () =>
     page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Terminal');
-  await page.keyboard.press('Control+a');
-  await page.keyboard.press('w');
+
+  await toggle();
   await recentWindows.waitFor();
   await settled();
   await page.getByRole('navigation').getByRole('button', { name: 'Settings', exact: true }).focus();
   await page.keyboard.press('Tab');
-  // The first Esc dismisses the button's tooltip.
   await page.locator('[role="tooltip"]:popover-open').waitFor();
   await page.keyboard.press('Escape');
   await page.locator('[role="tooltip"]:popover-open').waitFor({ state: 'detached' });
+  assert(await recentWindows.isVisible());
   await page.keyboard.press('Escape');
   await recentWindows.waitFor({ state: 'detached' });
   await terminalFocused();
+  console.log('PASS Escape dismisses the sidebar tooltip before leaving Recent windows');
+
+  // A late switch reply belongs to the previous visit.
   await toggle();
   await recentWindows.waitFor();
   await settled();
-  await page.getByRole('navigation').getByRole('button', { name: 'Go to', exact: true }).focus();
+  holdReplies = true;
+  await page.keyboard.press('Enter');
   await toggle();
-  await recentWindows.waitFor({ state: 'detached' });
-  await terminalFocused();
+  await page.waitForURL(/\/workspaces$/);
+  await page.goBack();
+  await recentWindows.waitFor();
+  holdReplies = false;
+  for (const message of held.splice(0)) control!.send(message);
   await settled();
-  console.log('PASS Esc and prefix + w close the recent windows view from the side nav');
+  assert(await recentWindows.isVisible(), 'a late reply leaves the new visit open');
+  await page.keyboard.press('Escape');
+  await terminalFocused();
 
-  // Tab and the arrows select what they focus, and Enter or Space opens just that.
+  // Enter opens the highlighted window once.
   for (const [keys, key, index] of [
-    [['Tab', 'Tab'], 'Enter', 1],
-    [['Tab', 'Tab'], 'Space', 1],
-    [['Tab', 'Tab', 'ArrowLeft'], 'Enter', 0],
+    [['2'], 'Enter', 1],
+    [['l','h'], 'Enter', 0],
     [['ArrowRight'], 'Enter', 1],
   ] as const) {
     await toggle();
     await recentWindows.waitFor();
     await settled();
-    await page.waitForFunction(() => document.activeElement?.closest('[data-recent-windows]'));
+    await page.waitForFunction(() => document.activeElement?.closest('[data-pages-view]'));
     for (const key of keys) await page.keyboard.press(key);
     const tiles = recentWindows.locator('[data-recent-window]');
     const current = recentWindows.locator('*:has(> [data-recent-window]):has(> [aria-current="true"])');
     const wanted = await tiles.nth(index).getAttribute('data-recent-window');
     assert.equal(await current.locator('[data-recent-window]').getAttribute('data-recent-window'), wanted, keys.join());
-    if (keys[0] === 'Tab') assert(await current.locator('> button').evaluate((el) => el === document.activeElement));
     await page.evaluate(() => {
       const send = WebSocket.prototype.send;
       const sent: string[] = ((window as any).switches = []);
@@ -806,7 +767,7 @@ try {
     assert.equal(switches.length, 1, `${key} after ${keys}: ${switches}`);
     await settled();
   }
-  console.log('PASS Tab, arrows, Enter and Space agree on one recent window');
+  console.log('PASS Numbers, arrows and Enter agree on one recent window');
 
   // Closing the focused window passes the focus on, so the keys still work.
   const extra = await page.evaluate(async () => {
@@ -848,28 +809,12 @@ try {
   await page.keyboard.press('w');
   await recentWindows.waitFor();
   await page.locator('dialog[open]').waitFor({ state: 'detached' });
-  await page.waitForFunction(() => document.activeElement?.closest('[data-recent-windows]'));
+  await page.waitForFunction(() => document.activeElement?.closest('[data-pages-view]'));
   await page.keyboard.press('Escape');
   await recentWindows.waitFor({ state: 'detached' });
   await terminalFocused();
   await settled();
   console.log('PASS opening the recent windows view closes the file browser');
-
-  // animations = false opens and closes it at once.
-  await setAnimations(false);
-  await page.keyboard.press('Control+a');
-  await page.keyboard.press('w');
-  await recentWindows.waitFor();
-  assert.equal(await stage.getAttribute('inert'), '');
-  assert.equal(
-    await page.evaluate(() => document.getAnimations().filter((a) => a.id === 'recent-windows-zoom').length),
-    0,
-  );
-  await page.keyboard.press('Escape');
-  await recentWindows.waitFor({ state: 'detached' });
-  assert.equal(await stage.getAttribute('inert'), null);
-  await setAnimations(true);
-  console.log('PASS animations = false opens and closes the recent windows view at once');
 
   // On narrow screens its tiles scroll, keeping the selected one in view.
   const narrowSession = (await shown()).sessionId;
@@ -1040,20 +985,6 @@ try {
   );
   console.log('PASS reduced motion changes the layout at once');
 
-  // So does the recent windows view.
-  await page.keyboard.press('Control+a');
-  await page.keyboard.press('w');
-  await recentWindows.waitFor();
-  assert.equal(await stage.getAttribute('inert'), '');
-  assert.equal(
-    await page.evaluate(() => document.getAnimations().filter((a) => a.id === 'recent-windows-zoom').length),
-    0,
-  );
-  await page.keyboard.press('Escape');
-  await recentWindows.waitFor({ state: 'detached' });
-  assert.equal(await stage.getAttribute('inert'), null);
-  console.log('PASS reduced motion opens and closes the recent windows view at once');
-
   await page.setViewportSize({ width: 390, height: 700 });
   const { sessionId, windowId } = await shown();
   for (const [colorScheme, gridCount, sessionName, windowName, sessionCut, windowCut] of [
@@ -1089,6 +1020,42 @@ try {
     await recentWindows.waitFor({ state: 'detached' });
   }
   console.log('PASS Recent windows separates shortcuts from numeric and long names');
+
+  const parkedSockets = mirrorSockets;
+  await setGridCount(10);
+  const count = await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().allSessions[0].windows.length;
+  });
+  for (let i = count; i < 10; i++) await command(page, { type: 'create_window', session_id: sessionId });
+  await terminalFocused();
+  await page.locator('#page-recent-windows [data-recent-window]').nth(9).waitFor({ state: 'attached' });
+  await settled();
+  assert.equal(mirrorSockets, parkedSockets, 'a hidden grid opens no new mirrors');
+  await toggle();
+  await recentWindows.locator('[data-recent-window]').nth(9).waitFor();
+  await mirrorsReady();
+  assert.deepEqual(await recentWindows.locator('kbd').allTextContents(), ['1','2','3','4','5','6','7','8','9']);
+
+  await page.keyboard.press('Escape');
+  await terminalFocused();
+  await setGridCount(1);
+  await waitForAsync(page, async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().config.window_grid_count === 1;
+  });
+  const last = (await shown()).windowId;
+  // Another tab can move a different window ahead of this tab's last window.
+  await page.evaluate(async (last) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const other = useStore.getState().allSessions[0].windows.find((w: { id: string }) => w.id !== last);
+    localStorage.setItem('oodi-window-mru', JSON.stringify([other.id, last]));
+  }, last);
+  await toggle();
+  await recentWindows.waitFor();
+  await settled();
+  assert.deepEqual(await tiles(), { ids: [last], selected: 0 });
+  console.log('PASS the last window stays selected when another tab changes the order');
 
   assert.deepEqual(errors, []);
 } finally {

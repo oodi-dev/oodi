@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { VscodeStatus } from '../generated/protocol';
 import { ClientConfig, LayoutRect } from '../state/types';
-import { recentWindowsCover, useStore } from '../state/store';
+import { useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
 import { surfaceStyle } from '../state/layout';
 import { usePaneMotion } from '../lib/paneMotion';
@@ -127,9 +127,7 @@ export function VscodeSurface({
   focusedRef.current = focused;
   const onActivateRef = useRef(onActivate);
   onActivateRef.current = onActivate;
-  const modalOpen = useStore(
-    (s) => !!s.overlay || s.settingsOpen || s.fileBrowserOpen || s.goToOpen || recentWindowsCover(s),
-  );
+  const modalOpen = useStore((s) => !!s.overlay || s.settingsOpen || s.fileBrowserOpen || s.goToOpen);
   const theme = config?.theme ?? STARTUP_THEME;
 
   // Ask the backend to start VS Code before loading it; it may need the user

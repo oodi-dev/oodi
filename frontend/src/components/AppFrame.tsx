@@ -5,7 +5,9 @@ import { useStore } from '../state/store';
 import { NARROW_QUERY, PHONE_QUERY } from '../lib/touch';
 import { getAnimations } from '../state/configDefaults';
 import { useSyncTeamMe, useTeamMe } from '../hooks/useTeamMe';
-import { isPagePath, parsePagePath } from '../lib/views';
+import { isComposing } from '../ui/keys';
+import { layerTakesEscape } from '../ui/layers';
+import { isPagePath, parsePagePath, showLastWindow } from '../lib/views';
 import { AccountMenu } from './AccountMenu';
 import { AppNav } from './AppNav';
 import { TailscaleButton } from './TailscaleButton';
@@ -33,7 +35,6 @@ const closeSurfaces = () => {
   state.setOverlay(null);
   state.setSettingsOpen(false);
   state.setGoToOpen(false);
-  state.setRecentWindowsOpen(false);
   state.setFileBrowserOpen(false);
   state.setMobileNavOpen(false);
 };
@@ -179,6 +180,14 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
             onPointerDownCapture={enableTooltips}
             onPointerMoveCapture={enableTooltips}
             onKeyDownCapture={enableTooltips}
+            onKeyDown={(e) => {
+              if (drawer || pageName !== 'recent-windows' || e.key !== 'Escape') return;
+              if (e.defaultPrevented || isComposing(e.nativeEvent) || layerTakesEscape(e.nativeEvent)) return;
+              if (!e.currentTarget.contains(e.target as Node)) return;
+              e.preventDefault();
+              const { navigateFn, allSessions } = useStore.getState();
+              showLastWindow(navigateFn, allSessions);
+            }}
             header={accountPinned ? account : undefined}
             footer={<FrameStatus drawer={drawer} />}
             actions={

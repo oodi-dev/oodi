@@ -166,7 +166,7 @@ waiting through it.
 The side nav on the left is the same wherever you are, in a window or on a
 page. **Go to** finds any epic, task, workspace, session, window, or pane
 (`<prefix> + s`). **Commands** opens your [command palette](../configuration/commands.md).
-Below them are the pages, then [Sessions](#sessions) and **Recent**, which
+Below them are the pages, then [Sessions](#sessions), **Recent windows**, and **Recent**, which
 shows up to seven places, including the current one.
 
 Press the prefix to see the shortcuts in the expanded side nav. On a page,
@@ -178,7 +178,8 @@ that page, the sidebar shows its own key instead.
 window of the last session you used in this tab. It stays selected in
 every window, including a task's or workspace's window. A window keeps its
 address, `/s/<session>/w/<window>`. Use `<prefix> + a` to switch between
-your last page and window. Terminals keep running while a page is shown.
+your last page and window. Recent windows never replaces the page you
+return to or the one you start on. Terminals keep running while a page is shown.
 
 A page takes the whole height, but for the location bar on top and a bar at
 its bottom listing the page's keys; clicking or tapping one presses it. In a
@@ -186,7 +187,7 @@ narrow window, the **Menu** button at the top left of a page opens
 the nav, and the keys bar is one row you can scroll sideways. Phones have
 [Back instead](../features/remote-access.mdx#on-a-phone-or-tablet). Collapsed, the
 nav shows the same items as icons. **Needs you** keeps its amber badge.
-Hover over an icon to see its name and count. Open **Recent** below **Sessions**
+Hover over an icon to see its name and count. Open **Recent** below **Recent windows**
 to see the same list of places. Use the arrow keys and Enter to go to a
 place, or Escape to return to the button.
 
@@ -211,7 +212,7 @@ use the same shapes.
 These marks stay still. In **Needs you**, look for the exclamation mark
 beside questions and the cross beside errors.
 
-Each page but Usage and Resources has a count of what it holds that's still open:
+Each page except Usage, Resources, and Recent windows has a count of what it holds that's still open:
 
 | Page                       | Shows                                                    | Count                       |
 | -------------------------- | -------------------------------------------------------- | --------------------------- |
@@ -222,6 +223,7 @@ Each page but Usage and Resources has a count of what it holds that's still open
 | [Live agents](#live-agents) | Every agent, with live tiles of the ones you pick       | Agents                      |
 | [Usage](usage.md)          | Tokens, cost, and plan limits                            |                             |
 | [Resources](../features/resources.md) | CPU, memory, disk, and ports by session, window, pane, and process |        |
+| [Recent windows](../start/first-steps.md#windows) | Live thumbnails across sessions | |
 
 ### Location bar
 
@@ -344,7 +346,8 @@ Past the last section, it goes on to the next page.
 
 These keys mean the same on every page that has them, but for Live agents,
 whose `o`, `h`, and `r` are older and stay its own (see [below](#live-agents)),
-and Resources, where `h` folds and `g` goes to the first row:
+Resources, where `h` folds and `g` goes to the first row, and Recent windows,
+where `h` moves left.
 
 | Key | Action |
 | --- | --- |
@@ -372,6 +375,7 @@ Each page lists its own:
 | Live agents | [Below](#live-agents) |
 | Usage | [Usage](usage.md#keys) |
 | Resources | [Resources](../features/resources.md#keys) |
+| Recent windows | [Switching windows](../start/first-steps.md#windows) |
 | The New dialog | [Creating tasks, epics, and workspaces](#creating-tasks-epics-and-workspaces) |
 
 The prefix keys that go to a page or create something are in

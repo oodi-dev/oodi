@@ -15,7 +15,7 @@ import {
 import type { ParsedKey } from '../lib/prefixKey';
 import { IS_MAC, RESERVED_CMD_KEYS } from '../lib/nvimKeys';
 import { ClientConfig, LayoutRect } from '../state/types';
-import { recentWindowsCover, useStore } from '../state/store';
+import { useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
 import { surfaceStyle } from '../state/layout';
 import { IconButton } from '../ui/Button';
@@ -85,9 +85,7 @@ export function BrowserSurface({
   const addressFocusedForBlank = useRef(false);
   /** Resolves the running copy with the selected text. */
   const pendingCopy = useRef<((text: string) => void) | null>(null);
-  const modalOpen = useStore(
-    (s) => !!s.overlay || s.settingsOpen || s.fileBrowserOpen || s.goToOpen || recentWindowsCover(s),
-  );
+  const modalOpen = useStore((s) => !!s.overlay || s.settingsOpen || s.fileBrowserOpen || s.goToOpen);
 
   /** Typed before Chromium answered; each connection asks for it until one does. */
   const pendingUrl = useRef<string | null>(null);
@@ -106,7 +104,6 @@ export function BrowserSurface({
   }, []);
   const close = () => useStore.getState().setBrowserOpen(false);
 
-  // Layout size, which the recent windows view's zoom doesn't scale.
   const reportSize = () => {
     const canvas = canvasRef.current;
     if (canvas && canvas.clientWidth > 0 && canvas.clientHeight > 0) {

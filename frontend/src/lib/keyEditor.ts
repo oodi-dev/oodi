@@ -83,7 +83,7 @@ export type KeyRow = {
   action: string;
   /** The key shown: the first it asks for and runs on, else any it runs on (an alias), else the one it asks for. */
   key: string;
-  /** Whether the key runs the action in no view (its key is taken everywhere it applies). */
+  /** Whether the action has no key or all its keys are taken. */
   unbound: boolean;
   /** Keys it asks for that run another action instead, per view. */
   taken: { view: KeyView; key: string; by: string }[];
@@ -117,7 +117,7 @@ export function keyRows(config: ClientConfig, draft: KeyDraft): KeyRow[] {
   const all = { windows: candidates(config, draft, 'windows'), pages: candidates(config, draft, 'pages') };
   const shared = new Set(config.shared_actions);
 
-  const row = (group: KeyGroup, action: string, views: KeyView[]): KeyRow | null => {
+  const row = (group: KeyGroup, action: string, views: KeyView[]): KeyRow => {
     const asked = views
       .map((view) => {
         const own = all[view].filter((c) => c.action === action);
@@ -126,7 +126,7 @@ export function keyRows(config: ClientConfig, draft: KeyDraft): KeyRow[] {
         return { view, keys: live.map((c) => bindKey(c.key)) };
       })
       .filter((v) => v.keys.length > 0);
-    if (asked.length === 0) return null;
+    if (asked.length === 0) return { group, action, key: '', unbound: true, taken: [] };
     const holds = (view: KeyView, key: string) => tables[view].some((b) => b.action === action && b.key === key);
     const bound = asked.flatMap(({ view }) => tables[view].filter((b) => b.action === action).map((b) => b.key));
     const key =
@@ -153,5 +153,5 @@ export function keyRows(config: ClientConfig, draft: KeyDraft): KeyRow[] {
     ...windows.map((action) => row('windows', action, ['windows'])),
     ...pages.map((action) => row('pages', action, ['pages'])),
     ...sharedRows.map((action) => row('shared', action, ['windows', 'pages'])),
-  ].filter((r): r is KeyRow => r !== null);
+  ];
 }

@@ -22,7 +22,7 @@ are shared: they mean the same in both.
 | Table            | Holds                                                  |
 | ---------------- | ------------------------------------------------------ |
 | `[keys]`         | Windows' actions, and the shared actions               |
-| `[page-keys]`    | Pages' actions: `new-task`, `new-epic`, `new-workspace`, `new-chat` |
+| `[page-keys]`    | Pages' actions: `new-task`, `new-epic`, `new-workspace`, `new-chat`, `recent-windows` |
 
 ```toml
 prefix = "C-a"   # the default: Ctrl+A
@@ -35,6 +35,7 @@ page-epics = "F2"   # shared: opens Epics from anywhere
 
 [page-keys]
 new-task = "n"
+recent-windows = "F3"
 ```
 
 A key is one character or a name such as `Space`, `Enter`, `Tab`, `Escape`,
@@ -98,7 +99,8 @@ are unbound.
 Lowercase keys go to a page, uppercase ones create something. The pages are
 shared actions: most have these keys only on pages, and setting one
 in `[keys]` moves it in windows too. `t` for Tasks and `r` for Resources
-work in both.
+work in both. Recent windows has its own binding in each table. It defaults
+to `w` in windows and has no default on pages.
 
 | Key                     | Action                                 |
 | ----------------------- | -------------------------------------- |

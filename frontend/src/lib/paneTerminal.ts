@@ -734,7 +734,7 @@ export class PaneTerminal {
     else if (cursor.bottom > box.bottom) vertical.scrollTop += Math.ceil(cursor.bottom - box.bottom);
   }
 
-  /** Grid that fits the host element, unscaled, as while the recent windows view zooms it. */
+  /** Grid that fits the host element, unscaled. */
   proposeDimensions(viewport: HTMLElement | null = null): { cols: number; rows: number } | null {
     const cell = this.measureCell();
     const rect = (viewport ?? this.phoneViewport ?? this.element).getBoundingClientRect();

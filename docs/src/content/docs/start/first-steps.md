@@ -22,10 +22,11 @@ means the sequence you used in step 1.
 ![An oodi window split into three panes, with the sidebar on the left and the location bar on top](../../../assets/screenshots/panes-light.png)
 
 The [side nav](../agents/index.md#side-nav-and-pages) starts with **Go
-to** and **Commands**. Below them are seven pages, **Needs you**, **Epics**,
+to** and **Commands**. The first seven page links are **Needs you**, **Epics**,
 **Tasks**, **Workspaces**, **Live agents**, **Usage**, and
 [**Resources**](../features/resources.md). **Sessions** returns to your last
-session's active window in this tab. **Recent** lists your latest epics,
+session's active window in this tab. Below it, **Recent windows** shows live
+thumbnails across sessions. **Recent** lists your latest epics,
 tasks, workspaces, and windows. A window shows its session first, as in
 `oodi:main`.
 
@@ -78,10 +79,12 @@ Switch windows in the location bar or with these keys.
 | `<prefix> + &`         | Close the window (asks first)        |
 | `<prefix> + w`         | Recent windows: live thumbnails of the windows you used last, from every session |
 
-**Recent windows** zooms out of the shown window to show recent windows side
-by side. Pick one with the arrow keys or its number and press Enter, or click it,
-to zoom back into it; Esc zooms back into the window you were in.
-Terminals keep running while recent windows are shown.
+On a computer or tablet, open **Recent windows** from the sidebar or press
+`<prefix> + w` in a window. The page at `/recent-windows` selects your last
+window in blue. Click a card to open it, or select one with the arrow keys,
+`h`, `j`, `k`, `l`, or `1`–`9` and press Enter. Esc returns to your last window.
+Set **Recent windows shown** in Settings to change how many appear.
+On pages, `<prefix> + w` opens Workspaces.
 
 ![Recent windows showing four windows as live thumbnails](../../../assets/screenshots/recent-windows-dark.png)
 ![Recent windows showing four windows as live thumbnails](../../../assets/screenshots/recent-windows-light.png)

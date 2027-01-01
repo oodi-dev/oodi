@@ -157,8 +157,8 @@ PTY. Followers also report their available size, ready for a handoff.
   the size back by typing or clicking. A desktop that loses focus still
   counts while it shows the pane. Switching windows or sessions, opening a
   page, or covering the terminal with chat, an editor or a browser parks
-  the desktop viewer. Recent windows keeps the desktop or tablet grid
-  for the preview. With only desktops, parking preserves claim order.
+  the desktop viewer. Recent windows uses the same parking rules as other pages.
+  With only desktops, parking preserves claim order.
 - A phone parks on leaving the terminal, blur, page hide or lock. It stays
   connected and receives output but can't own the size. With no eligible
   viewer the PTY keeps its grid. A timer gap while visible also releases a

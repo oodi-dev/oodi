@@ -40,12 +40,12 @@ const withoutSlash = (pathname: string) => pathname.replace(/\/{2,}/g, '/').repl
 export const findPath = (words = '') => FIND_PATH + (words && `?${new URLSearchParams({ words })}`);
 export const findWords = (search: string) => new URLSearchParams(search).get('words') ?? '';
 
-/** Filtered links still open their epic or a search. Resources, which phones don't have, opens Now. Null if the address stays. */
+/** Filtered links still open their epic or a search. Desktop-only pages open Now. Null if the address stays. */
 export function phoneRoute(pathname: string, search: string): string | null {
   const path = withoutSlash(pathname);
   if (path !== pathname) return phoneRoute(path, search) ?? path + search;
   const route = parsePagePath(pathname);
-  if (route?.page === 'resources') return '/';
+  if (route?.page === 'resources' || route?.page === 'recent-windows') return '/';
   if (!route || route.page === 'live' || route.page === 'usage') return null;
   if (route.taskId !== null) return route.page === 'needs-you' ? taskPath(route.taskId) + search : null;
   if (route.epicId != null || route.workspaceId != null) return null;

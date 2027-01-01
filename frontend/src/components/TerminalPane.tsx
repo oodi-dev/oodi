@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 import type { PaneTerminal, PaneTerminalOptions } from '../lib/paneTerminal';
 import { TerminalCover, TerminalViewport } from './TerminalViewport';
 import { usePaneTerminal } from '../hooks/usePaneTerminal';
-import { chatOver, editorShown, recentWindowsCover, useStore } from '../state/store';
+import { chatOver, editorShown, useStore } from '../state/store';
 import { AgentStatus, LayoutRect, ClientConfig } from '../state/types';
 import { ClientMessage } from '../protocol/messages';
 import { STARTUP_THEME } from '../state/startupTheme';
@@ -136,7 +136,6 @@ export function TerminalPane({
   const storeConfig = useStore((s) => s.config);
   const config = previewConfig ?? storeConfig;
   const overlay = useStore((s) => s.overlay);
-  const recentWindowsCovered = useStore(recentWindowsCover);
   const goToOpen = useStore((s) => s.goToOpen);
   const settingsOpen = useStore((s) => s.settingsOpen);
   // A popup over this pane's window owns the keyboard.
@@ -264,15 +263,7 @@ export function TerminalPane({
     prevInitialReplayRendered.current = initialReplayRendered;
 
     const keyboardOwnedElsewhere =
-      settingsOpen ||
-      overlay ||
-      recentWindowsCovered ||
-      goToOpen ||
-      fileBrowserOpen ||
-      popupShown ||
-      nvimOpen ||
-      chatCovers ||
-      searchOpen;
+      settingsOpen || overlay || goToOpen || fileBrowserOpen || popupShown || nvimOpen || chatCovers || searchOpen;
 
     if (!isActive || keyboardOwnedElsewhere || !initialReplayRendered) {
       termRef.current?.blur();
@@ -297,7 +288,6 @@ export function TerminalPane({
     isActive,
     settingsOpen,
     overlay,
-    recentWindowsCovered,
     goToOpen,
     fileBrowserOpen,
     popupShown,
