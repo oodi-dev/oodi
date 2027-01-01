@@ -28,6 +28,14 @@ describe('the dot font', () => {
       expect(Math.max(...textArt(char)!.dots.map(([, y]) => y)), char).toBe(6);
   });
 
+  test('ends brackets level with the underscore', () => {
+    const rows = (char: string) => textArt(char)!.dots.map(([, y]) => y);
+    for (const char of '[](){}') {
+      expect(Math.min(...rows(char)), char).toBe(0);
+      expect(Math.max(...rows(char)), char).toBe(Math.max(...rows('_')));
+    }
+  });
+
   test('leaves other characters to the regular font', () => {
     expect(textArt('日本')).toBeNull();
     expect(textArt('café')).toBeNull();
