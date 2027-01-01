@@ -71,10 +71,9 @@ pub(crate) fn inspect(mgr: &SessionManager, id: EpicId) -> Result<EpicSessionChe
             }
             let compacting = epic.compaction.as_ref().is_some_and(|c| {
                 c.pane == Some(pane.id)
-                    && matches!(
-                        c.phase,
-                        CompactionPhase::Starting | CompactionPhase::Running
-                    )
+                    && (matches!(c.phase, CompactionPhase::Starting | CompactionPhase::Running)
+                        // A follow-up can start before the runner leaves Review.
+                        || mgr.chats.live_turn(pane.id))
             });
             if compacting {
                 add(pane.id, "Compaction agent".into(), None);

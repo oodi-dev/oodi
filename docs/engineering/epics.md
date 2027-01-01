@@ -156,7 +156,9 @@ session, and a closed window or stopped agent goes to `Review` with `error`.
 After a restore, planners and compactions can't start and running ones wait until
 automation is resumed (`pause.rs`).
 In `Review`, the epic's list row and its header show a warning badge.
-A turn started from its chat during review goes back to `Running`. Review
+A turn started from its chat during review goes back to `Running`.
+Accept and Kill session check `Chats::live_turn` even before the runner
+records the change. Review
 records the files changed outside its docs (`unexpected`), which refuse
 Accept. `accept` (only in `Review`, not mid-turn) names the number and the
 `head` shown; a worktree changed since is squashed again and refused. It

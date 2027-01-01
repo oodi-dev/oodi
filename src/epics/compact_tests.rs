@@ -818,6 +818,42 @@ async fn none_starts_while_the_epic_is_deleted() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn killing_rechecks_compaction_turns_before_the_next_runner_pass() {
+    let (state, _scratch, id) = app().await;
+    compact::start(&state, id, None).await.unwrap();
+    let mut runner = Runner::default();
+    runner.pass(&state).await;
+    let pane = phase(&state, id).await.unwrap().pane.unwrap();
+    turn(&state, pane, Some("review"), TurnEnd::Done).await;
+    {
+        let mut mgr = state.write().await;
+        let chat = mgr.chats.info(pane).unwrap();
+        mgr.find_pane_mut(pane).unwrap().chat = Some(chat);
+    }
+    runner.pass(&state).await;
+    assert_eq!(
+        phase(&state, id).await.unwrap().phase,
+        CompactionPhase::Review
+    );
+    let checked = super::session::inspect(&*state.read().await, id).unwrap();
+    host(&state, pane, Some("review"), vec![ChatEvent::TurnStarted]).await;
+    let result = control::act(
+        &state,
+        TaskCaller::default(),
+        id,
+        EpicAction::KillSession { checked },
+    )
+    .await;
+    assert!(result.unwrap_err().contains("changed"));
+    let current = super::session::inspect(&*state.read().await, id).unwrap();
+    assert!(current
+        .programs
+        .iter()
+        .any(|p| p.pane_id == pane && p.program == "Compaction agent"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn an_agent_gone_mid_turn_doesnt_block_accept() {
     let (state, _scratch, id) = app().await;
     let caller = TaskCaller::default();
