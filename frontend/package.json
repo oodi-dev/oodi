@@ -20,7 +20,7 @@
     "@codemirror/merge": "^6.13.0",
     "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.7.6",
-    "@codemirror/view": "^6.44.4",
+    "@codemirror/view": "^6.44.5",
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/geist-mono": "^5.3.1",
     "@fontsource/cascadia-code": "^5.3.1",
@@ -39,7 +39,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "dompurify": "^3.5.2",
-    "katex": "^0.19.1",
+    "katex": "^0.19.5",
     "lucide-react": "^1.96.0",
     "papaparse": "^5.7.2",
     "react": "^19.3.1",
@@ -57,7 +57,7 @@
   },
   "devDependencies": {
     "@lezer/javascript": "^1.5.8",
-    "@rrweb/record": "2.4.1",
+    "@rrweb/record": "2.4.2",
     "@types/mdast": "^4.0.4",
     "@types/papaparse": "^5.5.3",
     "@types/react": "^19.3.4",
@@ -69,6 +69,6 @@
     "remark-parse": "^11.0.0",
     "typescript": "^7.1.2",
     "unified": "^11.0.5",
-    "vite": "^8.4.5"
+    "vite": "^8.4.6"
   }
 }
