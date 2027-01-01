@@ -752,6 +752,7 @@ async fn main() {
         {
             let mut mgr = state.write().await;
             saved.restore(&mut mgr, dir);
+            epics::drop_closed_sessions(&mut mgr).await;
         }
         {
             let mgr = state.read().await;

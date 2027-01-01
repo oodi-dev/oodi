@@ -6,6 +6,36 @@
 
 pub type Pid = i32;
 
+/// A shell at its prompt may still have background or suspended jobs.
+/// Keep the shells if we can't check.
+pub fn have_children(shells: &[u32]) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        list().is_none_or(|processes| {
+            processes
+                .iter()
+                .any(|(_, parent, _)| parent.is_some_and(|pid| shells.contains(&pid)))
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+        let Ok(mut system) = System::new() else {
+            return true;
+        };
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing(),
+        );
+        system.processes().is_empty()
+            || system
+                .processes()
+                .values()
+                .any(|p| p.parent().is_some_and(|pid| shells.contains(&pid.as_u32())))
+    }
+}
+
 /// Process group of `pid`.
 #[cfg(unix)]
 pub fn group(pid: Pid) -> Option<Pid> {

@@ -71,6 +71,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Closing an epic removes its idle system session. Running programs and unsaved
+  edits to the epic's docs keep the session open
+  ([T589](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A589-clean-closed-epic-sessions)).
 - A task's chat no longer asks you to approve its own report when the agent
   finishes right after it starts
   ([T584](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A584-fix-flaky-browser-tests)).

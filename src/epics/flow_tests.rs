@@ -972,6 +972,104 @@ async fn resumed_chats_keep_their_epics_folder() {
     assert!(super::context::agent_dirs(&mgr, borrowed).is_empty());
 }
 
+async fn close_epic(state: &AppState, id: EpicId) {
+    let action = EpicAction::Close {
+        cancel_tasks: false,
+        force: false,
+    };
+    control::act(state, TaskCaller::default(), id, action)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn closing_replaces_the_last_session_and_reopening_is_lazy() {
+    let (_scratch, state) = app().await;
+    let id = epic(&state, "Goal").await;
+    let pane = control::docs_pane(&state, id).await.unwrap();
+    let mut events = state.read().await.events().subscribe();
+    close_epic(&state, id).await;
+    {
+        let mgr = state.read().await;
+        assert!(mgr.find_pane(pane).is_none());
+        assert_eq!(mgr.sessions.len(), 1);
+        let default = &mgr.sessions[0];
+        assert_eq!(default.owner, None);
+        assert_eq!(default.name, "0");
+        assert!(std::iter::from_fn(|| events.try_recv().ok()).any(|event| {
+            let msg: serde_json::Value = serde_json::from_str(&event).unwrap();
+            msg["all_sessions"][0]["id"] == default.id.to_string()
+        }));
+    }
+    control::act(&state, TaskCaller::default(), id, EpicAction::Reopen)
+        .await
+        .unwrap();
+    assert_eq!(state.read().await.sessions.len(), 1);
+    assert_ne!(control::docs_pane(&state, id).await.unwrap(), pane);
+}
+
+#[tokio::test]
+async fn startup_drops_docs_opened_after_close_only_for_closed_epics() {
+    let (_scratch, state) = app().await;
+    let closed = epic(&state, "Done").await;
+    let open = epic(&state, "Next").await;
+    close_epic(&state, closed).await;
+    let old = control::docs_pane(&state, closed).await.unwrap();
+    let kept = control::docs_pane(&state, open).await.unwrap();
+    let mut mgr = state.write().await;
+    super::drop_closed_sessions(&mut mgr).await;
+    assert!(mgr.find_pane(old).is_none());
+    assert!(mgr.find_pane(kept).is_some());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_program_in_an_extra_window_keeps_the_whole_session() {
+    for background in [true, false] {
+        let (_scratch, state) = app().await;
+        let id = epic(&state, "Goal").await;
+        let docs = control::docs_pane(&state, id).await.unwrap();
+        let owner = crate::session::SessionOwner::Epic { id };
+        let other = {
+            let mut mgr = state.write().await;
+            let pane = mgr
+                .open_owned_window(owner, "extra".into(), None)
+                .await
+                .unwrap();
+            let pty = &mut mgr.find_pane_mut(pane).unwrap().pty;
+            pty.ensure_spawned(80, 24).unwrap();
+            let command = if background {
+                "sleep 30 &"
+            } else {
+                "exec sleep 30"
+            };
+            pty.input_tx
+                .send(format!("{command}\n").into_bytes())
+                .unwrap();
+            pane
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            let running = |pty: &crate::pty::PtyHandle| {
+                if background {
+                    crate::process::have_children(&[pty.shell_pid().unwrap()])
+                } else {
+                    pty.foreground_program().is_some()
+                }
+            };
+            while !running(&state.read().await.find_pane(other).unwrap().pty) {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        close_epic(&state, id).await;
+        let mut mgr = state.write().await;
+        super::drop_closed_sessions(&mut mgr).await;
+        assert!(mgr.find_pane(docs).is_some());
+        assert!(mgr.find_pane(other).is_some());
+    }
+}
+
 #[tokio::test]
 async fn docs_open_over_the_docs_window_made_again_when_closed() {
     use crate::session::{SessionOwner, SystemTag};

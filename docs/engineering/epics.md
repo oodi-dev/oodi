@@ -112,11 +112,17 @@ symlink, refuses ignored paths, and checks the commit holds the doc. `Quoted::to
 tokens a step launched with.
 Each epic has a system session (`Session::owner`, `SessionOwner::Epic`,
 named `E17` or a unique variant), local, made on first need
-(`open_owned_window`) and found by owner, never by name. Deleting the epic
-kills it with every window (`kill_owned_session`, which first makes a
-default session if it's the last); startup drops one whose epic is gone
-(`drop_orphaned_sessions`, unless epics may be missing, see
-[Persistence](sessions.md); the last session just loses its owner). Users
+(`open_owned_window`) and found by owner, never by name. After a successful
+close, including planner cleanup, `drop_closed_session` removes it and
+broadcasts the new state unless any window has a running program, chat or
+shell draft, or the native editor has unsaved changes under the epic's
+folder. Opening docs can recreate the session even while closed. Startup
+repeats the check after restoring shells and editor buffers on upgrade.
+Deleting the epic always removes its session. In both cases
+`kill_owned_session` makes a default session first if it's the last.
+Startup also drops sessions whose epic is gone (`drop_orphaned_sessions`,
+where the last session just loses its owner). Startup skips both checks if
+epics may be missing (see [Persistence](sessions.md)). Users
 may change it freely and kill it, but never rename it (`check_renamable`,
 for the control socket, REST, and so the CLI). The location bar omits Rename
 for system sessions. Go to lists them last and labels them system, and
