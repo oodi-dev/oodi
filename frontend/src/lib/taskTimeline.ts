@@ -19,7 +19,7 @@ export const ROLE_LABELS: Record<SegmentRole, string> = {
   merge: 'Merge queue',
 };
 
-/** Legend order, which is also the order of the categorical colors. */
+/** Legend order. */
 export const ROLES: SegmentRole[] = [
   'blocked',
   'setup',
@@ -62,8 +62,6 @@ export interface Segment {
   end: number;
   /** Still running, so its end moves with the clock. */
   open: boolean;
-  /** Waits are drawn over the step or round they happened in. */
-  overlay: boolean;
   /** A restarted attempt. */
   faded: boolean;
   /** Which restarted attempt, from 1. */
@@ -87,7 +85,6 @@ const segment = (role: SegmentRole, start: number, end: number | null, now: numb
   start,
   end: Math.max(start, end ?? now),
   open: end == null,
-  overlay: false,
   faded: false,
   attempt: null,
   stepIndex: null,
@@ -134,6 +131,9 @@ const taskEnd = (task: Task, now: number) => task.finished_at ?? now;
 
 /** Whether the timeline has anything to show for the task: drafts haven't started. */
 export const hasTimeline = (task: Task) => task.phase !== 'draft';
+
+const waitRole = (wait: Wait) =>
+  wait.reason === 'usage_limit' || wait.reason === 'task_limit' ? 'blocked' : 'waiting';
 
 /**
  * The task's segments, from its own record: waiting on its dependencies,
@@ -193,7 +193,7 @@ export function taskSegments(task: Task, now: number): Segment[] {
       );
     }
     for (const wait of step.waits) {
-      segments.push(segment('waiting', wait.since, wait.until ?? fin, now, { overlay: true, stepIndex, step, wait }));
+      segments.push(segment(waitRole(wait), wait.since, wait.until ?? fin, now, { stepIndex, step, wait }));
     }
   });
   for (const round of task.check_rounds) {
@@ -213,12 +213,7 @@ export function taskSegments(task: Task, now: number): Segment[] {
   }
   const waits = task.queued ? [...task.waits, slotWait(task.queued)] : task.waits;
   for (const wait of waits) {
-    // Waits for other tasks, not for the user.
-    if (wait.reason === 'task_limit') {
-      segments.push(segment('blocked', wait.since, wait.until ?? fin, now, { wait }));
-      continue;
-    }
-    segments.push(segment('waiting', wait.since, wait.until ?? fin, now, { overlay: true, wait }));
+    segments.push(segment(waitRole(wait), wait.since, wait.until ?? fin, now, { wait }));
   }
   for (const s of segments) {
     s.task = task.id;
@@ -254,7 +249,8 @@ function busySpans(segments: Segment[]): [number, number][] {
   const busy: [number, number][] = [];
   const waitsOf = new Map<number, Segment[]>();
   for (const w of segments) {
-    if (w.role === 'waiting') waitsOf.set(w.task, [...(waitsOf.get(w.task) ?? []), w]);
+    if (w.role === 'waiting' || w.wait?.reason === 'usage_limit')
+      waitsOf.set(w.task, [...(waitsOf.get(w.task) ?? []), w]);
   }
   for (const s of segments) {
     if (s.role === 'waiting' || s.role === 'merge' || s.role === 'setup' || s.role === 'blocked') continue;

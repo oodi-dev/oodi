@@ -13,6 +13,10 @@ actions, saved state, and API types can change in any release.
 - The sidebar’s **More** menu now holds Key bindings, Show pressed keys,
   Pause animations and About oodi so the footer fits with Tailnet visible
   ([T597](https://github.com/oodi-dev/oodi/pull/772)).
+- The task timeline uses three rows of dots and shows waits in line with
+  work. Yellow marks waits that need you. Usage limits share the neutral
+  line with waits for tasks and task slots
+  ([T599](https://github.com/oodi-dev/oodi/pull/774)).
 - In Tasks, Epics, Workspaces and Resources, a stronger tint shows which
   row the keyboard moves. The open epic tab and a detail shown on its own
   also show focus with a tint. Page sections keep outlines only in forced

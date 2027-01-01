@@ -1,6 +1,6 @@
 // Run with `just test-frontend` (bun test).
 import { expect, test } from 'bun:test';
-import { timelineLayout } from './src/ui/timelineLayout';
+import { splitTimelineItems, timelineLayout } from './src/ui/timelineLayout';
 import type { StepView as Step, TaskView as Task, Workspace } from './src/generated/protocol';
 import { emptySpec, matchesTaskFilter } from './src/lib/tasks';
 import {
@@ -149,14 +149,14 @@ test('a merged task: setup, attempts, waits, checks, and the merge queue', () =>
     merge_duration: 300,
   });
   const segments = taskSegments(merged, 5000);
-  expect(segments.map((s) => [s.role, s.start, s.end, s.faded, s.overlay])).toEqual([
-    ['setup', 0, 10, false, false],
-    ['implement', 10, 15, true, false],
-    ['implement', 20, 200, false, false],
-    ['review', 200, 400, false, false],
-    ['waiting', 250, 300, false, true],
-    ['ci', 400, 500, false, false],
-    ['merge', 600, 900, false, false],
+  expect(segments.map((s) => [s.role, s.start, s.end, s.faded])).toEqual([
+    ['setup', 0, 10, false],
+    ['implement', 10, 15, true],
+    ['implement', 20, 200, false],
+    ['review', 200, 400, false],
+    ['waiting', 250, 300, false],
+    ['ci', 400, 500, false],
+    ['merge', 600, 900, false],
   ]);
   // The current attempt's usage leaves out the restarted one's.
   expect(segments[2].usage?.input_tokens).toBe(200);
@@ -741,9 +741,9 @@ test('continuations only reserve space inside their own bars', () => {
       { start: 1, end: 1 },
     ];
     const { bars } = timelineLayout(items, cols);
-    expect(bars[0].before).toBe(2);
-    expect(bars[0].after).toBe(2);
-    expect(bars[1].left).toBe(0);
+    expect(bars[0].left).toBe(0);
+    expect(bars[1].before).toBe(2);
+    expect(bars[1].after).toBe(2);
     expect(bars[2].left).toBe(cols - 1);
     for (const bar of bars) {
       expect(bar.right - bar.left - bar.before - bar.after).toBeGreaterThanOrEqual(1);
@@ -810,4 +810,122 @@ test('a wait for a slot is drawn as one for other tasks, with setup after it', (
   });
   expect(roles(fixes)[0]).toEqual(['setup', 0, 5, false]);
   expect(roles(fixes).at(-1)).toEqual(['blocked', 30, 50, false]);
+});
+
+test('usage limits interrupt work like questions but share the neutral wait legend', () => {
+  const wait = { since: 100, until: 7100, reason: 'usage_limit' as const };
+  for (const inStep of [true, false]) {
+    const segments = taskSegments(task({
+      steps: [step({ started_at: 0, ended_at: 7200, waits: inStep ? [wait] : [] })],
+      waits: inStep ? [] : [wait],
+    }), 7200);
+    const limit = segments.find(s => s.wait)!;
+    expect(limit.role).toBe('blocked');
+    expect(segmentName(limit)).toBe('Waiting on a usage limit');
+    expect(timeScale(segments, 'active').breaks.map(b => [b.start, b.end])).toEqual([[100, 7100]]);
+    expect(timeScale(segments, 'wall').breaks).toEqual([]);
+  }
+});
+
+const work = { role: 'implement', label: 'Implement step', description: 'whole step', start: 0.1, end: 0.9,
+  before: true, after: true, faded: true, step: 2, onClick: () => {} } as const;
+const pause = (start: number, end: number) => ({ role: 'waiting' as const, start, end, label: 'Wait', description: '' });
+
+test('short waits share the lane and preserve both step targets and only outer arrows', () => {
+  const items = splitTimelineItems([work, pause(0.5, 0.5001)]);
+  const { bars, lanes } = timelineLayout(items, 100);
+  expect(lanes).toBe(1);
+  const [first, wait, last] = bars;
+  expect(first.item).toEqual({ ...work, end: 0.5, after: false });
+  expect(last.item).toEqual({ ...work, start: 0.5001, before: false, label: 'Implement step, part 2' });
+  expect(wait.right - wait.left).toBe(1);
+  expect(first.right).toBeLessThan(wait.left);
+  expect(wait.right).toBeLessThan(last.left);
+  expect(work.end).toBe(0.9);
+});
+
+test('cut steps and checks at either edge, through overlapping waits and across complete coverage', () => {
+  for (const role of ['implement', 'ci'] as const) {
+    const parts = (...waits: ReturnType<typeof pause>[]) =>
+      splitTimelineItems([{ ...work, role }, ...waits]).filter(item => item.role === role)
+        .map(item => [item.start, item.end, item.before, item.after]);
+    expect(parts(pause(0, 0.2))).toEqual([[0.2, 0.9, false, true]]);
+    expect(parts(pause(0.8, 1))).toEqual([[0.1, 0.8, true, false]]);
+    expect(parts(pause(0.4, 1), pause(0, 0.4))).toEqual([[0.1, 0.1, false, false]]);
+    expect(parts(pause(0.9, 1), pause(0, 0.1))).toEqual([[0.1, 0.9, true, true]]);
+    expect(parts(pause(0.7, 0.8), pause(0.3, 0.6), pause(0.2, 0.4))).toEqual([
+      [0.1, 0.2, true, false], [0.6, 0.7, false, false], [0.8, 0.9, false, true],
+    ]);
+  }
+  const limit = { ...pause(0.4, 0.6), role: 'blocked' as const };
+  expect(splitTimelineItems([work, limit]).filter(item => item.role === work.role)).toHaveLength(2);
+});
+
+function inlineBars(items: Parameters<typeof splitTimelineItems>[0]) {
+  const { bars, lanes } = timelineLayout(splitTimelineItems(items), 200);
+  expect(lanes).toBe(1);
+  bars.forEach(({ left, right, before, after }, i) => {
+    expect(right - left - before - after).toBeGreaterThanOrEqual(1);
+    if (i) expect(left).toBeGreaterThan(bars[i - 1].right);
+    expect(right).toBeLessThanOrEqual(200);
+  });
+  return bars;
+}
+
+test('a same-second wait precedes the work that starts or resumes at that tick', () => {
+  const step = { ...work, before: false, after: false };
+  expect(inlineBars([step, pause(0.5, 0.5)]).map(b => b.item.role)).toEqual(['implement', 'waiting', 'implement']);
+  expect(inlineBars([step, pause(0.1, 0.1)]).map(b => b.item.role)).toEqual(['waiting', 'implement']);
+});
+
+test('setup retries and merge queue interruptions stay inline', () => {
+  for (const role of ['setup', 'merge'] as const) {
+    expect(inlineBars([{ ...work, role }, pause(0.2, 0.8)]).map(b => b.item.role)).toEqual([role, 'waiting', role]);
+  }
+});
+
+test('a wait makes room for covered steps and instant or stopped rounds at their own ticks', () => {
+  for (const end of [0.3, 0.6]) {
+    const bars = inlineBars([pause(0.1, 0.9), { role: 'ci', label: 'CI', description: 'Checks', start: 0.3, end }]);
+    expect(bars.map(b => b.item.role)).toEqual(['waiting', 'ci', 'waiting']);
+    expect(bars[1].left).toBe(60);
+    expect(bars[1].right).toBe(61);
+    expect(bars[2].item.label).toBe('Wait, part 2');
+  }
+  const bars = inlineBars([{ ...work, end: 0.2 }, { ...work, start: 0.2, end: 0.3 }, pause(0.1, 0.5)]);
+  expect(bars.filter(b => b.item.role === 'implement').map(b => b.left)).toEqual([20, 40]);
+});
+
+test('a short wait next to midnight leaves room for both continuation arrows', () => {
+  for (const wait of [pause(0.004, 0.006), pause(0.994, 0.996), pause(0.001, 0.001), pause(0.999, 0.999)]) {
+    const bars = inlineBars([{ ...work, start: 0, end: 1 }, wait]);
+    expect(bars.map(b => [b.before, b.after])).toEqual([[2, 0], [0, 0], [0, 2]]);
+  }
+});
+
+test('a short wait stays inline just after setup or just before the merge queue', () => {
+  const step = { ...work, before: false, after: false };
+  const early = inlineBars([
+    { ...step, role: 'setup', start: 0, end: 0.0001 },
+    { ...step, start: 0.0001, end: 1 },
+    pause(0.001, 0.0011),
+  ]);
+  expect(early.map(b => b.item.role)).toEqual(['setup', 'implement', 'waiting', 'implement']);
+  for (const wait of [pause(0.9989, 0.999), pause(0.98, 0.9805)]) {
+    const late = inlineBars([
+      { ...step, start: 0, end: 0.9999 },
+      wait,
+      { ...step, role: 'merge', start: 0.9999, end: 1 },
+    ]);
+    expect(late.map(b => b.item.role)).toEqual(['implement', 'waiting', 'implement', 'merge']);
+  }
+});
+
+test('a continuing wait stays inline around an instant round near either day boundary', () => {
+  const wait = { ...pause(0, 1), before: true, after: true };
+  for (const start of [0.001, 0.999]) {
+    const bars = inlineBars([wait, { role: 'ci', label: 'CI', description: 'Checks', start, end: start }]);
+    expect(bars.map(b => b.item.role)).toEqual(['waiting', 'ci', 'waiting']);
+    expect(bars.map(b => [b.before, b.after])).toEqual([[2, 0], [0, 0], [0, 2]]);
+  }
 });

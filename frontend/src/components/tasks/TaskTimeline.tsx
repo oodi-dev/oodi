@@ -96,7 +96,7 @@ function useLiveNow(live: boolean, now: number) {
 }
 
 const TIMELINE_TIP =
-  'Dots show each step’s role. A dimmer bar marks a restarted attempt. Waits for you appear above the work. Active time collapses long idle spans into break marks. Wall clock shows elapsed time and day boundaries.';
+  'Dots show each step’s role. A dimmer bar marks a restarted attempt. A single line marks a wait. Yellow means the task needs you. Active time collapses long idle spans into break marks. Wall clock shows elapsed time and day boundaries.';
 
 /** `action` is the `data-page-action` of the page key that switches it. */
 export function ModeSwitch({
@@ -127,7 +127,7 @@ export function ModeSwitch({
 function TaskLegend({ roles, restarted }: { roles: Set<SegmentRole>; restarted: boolean }) {
   const items = ROLES.filter((role) => roles.has(role)).map((role) => ({
     role,
-    label: ROLE_LABELS[role],
+    label: role === 'blocked' ? 'Waiting on tasks or limits' : ROLE_LABELS[role],
     faded: false,
   }));
   if (restarted) items.push({ role: 'implement', label: 'Restarted', faded: true });
@@ -231,7 +231,6 @@ function TaskTrack({
         description: segmentTime(segment, now),
         details: <SegmentDetails segment={segment} now={now} />,
         faded: segment.faded,
-        overlay: segment.overlay,
         before: continuesBefore(segment),
         after: continuesAfter(segment),
         step: segment.stepIndex ?? undefined,

@@ -594,11 +594,16 @@ to every `TimelineTrack`. Positions and break widths are fractions of that
 axis. Give each item a button label, a short description and optional tooltip
 content. Task data, clocks, and navigation stay in the screen.
 
-`TimelineLegend` draws the same still dot rows as the buttons. Each pattern
-fits in one column. The rows it leaves empty have unlit dots in the neutral text
-color, so every step has all five rows. Gaps and time without a step stay blank. A gap separates neighbors, and steps too close together
-to fit near their ticks stack. Waits have their own band above the steps so
-both buttons remain reachable. Use `TimelineHeader` for a sticky axis.
+`TimelineLegend` and the buttons use three rows of dots. Solid columns
+mark changes, hollow columns mark reading or checks, and a center line
+marks waits. Only waits for the user use warning yellow. Unlit dots use
+the neutral text color. Center the rows in a 24px button.
+
+After scaling, cut setup, steps, checks and the merge queue around waits.
+Keep the original tooltip and action on every part, and continuation arrows
+only at day boundaries. Split waits around one-dot buttons for fully covered
+work. A gap separates neighbors. Steps too close to fit near their ticks
+stack. Use `TimelineHeader` for a sticky axis.
 
 **Tabs.** `TabList` needs a `label`. Arrows, Home, and End move the focus, and
 Enter or Space opens the tab, as opening one can load or move things. Tab leaves
