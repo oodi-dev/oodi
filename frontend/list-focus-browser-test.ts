@@ -131,6 +131,7 @@ try {
       await page.keyboard.press('Tab');
       await detail.and(page.locator(':focus')).waitFor();
       assert.equal(await fill(task), pale);
+      assert.notEqual(await fill(detail.locator('[data-detail-title]')), active, 'the pale row already marks focus');
       // The space beside the rows, outside their stretched buttons.
       await page.mouse.click(box.x - 5, box.y + 1);
       assert(await button.evaluate((el) => el === document.activeElement));
@@ -197,7 +198,7 @@ try {
       await page.emulateMedia({ forcedColors: 'none' });
     });
 
-    await step(`${colorScheme}: a filtered list without a selection marks the filter edge`, async () => {
+    await step(`${colorScheme}: when the row is filtered out, Tab moves the marker to the detail title`, async () => {
       const filter = list.getByRole('searchbox');
       await filter.fill('nothing matches here');
       await task.waitFor({ state: 'detached' });
@@ -205,6 +206,9 @@ try {
       await list.focus();
       await expectNoSectionRing(page, 'list');
       assert.notEqual(await list.locator('[data-page-filter]').evaluate((el) => getComputedStyle(el).boxShadow), 'none');
+      await page.keyboard.press('Tab');
+      await expectNoSectionRing(page, 'detail');
+      await expectSelectionTint(detail.locator('[data-detail-title]'));
     });
 
     await step(`${colorScheme}: a task group's header has the theme's outline around its padding`, async () => {

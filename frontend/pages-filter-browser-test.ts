@@ -464,7 +464,17 @@ try {
       await press('ArrowDown');
       await expectSelected(beta, 'Beta');
       assert(await focusMatches(page, `[data-${kind}-row="${beta}"] button`));
+      // A different row still matches, while the detail keeps showing Beta.
       await press('/');
+      await filter.fill('Other');
+      await settled(page);
+      assert.equal(await rows.count(), 1);
+      await expectSelected(beta, 'Beta');
+      await page.locator('[data-page-section="list"]').focus();
+      await press('Tab');
+      assert(await focusMatches(page, '[data-page-section="detail"]'));
+      await expectSelectionTint(detail.locator('[data-detail-title]'));
+      await filter.fill('a');
       await expectPageHints(page, results);
       await press('Tab');
       assert(await focusMatches(page, `[data-${kind}-row="${beta}"] button`));

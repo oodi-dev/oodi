@@ -1632,6 +1632,7 @@ clicks to that target without scrolling. Keyboard navigation still brings
 the target into view. With no target, a leading edge beside the filter
 marks list focus. When a detail fills the page, tint its
 `data-detail-title` or empty heading while the view or detail has focus.
+Also tint the focused detail's title if filtering has hidden its row.
 The nested blocked agents section uses its own row focus. The open epic
 tab follows focus in its adjacent panel, including its controls.
 

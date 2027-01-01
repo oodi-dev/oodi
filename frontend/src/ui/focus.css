@@ -36,10 +36,11 @@
   @apply bg-selection-focus on-selected;
 }
 
-/* With no list beside the detail, its title carries focus. */
+/* A standalone detail or one whose row was filtered out has no pale selection. */
 [data-pages-view]:focus [data-page-section='detail']:only-child,
 [data-page-section='detail']:focus {
   &:only-child [data-detail-title],
+  [data-page-section='list']:not(:has([data-page-section-focus]:not([data-blocked-agent]))) ~ & [data-detail-title],
   & > div > [data-empty-state] :is(h2, h3, h4) {
     @apply -mx-1 rounded-md bg-selection-focus px-1 on-selected;
     @media (forced-colors: active) {
