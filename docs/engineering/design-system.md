@@ -616,7 +616,7 @@ above it, so a press on one is only that control's. Three things follow:
 A selected card has an accent border, as in Recent windows, which is a picker. For
 live content, as on Live agents, pass `dimmed` to every card instead: `true` for the
 others while the selected one shows, else `false`. It fades them as inactive panes
-(`[data-pane-tinted]`) and leaves out the border. The fade is a veil that lets
+(`[data-pane-tinted]`) and leaves out the border, except in forced colors. The fade is a veil that lets
 presses through, not `opacity`, so the controls stay above the card's button.
 
 **Tables** never scroll by themselves. Put one in a `ScrollArea`, with

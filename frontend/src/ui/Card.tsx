@@ -22,7 +22,7 @@ type Choice =
       /** Its accessible name. */
       label: string;
       selected?: boolean;
-      /** Whether another card is selected. Given, this fading marks the selection, without a border. */
+      /** Whether another card is selected. Given, this fading marks the selection, with a border only in forced colors. */
       dimmed?: boolean;
     }
   | { onClick?: never; label?: never; selected?: never; dimmed?: never };
@@ -80,7 +80,11 @@ export function Card({
         onClick={() => onClick()}
         className={cn(
           'focus-ring absolute -inset-px z-10 cursor-pointer rounded-lg',
-          selected && dimmed === undefined && 'border-2 border-accent-bg',
+          selected &&
+            (dimmed === undefined
+              ? 'border-2 border-accent-bg'
+              : // The fade alone is too faint there.
+                'forced-colors:border-2 forced-colors:border-[Highlight]'),
         )}
       />
     </div>
