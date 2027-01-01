@@ -987,6 +987,22 @@ async fn closing_replaces_the_last_session_and_reopening_is_lazy() {
     let (_scratch, state) = app().await;
     let id = epic(&state, "Goal").await;
     let pane = control::docs_pane(&state, id).await.unwrap();
+    #[cfg(unix)]
+    {
+        let mut mgr = state.write().await;
+        let pty = &mut mgr.find_pane_mut(pane).unwrap().pty;
+        pty.ensure_spawned(80, 24).unwrap();
+        let shell = pty.shell_pid().unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while pty.foreground_pgrp() != Some(shell as crate::process::Pid)
+                || crate::process::have_children(&[shell])
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
     let mut events = state.read().await.events().subscribe();
     close_epic(&state, id).await;
     {
@@ -1006,6 +1022,38 @@ async fn closing_replaces_the_last_session_and_reopening_is_lazy() {
         .unwrap();
     assert_eq!(state.read().await.sessions.len(), 1);
     assert_ne!(control::docs_pane(&state, id).await.unwrap(), pane);
+}
+
+#[tokio::test]
+async fn a_popup_keeps_the_docs_session_even_before_it_starts() {
+    use crate::popup::{self, PopupCommand, Spawn};
+    let (_scratch, state) = app().await;
+    let id = epic(&state, "Goal").await;
+    let pane = control::docs_pane(&state, id).await.unwrap();
+    let popup = Uuid::new_v4();
+    let spawn = Spawn {
+        command: PopupCommand::Exec(vec!["sleep".into(), "30".into()]),
+        env: None,
+    };
+    popup::open(&mut *state.write().await, pane, popup, spawn, None, None).unwrap();
+    close_epic(&state, id).await;
+    let mut mgr = state.write().await;
+    assert!(mgr.popups.contains(popup));
+    #[cfg(unix)]
+    {
+        let pty = mgr.find_pty_mut(popup).unwrap();
+        pty.ensure_spawned(80, 24).unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while pty.foreground_program().is_none() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+    super::drop_closed_sessions(&mut mgr).await;
+    assert!(mgr.find_pane(pane).is_some());
+    assert!(mgr.popups.contains(popup));
 }
 
 #[tokio::test]

@@ -656,7 +656,7 @@ async fn drop_closed_session(
     for pane in session.windows.iter().flat_map(|w| &w.panes) {
         let pty = &pane.pty;
         if pane.chat.is_some()
-            || pty.input_tx.draft()
+            || mgr.popups.iter().any(|popup| popup.pane_id == pane.id)
             || pty.runs_command()
             || (pty.child_alive() && pty.foreground_pgrp().is_none())
             || pty.foreground_program().is_some()
@@ -667,13 +667,15 @@ async fn drop_closed_session(
             shells.push(pid);
         }
     }
-    if !shells.is_empty() && crate::process::have_children(&shells) {
-        return false;
-    }
     let Some(dir) = mgr.epics.dir(id) else {
         return false;
     };
-    !crate::native_editor::unsaved_in(&dir) && mgr.kill_owned_session(owner).await
+    if crate::native_editor::unsaved_in(&dir)
+        || (!shells.is_empty() && crate::process::have_children(&shells))
+    {
+        return false;
+    }
+    mgr.kill_owned_session(owner).await
 }
 
 /// Epic `id`'s folder in `root`.

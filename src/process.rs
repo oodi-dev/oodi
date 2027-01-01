@@ -26,7 +26,7 @@ pub fn have_children(shells: &[u32]) -> bool {
         system.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
-            ProcessRefreshKind::nothing(),
+            ProcessRefreshKind::nothing().without_tasks(),
         );
         system.processes().is_empty()
             || system
@@ -34,6 +34,25 @@ pub fn have_children(shells: &[u32]) -> bool {
                 .values()
                 .any(|p| p.parent().is_some_and(|pid| shells.contains(&pid.as_u32())))
     }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn threads_are_not_shell_children() {
+    // Other tests may spawn real children, so run this check in isolation.
+    const CHILD: &str = "OODI_TEST_SHELL_THREADS";
+    if std::env::var_os(CHILD).is_none() {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "process::threads_are_not_shell_children"])
+            .env(CHILD, "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    std::thread::spawn(|| assert!(!have_children(&[std::process::id()])))
+        .join()
+        .unwrap();
 }
 
 /// Process group of `pid`.

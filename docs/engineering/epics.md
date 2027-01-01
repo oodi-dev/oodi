@@ -115,8 +115,8 @@ named `E17` or a unique variant), local, made on first need
 (`open_owned_window`) and found by owner, never by name. After a successful
 close, including planner cleanup, `drop_closed_session` removes it and
 broadcasts the new state unless any window has a running program, chat or
-shell draft, or the native editor has unsaved changes under the epic's
-folder. Opening docs can recreate the session even while closed. Startup
+popup (even one still starting), or the native editor has unsaved changes
+under the epic's folder. Opening docs can recreate the session even while closed. Startup
 repeats the check after restoring shells and editor buffers on upgrade.
 Deleting the epic always removes its session. In both cases
 `kill_owned_session` makes a default session first if it's the last.
