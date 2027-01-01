@@ -1056,6 +1056,49 @@ async fn a_popup_keeps_the_docs_session_even_before_it_starts() {
     assert!(mgr.popups.contains(popup));
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn kept_command_output_survives_close_and_upgrade() {
+    use std::time::Duration;
+    let (_scratch, state) = app().await;
+    let id = epic(&state, "Goal").await;
+    let docs = control::docs_pane(&state, id).await.unwrap();
+    let command = crate::popup::PopupCommand::Exec(vec!["echo".into(), "result".into()]);
+    let launch = crate::pane_exit::launch_of(Some(command), None, true).unwrap();
+    let pane = {
+        let mut mgr = state.write().await;
+        let pane = mgr
+            .split_pane_with(docs, "right", None, false, launch)
+            .await
+            .unwrap()
+            .unwrap();
+        let pty = mgr.find_pty(pane).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !pty.exited() || !pty.output_done() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        mgr.handle_pane_exit(pane).await;
+        pane
+    };
+    close_epic(&state, id).await;
+    let mut mgr = state.write().await;
+    assert!(mgr.find_pty(pane).unwrap().finished());
+    let (sessions, popups, panes, exits) = mgr.export_handoff(Duration::from_secs(2)).unwrap();
+    assert!(panes.is_empty());
+    mgr.resume_handoff(panes);
+    mgr.restore_handoff(sessions, popups, Vec::new(), exits)
+        .await;
+    assert!(mgr.find_pty(pane).unwrap().finished());
+    super::drop_closed_sessions(&mut mgr).await;
+    assert!(mgr.find_pane(pane).is_some());
+    mgr.kill_pane_by_id(pane).unwrap();
+    super::drop_closed_sessions(&mut mgr).await;
+    assert!(mgr.find_pane(docs).is_none());
+}
+
 #[tokio::test]
 async fn startup_drops_docs_opened_after_close_only_for_closed_epics() {
     let (_scratch, state) = app().await;

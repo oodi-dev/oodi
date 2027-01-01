@@ -658,6 +658,8 @@ async fn drop_closed_session(
         if pane.chat.is_some()
             || mgr.popups.iter().any(|popup| popup.pane_id == pane.id)
             || pty.runs_command()
+            // A finished pane handed off on upgrade retains only keep_open.
+            || (pty.keep_open() && pty.exited())
             || (pty.child_alive() && pty.foreground_pgrp().is_none())
             || pty.foreground_program().is_some()
         {

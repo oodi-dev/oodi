@@ -114,10 +114,11 @@ Each epic has a system session (`Session::owner`, `SessionOwner::Epic`,
 named `E17` or a unique variant), local, made on first need
 (`open_owned_window`) and found by owner, never by name. After a successful
 close, including planner cleanup, `drop_closed_session` removes it and
-broadcasts the new state unless any window has a running program, chat or
-popup (even one still starting), or the native editor has unsaved changes
-under the epic's folder. Opening docs can recreate the session even while closed. Startup
-repeats the check after restoring shells and editor buffers on upgrade.
+broadcasts the new state unless any window has a running program, chat,
+popup (even one still starting), or output retained with `--keep-open`.
+Unsaved native editor buffers under the epic's folder also keep the session.
+Opening docs can recreate the session even while closed. Startup repeats
+the check after restoring shells and editor buffers on upgrade.
 Deleting the epic always removes its session. In both cases
 `kill_owned_session` makes a default session first if it's the last.
 Startup also drops sessions whose epic is gone (`drop_orphaned_sessions`,

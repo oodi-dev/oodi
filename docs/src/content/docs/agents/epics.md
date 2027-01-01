@@ -376,8 +376,9 @@ window too, and the other browser tabs see the same ones. oodi creates
 this system session when you first need it.
 
 Closing the epic removes the session unless a program is running in any
-window, a popup is open, or the native editor has unsaved changes in the
-epic's folder. Opening a closed epic's doc creates the session again.
+window, a popup is open, a pane holds output saved by `--keep-open`,
+or the native editor has unsaved changes in the epic's folder.
+Opening a closed epic's doc creates the session again.
 At the next start or upgrade, oodi removes closed epics' sessions if the
 same checks pass. Deleting an epic always removes its session and every
 window in it.
