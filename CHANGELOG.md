@@ -17,7 +17,6 @@ actions, saved state, and API types can change in any release.
 - Use the **Sandbox** command to see, start, stop or delete the Multipass
   sandbox. A notification says when it stops answering
   ([T569](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A569-dot-matrix-top-bar)).
-
 - While a terminal is scrolled up, it shows how far, such as `1,240 / 18,000`:
   lines above the bottom / lines of scrollback. Click it to go to the bottom
   ([T592](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A592-scroll-bars-scrollback-position)).
@@ -77,6 +76,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- A terminal stays at the bottom and keeps following its output when you split its
+  pane or make the window shorter
+  ([T592](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A592-scroll-bars-scrollback-position)).
 - A task's chat no longer asks you to approve its own report when the agent
   finishes right after it starts
   ([T584](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A584-fix-flaky-browser-tests)).

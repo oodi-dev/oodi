@@ -274,6 +274,39 @@ for (const engine of engines) {
       await page.emulateMedia({ forcedColors: null });
     });
 
+    const atBottom = () =>
+      page.evaluate(() => {
+        const { scrollHeight, scrollTop, clientHeight } = window.terminal.element;
+        return scrollHeight - scrollTop - clientHeight < 5;
+      });
+    await step(name('stays at the bottom, or in place, as the window shrinks'), async () => {
+      const resize = async (height: number) => {
+        await page.setViewportSize({ width: 1200, height });
+        await waitForAsync(
+          page,
+          (height) => innerHeight === height && window.terminal.proposeDimensions()?.rows === window.terminal.rows,
+          height,
+        );
+        await settled(page);
+      };
+      await page.evaluate(() => window.terminal.scrollToBottom());
+      await position.waitFor({ state: 'detached' });
+      for (const height of [790, 600, 500, 800]) {
+        await resize(height);
+        assert(await atBottom(), `left the bottom at ${height}px`);
+        assert.equal(await position.count(), 0, `nobody scrolled up at ${height}px`);
+      }
+      await run('seq 1 100');
+      await settled(page);
+      assert(await atBottom(), 'output is no longer followed');
+      await scrollUp(page, 200);
+      await position.waitFor();
+      await resize(600);
+      assert(!(await atBottom()), 'the reader lost their place');
+      await shows(`^${await expected(page)}$`);
+      await resize(800);
+    });
+
     await step(name('follows a height change within one row'), async () => {
       const height = (px: number) =>
         page.evaluate((px) => {
@@ -288,7 +321,9 @@ for (const engine of engines) {
       await settled(page);
       const before = await rows();
       await height(1);
-      await shows('^1 / ');
+      await settled(page);
+      assert.equal(await position.count(), 0, 'nobody scrolled up');
+      assert(await atBottom(), 'the last row is cut off');
       await scrollUp(page, 50);
       await shows('^50 / ');
       await height(20);
