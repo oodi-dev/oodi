@@ -211,7 +211,7 @@ export function Selector<T extends string>({
             )}
           >
             {filters && (
-              <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 text-secondary">
+              <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 text-secondary forced-colors:field-focus:inset-focus-outline">
                 <Search aria-hidden className="size-4 shrink-0" />
                 <Base.Input
                   aria-label={typeof search === 'string' ? search : `Search ${field.label}`}

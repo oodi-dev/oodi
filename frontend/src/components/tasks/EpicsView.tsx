@@ -37,6 +37,7 @@ import {
   DIALOGS,
   focusedRow,
   focusIsLoose,
+  focusListSelection,
   focusSection,
   referenceKeys,
   sectionOf,
@@ -1033,6 +1034,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
           }
           tabIndex={-1}
           data-page-section="list"
+          onClick={focusListSelection}
         >
           {list}
         </div>

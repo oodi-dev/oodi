@@ -3,6 +3,7 @@
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/preflight.css" layer(base);
 @import "./ui/theme.css";
+@import "./ui/focus.css";
 @import "./components/panes.css" layer(components);
 /* Exclude tests, scripts and the development gallery. */
 @import "tailwindcss/utilities.css" layer(utilities) source("./");
@@ -623,53 +624,6 @@ dialog::backdrop {
 [data-loading-header]:has(~ * [data-spinner]:not([data-in-view='false'])) [data-spinner] {
   visibility: hidden;
   --spinner-play-state: paused;
-}
-
-/* The theme's focus outline for plain buttons. */
-.btm-focus-ring:focus-visible {
-  outline: var(--focus-outline-width) var(--focus-outline-style) var(--focus-outline-color);
-  outline-offset: 0;
-}
-
-/* The pages take keys as a whole, which shows no focus. */
-[data-pages-view]:focus-visible {
-  outline: none;
-}
-
-/* A page's section (list, detail) with the keyboard. */
-[data-page-section]:not([data-page-section='usage']):focus-visible,
-#page-usage:has(> [data-page-section]:focus-visible) {
-  outline: var(--focus-outline-width) solid var(--color-text-primary);
-  outline-offset: var(--spacing-1-5);
-  border-radius: var(--radius-element);
-}
-/* Flush columns have no gutter for it. */
-[data-page-section]:is([data-page-section='list'], [data-page-section='timeline']):focus-visible {
-  outline-offset: calc(0px - var(--focus-outline-width));
-  border-radius: 0;
-}
-/* Nor has the detail, whose agent's terminal would cover its own outline. */
-[data-page-section][data-page-section='detail']:focus-visible {
-  outline: none;
-}
-[data-page-section='detail']:focus-visible::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 40;
-  pointer-events: none;
-  outline: var(--focus-outline-width) solid var(--color-text-primary);
-  outline-offset: calc(0px - var(--focus-outline-width));
-}
-
-[data-page-section][role='tabpanel'] {
-  scroll-margin: var(--spacing-2);
-}
-
-/* Usage scrolls by keyboard. Its narrower frame owns the ring. */
-[data-page-section='usage']:focus-visible {
-  outline: none;
-  clip-path: inset(0 var(--spacing-4));
 }
 
 /* A popover (ToastLayer.tsx) in the top right corner. It takes no space and only its cards and buttons take presses. */

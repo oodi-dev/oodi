@@ -21,7 +21,7 @@ export function ColorSwatch({
       title={label}
       value={color?.rgb ?? EMPTY_SWATCH}
       onChange={(e) => onChange(withAlpha(e.target.value, color?.alpha ?? 1))}
-      className="btm-color-swatch size-5 cursor-pointer appearance-none border-0 bg-transparent p-0 focus-ring pointer-coarse:size-8"
+      className="btm-color-swatch size-5 rounded-sm cursor-pointer appearance-none border-0 bg-transparent p-0 focus-ring pointer-coarse:size-8"
     />
   );
 }

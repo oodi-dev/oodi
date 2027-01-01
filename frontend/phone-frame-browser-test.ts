@@ -606,6 +606,12 @@ try {
       await phone.getByRole('button', { name: '3 panes in build' }).tap();
       // The last in layout order is the first created and zoomed on the computer.
       await current(2);
+      // The sheet takes focus before the menu can take arrow keys.
+      await map.and(phone.locator(':focus-within')).waitFor();
+      await phone.keyboard.press('ArrowDown');
+      const focusedItem = items.and(phone.locator(':focus-visible'));
+      await focusedItem.waitFor();
+      assert.equal(await focusedItem.evaluate((el) => getComputedStyle(el).outlineStyle), 'solid');
       for (const size of SIZES) {
         await phone.setViewportSize(size);
         await settled(phone);

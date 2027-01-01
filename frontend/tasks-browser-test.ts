@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
-import { command, expectActionKeys, expectPageHints, expectSectionRing, focusMatches, holdLimitResumes, launchBrowser, pageHints, poll, pressKey, section, settled, step, testBinary, waitForAsync, writeConfig } from './browser-test-utils';
+import { command, expectActionKeys, expectPageHints, expectNoSectionRing, focusMatches, holdLimitResumes, launchBrowser, pageHints, poll, pressKey, section, settled, step, testBinary, waitForAsync, writeConfig } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -2534,7 +2534,7 @@ try {
     const timelineAll = page.locator('[data-task-timeline-all]');
     await timelineAll.waitFor();
     assert(await focused('[data-page-section="timeline"]'), 't focuses the timeline');
-    await expectSectionRing(page, 'timeline');
+    await expectNoSectionRing(page, 'timeline');
     const dayLabel = timelineAll.locator('[data-timeline-day-label]');
     assert.equal(await dayLabel.textContent(), 'Today');
     await expectHints(['left: day', 'right: day', '+: time scale', 't: list'], ['.:', 's:', 'space:']);
@@ -2608,7 +2608,7 @@ try {
     assert(await focused('[data-page-section="list"] *, [data-page-section="list"]'), 't focuses the list');
 
     await page.locator('[data-task-list]').focus();
-    await expectSectionRing(page, 'list');
+    await expectNoSectionRing(page, 'list');
 
     // Narrow screens keep a cursor in the list: Up and Down move it, space folds its group, Enter opens it.
     await page.setViewportSize({ width: 500, height: 800 });
@@ -2627,6 +2627,9 @@ try {
     await press('ArrowUp');
     assert.match(page.url(), /\/tasks$/, 'moving opens nothing');
     assert(await focused(`[data-task-row="${rowIds[0]}"] button`), 'the cursor has focus');
+    assert(await page.locator(`[data-task-row="${rowIds[0]}"]`).evaluate((row) =>
+      getComputedStyle(row).backgroundColor !== getComputedStyle(row.nextElementSibling ?? row.parentElement!).backgroundColor,
+    ), 'the narrow list cursor has a tint');
     const cursorGroup = await page
       .locator(`[data-task-row="${rowIds[0]}"]`)
       .evaluate((row) => row.closest('[data-task-group]')!.getAttribute('data-task-group'));
@@ -2641,7 +2644,7 @@ try {
     await settled(page);
     await press('Enter');
     await page.waitForURL(new RegExp(`/tasks/${rowIds[0]}$`));
-    await expectSectionRing(page, 'detail');
+    await expectNoSectionRing(page, 'detail');
     await press('Escape');
     await page.locator('[data-task-list]').waitFor();
     await settled(page);
@@ -2712,7 +2715,7 @@ try {
     await heldAgent.locator('[data-pane-terminal]').waitFor();
     await settled(page);
     assert(await focused('[data-page-section="detail"]'), 'Enter focuses the detail');
-    await expectSectionRing(page, 'detail');
+    await expectNoSectionRing(page, 'detail');
     await expectHints(
       ['i: focus terminal', 'R: restart step', 'f: mark step done', 'a: add review', 'B: view changes', 'o: open window', 'c: cancel'],
       ['g:', 'C:', 'M:', 'p:'],

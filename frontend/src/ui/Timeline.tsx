@@ -163,7 +163,7 @@ function Bar({
         type="button"
         aria-label={item.label}
         onClick={item.onClick}
-        className="focus-ring absolute flex cursor-pointer items-center overflow-clip hover:bg-overlay-hover focus-visible:z-1 focus-visible:outline-offset-0"
+        className="focus-ring-inset absolute flex cursor-pointer items-center overflow-clip hover:bg-overlay-hover focus-visible:z-1"
         data-timeline-segment={item.role}
         data-timeline-step={item.step}
         data-faded={item.faded || undefined}

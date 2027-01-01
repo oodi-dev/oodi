@@ -135,6 +135,14 @@ for (const { name: device, phone, options } of testDevices) {
         await press(page.getByRole('tab', { name: 'Editor', exact: true }));
         await page.getByRole('tabpanel', { name: 'Editor' }).waitFor();
         await capture('keys-editor', dialog);
+        const tab = page.getByRole('tab', { name: 'Editor', exact: true });
+        const panel = page.getByRole('tabpanel', { name: 'Editor' });
+        await tab.focus();
+        const before = await tab.evaluate((el) => getComputedStyle(el).backgroundColor);
+        await page.keyboard.press('ArrowDown');
+        assert(await hasFocus(panel));
+        assert.equal(await panel.evaluate((el) => getComputedStyle(el).outlineStyle), 'none');
+        assert.notEqual(await tab.evaluate((el) => getComputedStyle(el).backgroundColor), before);
         await page.keyboard.press('Escape');
         await closed();
       });

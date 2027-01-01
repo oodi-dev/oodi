@@ -7,6 +7,7 @@ import {
   checkContrast,
   expectActionKeys,
   expectPageHints,
+  expectSelectionTint,
   hasFocus,
   launchBrowser,
   poll,
@@ -285,6 +286,8 @@ try {
     assert(await viewFocused(page));
     await keys(page, ['j'], 'dev');
     await keys(page, ['ArrowDown'], 'pane 0');
+    assert(await viewFocused(page));
+    await expectSelectionTint(tree(page).locator('tr[aria-selected="true"]'));
     await keys(page, ['l'], 'pane 0');
     assert((await names(page)).includes('cargo'));
     // Unfolded, it goes in.

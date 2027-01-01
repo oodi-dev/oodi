@@ -47,7 +47,7 @@ export function LatexOverlay({ belowCorner, theme, termFont, matches, onHover, o
           type="button"
           aria-label="Close LaTeX overlay"
           onClick={onClose}
-          className="leading-none"
+          className="btm-focus-ring leading-none p-1 -m-1"
           style={{ color: c.fgMuted }}
         >
           ×

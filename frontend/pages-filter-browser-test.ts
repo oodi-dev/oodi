@@ -8,6 +8,7 @@ import type { EpicView, TaskView, Workspace } from './src/generated/protocol';
 import {
   pageHints,
   expectPageHints,
+  expectSelectionTint,
   focusMatches,
   launchBrowser,
   pressKey,
@@ -67,6 +68,15 @@ try {
   const phone = { width: 390, height: 680 };
   const clear = page.getByRole('button', { name: 'Clear Filter tasks' });
   const emptyTasks = page.getByRole('heading', { name: 'No tasks yet' });
+  await step('on a narrow empty page the heading shows section focus', async () => {
+    await emptyTasks.waitFor();
+    await page.locator('[data-pages-view]').focus();
+    await expectSelectionTint(emptyTasks);
+    await page.keyboard.press('Shift');
+    await detail.focus();
+    await expectSelectionTint(emptyTasks);
+  });
+
   await step('resize keeps the active task filter clearable on an empty list', async () => {
     await page.setViewportSize(desktop);
     await filter.fill('zzzz');
@@ -395,8 +405,10 @@ try {
       await press('ArrowDown');
       await expectSelected(beta, 'Beta');
       assert(await focusMatches(page, '[data-pages-view]'));
+      await expectSelectionTint(detail.locator('[data-detail-title]'));
       await press('Enter');
       assert(await focusMatches(page, '[data-page-section="detail"]'));
+      await expectSelectionTint(detail.locator('[data-detail-title]'));
       await expectPageHints(page, ['tab: next control'], [...results, 'enter: open']);
       await expectEscape(`all ${kind}s`);
       // A confirmation gets the first Escape and gives focus back to the detail.
@@ -452,7 +464,17 @@ try {
       await press('ArrowDown');
       await expectSelected(beta, 'Beta');
       assert(await focusMatches(page, `[data-${kind}-row="${beta}"] button`));
+      // A different row still matches, while the detail keeps showing Beta.
       await press('/');
+      await filter.fill('Other');
+      await settled(page);
+      assert.equal(await rows.count(), 1);
+      await expectSelected(beta, 'Beta');
+      await page.locator('[data-page-section="list"]').focus();
+      await press('Tab');
+      assert(await focusMatches(page, '[data-page-section="detail"]'));
+      await expectSelectionTint(detail.locator('[data-detail-title]'));
+      await filter.fill('a');
       await expectPageHints(page, results);
       await press('Tab');
       assert(await focusMatches(page, `[data-${kind}-row="${beta}"] button`));

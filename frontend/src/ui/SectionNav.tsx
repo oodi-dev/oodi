@@ -5,11 +5,14 @@ import { cn } from './cn';
 import { moveFocus } from './roving';
 
 const row = cva(
-  'flex w-full shrink-0 cursor-pointer items-center justify-between gap-2 rounded-md px-2 text-start type-body text-primary focus-ring-inset hover:veil-hover active:veil-pressed pointer-coarse:min-h-11',
+  'flex w-full shrink-0 cursor-pointer items-center justify-between gap-2 rounded-md px-2 text-start type-body text-primary hover:veil-hover active:veil-pressed pointer-coarse:min-h-11',
   {
     variants: {
       size: { sm: 'min-h-control-sm', md: 'min-h-control-md' },
-      current: { true: 'bg-accent-muted on-selected forced-colors:outline' },
+      current: {
+        true: 'bg-accent-muted on-selected focus:bg-selection-focus outline-none forced-colors:inset-focus-outline forced-colors:not-focus:outline-dashed',
+        false: 'focus-ring-inset',
+      },
     },
   },
 );

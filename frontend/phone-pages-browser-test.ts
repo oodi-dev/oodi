@@ -285,7 +285,9 @@ try {
     });
     await signIn(page, `${url}/`);
     // WebKit's scrollbar takes presses at the edge, which an iPhone's doesn't. A toast shows if a merge takes longer.
-    await page.addStyleTag({ content: '::-webkit-scrollbar, [data-toast-id] { display: none }' });
+    await page.addStyleTag({
+      content: '[data-keep-scroll] { scrollbar-width: none } ::-webkit-scrollbar, [data-toast-id] { display: none }',
+    });
     for (const pane of [askingPane, deniedPane]) await blocked(page, pane);
     const confirm = page.getByRole('alertdialog');
 

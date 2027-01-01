@@ -115,6 +115,7 @@ import {
   controlStep,
   focusedRow,
   focusIsLoose,
+  focusListSelection,
   focusSection,
   REFERENCE,
   referenceKeys,
@@ -1676,6 +1677,7 @@ export function TasksView({
             }
           }}
           data-page-section="list"
+          onClick={focusListSelection}
         >
           {list}
           {!missInDetail && noMatch}
@@ -2195,7 +2197,7 @@ function TaskDetail({
       {back}
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
-          <Text variant="large" tabular className="min-w-0 wrap-anywhere">
+          <Text data-detail-title variant="large" tabular className="min-w-0 wrap-anywhere">
             {taskRef(task.id)} {task.title}
           </Text>
           {task.outcome.type === 'report' && <Badge>Report</Badge>}

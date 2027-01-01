@@ -15,7 +15,7 @@ import {
 } from 'playwright';
 import { passLine } from './browser-test-output';
 import type { ProviderChange } from './test-sso-provider';
-import { contrastRatio } from './src/ui/color';
+import { contrastRatio, parseHex } from './src/ui/color';
 
 /** The backend under test, for running its CLI or another server. */
 export function testBinary() {
@@ -723,56 +723,35 @@ export async function signInAs(
   return page;
 }
 
-/** Check the painted outline against every clipping ancestor, including the epic's scrolling grid. */
-export async function expectSectionRing(page: Page, name: string) {
+export async function expectSelectionTint(target: Locator) {
+  const [fill, token] = await target.evaluate((el) => {
+    const css = getComputedStyle(el);
+    return [css.backgroundColor, css.getPropertyValue('--color-selection-focus')];
+  });
+  assert.equal(fill, `rgb(${parseHex(token)!.join(', ')})`, `active tint on ${target}`);
+}
+
+export async function expectNoSectionRing(page: Page, name: string) {
   const section = page.locator(`[data-page-section="${name}"]:focus-visible`);
-  const result = await section.evaluate((el: HTMLElement, name) => {
-    const frame = el.dataset.pageSection === 'usage' ? el.parentElement! : el;
-    const content = el.firstElementChild!;
-    const bounds = () => content.getBoundingClientRect().toJSON();
+  const result = await section.evaluate((el: HTMLElement) => {
+    const bounds = () => el.firstElementChild!.getBoundingClientRect().toJSON();
     const focused = bounds();
-    // The detail's is above its content, which would cover it.
-    const style = getComputedStyle(frame, name === 'detail' ? '::after' : undefined);
-    const outline = [style.outlineStyle, style.outlineWidth, style.outlineOffset, style.outlineColor];
-    const extent = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+    const outlines = [getComputedStyle(el).outlineStyle, getComputedStyle(el, '::after').outlineStyle];
+    if (el.dataset.pageSection === 'usage') outlines.push(getComputedStyle(el.parentElement!).outlineStyle);
     el.blur();
     const blurred = bounds();
     el.focus({ preventScroll: true });
-
-    const clipped: string[] = [];
-    // A tall tab panel scrolls with the epic. Reveal each end in turn.
-    for (const block of ['start', 'end'] as const) {
-      frame.scrollIntoView({ block, behavior: 'instant' });
-      const rect = frame.getBoundingClientRect();
-      for (let parent = frame.parentElement; parent; parent = parent.parentElement) {
-        const css = getComputedStyle(parent);
-        if (css.display === 'contents' || css.overflow === 'visible') continue;
-        const box = parent.getBoundingClientRect();
-        const left = box.left + parent.clientLeft;
-        const top = box.top + parent.clientTop;
-        // clientWidth and clientHeight round to integer pixels.
-        if (rect.left - extent < left - 1 || rect.right + extent > left + parent.clientWidth + 1)
-          clipped.push('horizontal ' + parent.className);
-        if (block === 'start' && rect.top - extent < top - 1) clipped.push('top ' + parent.className);
-        if (block === 'end' && rect.bottom + extent > top + parent.clientHeight + 1)
-          clipped.push('bottom ' + parent.className);
-      }
-    }
-    return { focused, blurred, outline, clipped };
-  }, name);
-  // Flush columns have no gutter for it, so it's inside them.
-  const flush = ['list', 'detail', 'timeline'].includes(name);
-  assert.deepEqual(result.outline.slice(0, 3), ['solid', '2px', flush ? '-2px' : '6px']);
-  assert.notEqual(result.outline[3], 'rgba(0, 0, 0, 0)');
+    return { focused, blurred, outlines };
+  });
+  assert(result.outlines.every((style) => style === 'none'), name + ' has a section ring');
   assert.deepEqual(result.focused, result.blurred, name + ' content moved');
-  assert.deepEqual(result.clipped, [], name + ' ring clipped');
 }
 
 /** Scroll the epic itself while the outer detail has the keyboard. */
 export async function expectEpicScrollClear(page: Page) {
   const detail = page.locator('[data-page-section="detail"]');
   await detail.focus();
-  await expectSectionRing(page, 'detail');
+  await expectNoSectionRing(page, 'detail');
   const result = await detail.evaluate((el) => {
     const epic = el.querySelector<HTMLElement>('[data-epic-page]')!;
     const column = epic.querySelector<HTMLElement>('[data-epic-details]')!;

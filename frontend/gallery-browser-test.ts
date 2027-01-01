@@ -2,7 +2,7 @@
 import { readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { webkit, type Browser, type Locator } from 'playwright';
-import { checkContrast, hasFocus, launchBrowser, poll, step, tabKey, takesConversion } from './browser-test-utils';
+import { checkContrast, expectSelectionTint, hasFocus, launchBrowser, poll, step, tabKey, takesConversion } from './browser-test-utils';
 import { contrastRatio, toHex } from './src/ui/color';
 import { CONFIG_DEFAULTS } from './src/state/configDefaults';
 
@@ -968,7 +968,12 @@ try {
     await checkContrast(actions, 'a menu');
     // Focus reaches a disabled item, which says why, and picks nothing.
     await page.keyboard.press('ArrowDown');
-    await focused(actions.getByRole('menuitem', { name: 'Archive' }));
+    const archive = actions.getByRole('menuitem', { name: 'Archive' });
+    await focused(archive);
+    assert(await archive.evaluate((el) => {
+      const css = getComputedStyle(el);
+      return css.outlineStyle === 'solid' && css.outlineWidth === '2px' && Number(css.opacity) < 1;
+    }), 'the disabled item stays dim and shows keyboard focus');
     await page.keyboard.press('Enter');
     assert.equal(await status.innerText(), 'Nothing picked yet');
     await page.keyboard.press('d');
@@ -1055,6 +1060,7 @@ try {
     await repository.click();
     const search = portal.getByRole('searchbox', { name: 'Find a repository' });
     await focused(search);
+    assert.equal(await search.evaluate((el) => getComputedStyle(el.parentElement!).outlineStyle), 'none');
     await page.keyboard.type('repo-42');
     await list.getByRole('option', { name: 'repo-41' }).waitFor({ state: 'detached' });
     assert(!(await takesConversion(search)));
@@ -1446,7 +1452,10 @@ try {
     const color = field('Layer color value');
     await main.getByRole('img', { name: 'Valid' }).waitFor();
     const swatch = main.getByLabel('Pick layer color');
+    await page.keyboard.press('Shift');
     await swatch.focus();
+    assert.equal(await swatch.evaluate((el) => getComputedStyle(el).outlineStyle), 'solid');
+    assert.equal(await ring('Layer color value'), 'none', 'the color swatch has its own ring');
     await page.keyboard.press('Tab');
     assert(await hasFocus(color));
     await color.blur();
@@ -1732,6 +1741,12 @@ try {
     }
     assert.equal(new Set(marks.values()).size, 4);
     await show('Toast');
+    const body = main.locator('[data-btm-toast]').first();
+    await body.focus();
+    assert(await body.evaluate((el) => {
+      const dot = el.querySelector('[data-state-shape]')!;
+      return dot.getBoundingClientRect().left - el.getBoundingClientRect().left >= 8;
+    }), 'the toast focus marker has room beside the state dot');
     for (const [shape, paths] of marks) {
       const toast = main.locator(`[data-toast="${shape}"]`);
       const mark = toast.getByRole('img');
@@ -1792,6 +1807,14 @@ try {
       const opener = main.getByRole('button', { name, exact: true });
       await opener.click();
       await focused(query);
+      const strip = () => query.evaluate((el) => getComputedStyle(el.parentElement!).outlineStyle);
+      assert.equal(await strip(), 'none');
+      const result = palette.getByRole('option', { selected: true });
+      await expectSelectionTint(result);
+      await page.emulateMedia({ forcedColors: 'active' });
+      assert.equal(await strip(), 'solid');
+      assert.equal(await result.evaluate((el) => getComputedStyle(el).outlineStyle), 'solid');
+      await page.emulateMedia({ forcedColors: null });
       await checkNames(palette, name);
       await checkContrast(palette, name);
       await query.fill('split');

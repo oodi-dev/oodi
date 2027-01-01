@@ -62,6 +62,7 @@ export function EmptyState({
   }, [announcement]);
   return (
     <div
+      data-empty-state
       className={cn(
         // For the announcement.
         'relative flex flex-col items-center justify-center text-center',

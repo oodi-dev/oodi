@@ -34,6 +34,7 @@
   /* Fills of controls, and what is drawn on them */
   --color-accent-bg: var(--color-accent);
   --color-accent-muted: var(--color-accent-muted);
+  --color-selection-focus: var(--color-selection-focus);
   --color-on-accent: var(--color-on-accent);
   --color-neutral: var(--color-neutral);
   --color-overlay: var(--color-overlay);
@@ -323,16 +324,19 @@
 }
 
 /* The same inside the edge, for rows and other elements whose container clips them. */
+@utility inset-focus-outline {
+  outline: var(--focus-outline-width) var(--focus-outline-style) var(--focus-outline-color);
+  outline-offset: calc(-1 * var(--focus-outline-width));
+}
 @utility focus-ring-inset {
   @variant focus-visible {
-    outline: var(--focus-outline-width) var(--focus-outline-style) var(--focus-outline-color);
-    outline-offset: calc(-1 * var(--focus-outline-width));
+    @apply inset-focus-outline;
   }
 }
 
-/* The keyboard's place in a list while the focus is in a text field: an edge that a
-   hovered or marked row doesn't have. */
+/* The keyboard's place in a filtered list or on a scrollable region. */
 @utility keyboard-cursor {
+  outline: none;
   box-shadow: inset 3px 0 var(--color-text-primary);
   @media (forced-colors: active) {
     outline: 2px solid Highlight;
@@ -384,7 +388,7 @@
 }
 
 /* Around a text field, as the ring of the box it is in. Its other controls have their own. */
-@custom-variant field-focus (&:has(:is(input, textarea):focus-visible));
+@custom-variant field-focus (&:has(:is(input:not([type='color']), textarea):focus-visible));
 @utility focus-ring-field {
   @variant field-focus {
     outline: var(--focus-outline-width) var(--focus-outline-style) var(--focus-outline-color);

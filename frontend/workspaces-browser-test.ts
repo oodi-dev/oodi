@@ -6,7 +6,7 @@ import { closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, rea
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { command, expectActionKeys, expectPageHints, expectSectionRing, focusMatches, hasFocus, launchBrowser, poll, pressKey, settled, step, tabToIn, testBinary, waitForAsync, writeConfig } from './browser-test-utils';
+import { command, expectActionKeys, expectPageHints, expectNoSectionRing, expectSelectionTint, focusMatches, hasFocus, launchBrowser, poll, pressKey, settled, step, tabToIn, testBinary, waitForAsync, writeConfig } from './browser-test-utils';
 import type { ServerInfo, SessionSnapshot, Workspace } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL;
@@ -357,12 +357,18 @@ try {
     await page.locator(`[data-task-agent-panel="${ws.agent!.pane_id}"]`).getByRole('button', { name: 'Show the chat' }).waitFor({ state: 'detached' });
     await expectHints(page, [], ['h:']);
     // Enter on the view opens the selected one: focus goes to its detail.
+    await page.locator('[data-pages-view]').focus();
+    await expectSelectionTint(page.locator('[data-workspace-row="1"]'));
     await press(page, 'Enter');
     assert(await focused(page, '[data-page-section="detail"]'), 'enter focuses the detail');
-    await expectSectionRing(page, 'detail');
+    await expectNoSectionRing(page, 'detail');
+    const row = page.locator('[data-workspace-row="1"]');
+    const fill = () => row.evaluate((el) => getComputedStyle(el).backgroundColor);
+    const pale = await fill();
     await expectHints(page, ['tab: next control']);
     await press(page, 'Shift+Tab');
     assert(await focused(page, '[data-workspace-row="1"] button'), 'shift+tab goes to the list');
+    assert.notEqual(await fill(), pale, 'the workspace selection strengthens in the list');
     await press(page, 'o');
     await page.waitForURL(/\/s\//);
     await poll(async () => (await activePane(page)).includes(ws.agent!.pane_id!), {
