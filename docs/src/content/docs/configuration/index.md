@@ -95,7 +95,8 @@ overrides for everyone. Edit `config.toml` to change shared display defaults.
 ## Updates
 
 oodi checks GitHub about once a day, and again when About oodi opens. When
-an update is available, it shows a toast and a dot on the About oodi button,
+an update is available, it shows a toast and a dot on both the sidebar’s
+**More** button and its **About oodi** menu item,
 and About marks the version with an arrow (a check when it is up to date). See [Upgrading](../start/installation.mdx#upgrading). Set
 `check-for-updates = false` to disable checks.
 

@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Changed
+
+- The sidebar’s **More** menu now holds Key bindings, Show pressed keys,
+  Pause animations and About oodi so the footer fits with Tailnet visible
+  ([T597](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A597-sidebar-more-menu)).
+
 ### Fixed
 
 - An epic’s session now lists the program running in a popup even when the

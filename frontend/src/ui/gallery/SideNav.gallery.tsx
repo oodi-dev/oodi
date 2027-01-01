@@ -1,8 +1,9 @@
-import { CircleAlert, Layers, Settings, Terminal } from 'lucide-react';
+import { CircleAlert, Ellipsis, Layers, Settings, Terminal } from 'lucide-react';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { Badge, CornerCount } from '../Badge';
 import { Button, IconButton } from '../Button';
+import { Menu, MenuItem } from '../Menu';
 import { NavDivider, NavItem, NavSection, SideNav, useRail } from '../SideNav';
 import { Text } from '../Text';
 
@@ -52,7 +53,14 @@ export default function SideNavs() {
   const shared = {
     header: <Text weight="semibold">oodi</Text>,
     footer: <Text variant="supporting">Status</Text>,
-    actions: <IconButton size="sm" label="Settings" icon={<Settings />} />,
+    actions: (
+      <>
+        <IconButton size="sm" label="Settings" icon={<Settings />} />
+        <Menu label="More" side="top" align="end" trigger={<IconButton size="sm" label="More" icon={<Ellipsis />} />}>
+          <MenuItem>Key bindings</MenuItem>
+        </Menu>
+      </>
+    ),
     children: <Items armed={armed} />,
   };
   return (

@@ -79,7 +79,11 @@ try {
     await appearance.focus();
     await bob.keyboard.press('Enter');
     await bob.getByRole('button', { name: 'Appearance: Dark · This browser', exact: true }).waitFor();
-    await bob.getByRole('button', { name: /Resume animations.*This browser/ }).click();
+    await bob.locator('nav.btm-side-nav').getByRole('button', { name: 'More', exact: true }).click();
+    const resume = bob.getByRole('menuitem', { name: 'Resume animations', exact: true });
+    await resume.hover();
+    await bob.getByRole('tooltip').filter({ hasText: 'Resume animations · This browser' }).waitFor();
+    await resume.click();
     await choose('Choose colors', 'muted-dark');
     await choose('Choose appearance', 'Light');
     await choose('Choose colors', 'muted-light');
@@ -137,7 +141,8 @@ try {
     assert.equal((await state(bob)).config.appearance, 'light');
     await settings();
     await view('Terminal');
-    await tab.getByRole('button', { name: /Pause animations/ }).click();
+    await tab.locator('nav.btm-side-nav').getByRole('button', { name: 'More', exact: true }).click();
+    await tab.getByRole('menuitem', { name: 'Pause animations', exact: true }).click();
     await poll(async () => !(await state(bob)).config.animations);
     const size = dialog.getByRole('slider', { name: 'Terminal font size' });
     await size.press('ArrowRight');
@@ -421,7 +426,8 @@ try {
     await bob.getByRole('button', { name: /Appearance: Auto/ }).click();
     await bob.getByRole('button', { name: /Appearance: Dark/ }).waitFor();
     assert.equal(await tab.evaluate(() => localStorage.getItem('oodi-appearance')), 'auto');
-    await tab.getByRole('button', { name: /Pause animations/ }).click();
+    await tab.locator('nav.btm-side-nav').getByRole('button', { name: 'More', exact: true }).click();
+    await tab.getByRole('menuitem', { name: 'Pause animations', exact: true }).click();
     await poll(async () => !(await state(bob)).config.animations);
     assert.equal((await state(bob)).config.appearance, 'dark');
     assert.equal((await state(tab)).config.appearance, 'auto');

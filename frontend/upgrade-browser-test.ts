@@ -84,7 +84,8 @@ try {
     await held;
     return route.fulfill({ json: { state: 'current', latest: '0.0.1' } });
   });
-  await page.getByRole('button', { name: 'About oodi', exact: true }).click();
+  await page.locator('nav.btm-side-nav').getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'About oodi', exact: true }).click();
   const about = page.getByRole('tabpanel', { name: 'About' });
   const retry = about.getByRole('button', { name: 'Retry update check' });
   await retry.waitFor();

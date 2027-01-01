@@ -1957,7 +1957,7 @@ try {
   await nav.locator('a[data-nav-page="live"]').click();
   await page.waitForURL(/\/live$/);
 
-  // The tailnet button is a footer icon between Pause/Resume animations and Settings, one row
+  // The tailnet button is a footer icon between appearance and Settings, one row
   // expanded and one column on the rail; its warning dot sits on its corner.
   const setTailscale = (status: object | null) =>
     page.evaluate(async (status) => {
@@ -1981,7 +1981,6 @@ try {
       const toggle = [...row].find((b) => / sidebar$/.test(b.getAttribute('aria-label') ?? ''))!;
       const icons = [...toggle.parentElement!.querySelectorAll('button')];
       return {
-        around: names.slice(at - 1, at + 2),
         neighbors,
         icons: icons.map(box),
         names: icons.map((b) => b.getAttribute('aria-label')),
@@ -1989,17 +1988,20 @@ try {
         nav: box(button.closest('nav')!),
       };
     });
-    assert.deepEqual(
-      footer.around,
-      ['Resume animations', 'Tailnet: not serving', 'Settings'],
-      `footer order (collapsed: ${collapsedNav})`,
-    );
+    assert.match(footer.names[1]!, /^Appearance:/);
+    assert.deepEqual(footer.names.slice(2), ['Tailnet: not serving', 'Settings', 'More']);
     const [before, button, after] = footer.neighbors;
     for (const other of [before, after]) {
       assert(Math.abs(other.width - button.width) < 0.5 && Math.abs(other.height - button.height) < 0.5, 'sized alike');
       assert(collapsedNav ? Math.abs(other.x - button.x) < 0.5 : Math.abs(other.y - button.y) < 0.5, 'in line');
     }
-    assert.equal(footer.icons.length, 8, `the toggle and seven icons: ${JSON.stringify(footer.names)}`);
+    const [chevron, appearance, , , more] = footer.icons;
+    if (collapsedNav) {
+      assert(footer.icons.every((icon, i) => i === 0 || icon.bottom <= footer.icons[i - 1].top));
+    } else {
+      assert(appearance.left > chevron.right + 4 && more.right <= footer.nav.right - 8);
+      assert(footer.icons.every((icon) => icon.y === chevron.y));
+    }
     for (const icon of footer.icons)
       assert(
         icon.left >= footer.nav.left && icon.right <= footer.nav.right && icon.bottom <= footer.nav.bottom,

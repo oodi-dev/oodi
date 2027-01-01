@@ -116,6 +116,7 @@ export function SideNav({
           >
             <IconButton
               size="sm"
+              className={collapsed ? undefined : 'me-auto'}
               icon={collapsed ? <ChevronRight /> : <ChevronLeft />}
               label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               aria-expanded={!collapsed}

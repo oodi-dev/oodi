@@ -281,6 +281,15 @@ try {
     // Key help opens on this view's keys, Windows a tab away.
     await prefixKey('?');
     const help = page.getByRole('dialog', { name: 'Key bindings' });
+    const checkMore = async (view: string) => {
+      const more = page.locator('nav.btm-side-nav').getByRole('button', { name: 'More', exact: true });
+      await more.press('Enter');
+      await page.getByRole('menuitem', { name: 'Key bindings' }).press('Enter');
+      await help.getByRole('tabpanel', { name: view }).waitFor();
+      await page.keyboard.press('Escape');
+      await help.waitFor({ state: 'detached' });
+      assert(await more.evaluate(el => el === document.activeElement), 'focus returns to More');
+    };
     assert.deepEqual(await firstTabs(help), ['Pages', 'Windows']);
     const pageKeys = help.getByRole('tabpanel', { name: 'Pages' });
     await pageKeys
@@ -305,6 +314,7 @@ try {
     assert.equal(await windowKeys.getByText('Epics page', { exact: true }).count(), 0);
     await page.keyboard.press('Escape');
     await help.waitFor({ state: 'detached' });
+    await checkMore('Pages');
     // The palette shows this view's keys: none for a window action.
     await prefixKey(':');
     const palette = page.locator('dialog:modal');
@@ -325,6 +335,7 @@ try {
     await help.getByRole('tabpanel', { name: 'Windows' }).waitFor();
     await page.keyboard.press('Escape');
     await help.waitFor({ state: 'detached' });
+    await checkMore('Windows');
   });
 
   await step('overrides apply in their views', async () => {

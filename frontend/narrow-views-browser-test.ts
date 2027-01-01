@@ -510,11 +510,11 @@ try {
       });
       await sessionButton.click();
       await quiet();
-      const animations = nav.getByRole('button', { name: /animations/ });
-      assert(await animations.evaluate((el) => el.matches(':hover')), 'the drawer opened over the pointer');
+      const tailnet = nav.getByRole('button', { name: 'Tailnet: not serving' });
+      const more = nav.getByRole('button', { name: 'More', exact: true });
+      assert(await tailnet.evaluate((el) => el.matches(':hover')), 'the drawer opened over the pointer');
       for (const control of [
-        nav.getByRole('button', { name: 'Tailnet: not serving' }), settings,
-        nav.getByRole('button', { name: 'Key bindings' }), nav.getByRole('button', { name: 'About oodi' }),
+        nav.getByRole('button', { name: /^Appearance/ }), settings, more,
       ]) {
         const box = (await control.boundingBox())!;
         await mouse.keyboard.press('Escape');
@@ -527,8 +527,14 @@ try {
           `pointer over ${control} at ${point.x}, ${point.y}`);
       }
       await mouse.mouse.move(600, 100);
-      await settings.hover();
-      await mouse.getByRole('tooltip').filter({ hasText: /^Settings/ }).waitFor();
+      await more.hover();
+      await mouse.getByRole('tooltip').filter({ hasText: /^More/ }).waitFor();
+      await more.click();
+      const popup = mouse.getByRole('menu', { name: 'More' });
+      await popup.waitFor();
+      await settled(mouse);
+      const box = (await popup.boundingBox())!;
+      assert(box.x >= 0 && box.x + box.width <= 700 && box.y >= 0 && box.y + box.height <= 750);
       await mouse.close();
     });
     const menu = narrow.locator('[data-pages-view]').getByRole('button', { name: 'Menu', exact: true });

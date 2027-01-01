@@ -41,7 +41,7 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # show-pane-titles = false
 
 # Check GitHub for a newer release: periodically, with a toast and a dot on
-# the About oodi button when one is available, and when About oodi opens.
+# the sidebar’s More button when one is available, and when About oodi opens.
 # oodi never updates itself; upgrade with your usual package manager.
 # check-for-updates = true
 
@@ -376,8 +376,8 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # command = "basedpyright-langserver"
 # args = ["--stdio"]
 
-# The pressed keys shown on screen, for recording demos; the sidebar's
-# "Show pressed keys" button turns it on for one client.
+# The pressed keys shown on screen, for recording demos; choose More >
+# Show pressed keys in the sidebar to turn it on for one client.
 # [key-overlay]
 # mode = "all"   # or "chords": key bindings and Ctrl, Alt, or Cmd chords only
 # position = "bottom"   # "bottom-left", "bottom-right", "top", "top-left", or "top-right"
