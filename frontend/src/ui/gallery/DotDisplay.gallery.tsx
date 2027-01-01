@@ -128,6 +128,7 @@ const sessions: { label: string; name: string; items: DotWindow[]; links?: strin
     name: 'zoomed',
     items: windows('dev', 'api', 'web', 'ci').map((item, i) => ({ ...item, zoomed: i > 1 })),
   },
+  { label: 'Brackets', name: '[Ag0]', items: windows('[Type 42]', '(Type 42)', '{Type 42}') },
   { label: 'Other characters', name: 'büro', items: windows('dev', 'größe', '日本語', 'tests', 'logs') },
   {
     label: 'Long names in other characters',
