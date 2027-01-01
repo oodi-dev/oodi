@@ -12,7 +12,9 @@ actions, saved state, and API types can change in any release.
 
 - The sidebar’s **More** menu now holds Key bindings, Show pressed keys,
   Pause animations and About oodi so the footer fits with Tailnet visible
-  ([T597](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A597-sidebar-more-menu)).
+  ([T597](https://github.com/oodi-dev/oodi/pull/772)).
+- **Plan limits** on the Usage page shows each agent’s logo next to its name
+  ([T598](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A598-plan-limits-agent-logos)).
 
 ### Fixed
 
