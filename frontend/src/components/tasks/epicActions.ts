@@ -96,6 +96,7 @@ export function useEpicActions(epic: EpicView | undefined, tasks: Task[], reques
   const started = open.filter((t) => t.phase !== 'draft');
   const closed = epic?.state === 'closed';
   const planner = usePlanner(epic);
+  const session = useStore((s) => s.allSessions.find((item) => item.owner?.type === 'epic' && item.owner.id === id));
 
   const pending = useStore((s) => s.epicActionsPending);
 
@@ -207,6 +208,7 @@ export function useEpicActions(epic: EpicView | undefined, tasks: Task[], reques
     started,
     closed,
     planner,
+    session,
     act,
     isBusy,
     canStartAll: !!epic && !closed && drafts.length > 0 && !isBusy('start_all'),

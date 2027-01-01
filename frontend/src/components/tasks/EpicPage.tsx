@@ -4,7 +4,9 @@ import { EpicProgress } from '../../ui/EpicProgress';
 import { epicProgressCounts } from '../../lib/phoneOverview';
 import { StateDot } from '../../ui/StateDot';
 import { List, ListRow } from '../../ui/ListRow';
-import { Button } from '../../ui/Button';
+import { Button, IconButton } from '../../ui/Button';
+import { Menu, MenuItem } from '../../ui/Menu';
+import { useEpicSession } from './EpicSession';
 import { Text } from '../../ui/Text';
 import { Badge } from '../../ui/Badge';
 import { cn } from '../../ui/cn';
@@ -20,7 +22,7 @@ import { ActionLink, Link } from '../../ui/Link';
 import { Spinner } from '../../ui/Spinner';
 import { Divider } from '../../ui/Divider';
 import { isComposing } from '../../ui/keys';
-import { FileText, ListTodo, Plus } from 'lucide-react';
+import { Ellipsis, FileText, ListTodo, Plus } from 'lucide-react';
 import type { Doc, EpicView, TaskView as Task } from '../../generated/protocol';
 import type { GitCommitDiffResult, GitLogCommit, GitLogResult } from '../../protocol/file-messages';
 import type { ClientMessage, ControlRequest } from '../../protocol/messages';
@@ -168,6 +170,7 @@ function EpicPageContent({
   onPlannerClaim,
 }: Props) {
   const { mine, status, closed, planner } = epicActions;
+  const system = useEpicSession(epic, epicActions);
   const { groups, tab } = page;
   const sessions = useStore((s) => s.allSessions);
   const counts = useMemo(() => epicProgressCounts(mine, sessions), [mine, sessions]);
@@ -250,6 +253,16 @@ function EpicPageContent({
         >
           {epicActions.deleting ? `Deleting E${epic.id}…` : 'Delete'}
         </Button>
+      )}
+      {system && (
+        <Menu
+          label="More actions"
+          trigger={<IconButton data-page-action="epic-more" size="sm" label="More actions" icon={<Ellipsis />} />}
+        >
+          <MenuItem destructive disabled={system.busy} onClick={system.review}>
+            Kill session
+          </MenuItem>
+        </Menu>
       )}
       {epicActions.deleting && <span className="sr-only" role="status">{`Deleting E${epic.id}…`}</span>}
     </div>
@@ -364,6 +377,7 @@ function EpicPageContent({
             {epic.closed_at != null && ` · closed ${formatSince(epic.closed_at, now)} ago`}
           </Text>
         </div>
+        {system?.line}
         {counts.total > 0 && (
           <div className="pt-1.5">
             <EpicProgress {...counts} legend />
@@ -371,6 +385,7 @@ function EpicPageContent({
         )}
       </div>
       {actions}
+      {system?.dialog}
       <PlannerSection epic={epic} actions={epicActions} run={run} />
       {/* After the planner while stacked. */}
       <Tabs value={tab} onChange={page.setTab} className="order-2 grid min-w-0 grid-cols-1 gap-4">

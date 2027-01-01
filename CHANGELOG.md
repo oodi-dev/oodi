@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- An epic’s page links its system session and shows what kept it open after
+  closing. **More actions → Kill session** lets you review running programs
+  and unsaved docs before closing the session
+  ([T590](https://github.com/oodi-dev/oodi/pull/769)).
 - The **Resources** page (`<prefix> + r`) shows CPU, memory, disk and ports by
   session, window, pane and process, with the last minute of each. Go to what
   uses them, or terminate a process

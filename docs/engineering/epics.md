@@ -117,9 +117,25 @@ close, including planner cleanup, `drop_closed_session` removes it and
 broadcasts the new state unless any window has a running program, chat,
 popup (even one still starting), or output retained with `--keep-open`.
 Unsaved native editor buffers under the epic's folder also keep the session.
-Opening docs can recreate the session even while closed. Startup repeats
-the check after restoring shells and editor buffers on upgrade.
-Deleting the epic always removes its session. In both cases
+Opening docs can recreate the session even while closed.
+
+The page links the session by owner from live session snapshots. For a
+closed epic it refreshes `GET /api/epics/{id}/session` every three seconds.
+That and automatic cleanup share `session::inspect`, including shell jobs
+and dirty paths relative to the docs folder. **More actions** → **Kill
+session** reads it afresh, asks only for a nonempty list and sends the
+snapshot with the `kill_session` epic action. Under the manager write lock,
+the server checks the session ID and matches each remaining job by pane
+and program. Command panes count once, regardless of their children.
+A live chat accounts for its host in the foreground. Check other shell
+jobs too, including programs started after a chat host exits.
+New jobs or dirty paths trigger another confirmation. Jobs that ended,
+saved docs and window renames need no further consent. As with
+Delete, task agents and planners cannot do this. Dirty buffers remain in
+the native editor hub. Reopening the same doc retrieves the edits.
+
+Startup repeats the check after restoring shells and editor buffers on upgrade.
+Deleting the epic always removes its session. For all three actions
 `kill_owned_session` makes a default session first if it's the last.
 Startup also drops sessions whose epic is gone (`drop_orphaned_sessions`,
 where the last session just loses its owner). Startup skips both checks if
@@ -142,7 +158,9 @@ session, and a closed window or stopped agent goes to `Review` with `error`.
 After a restore, planners and compactions can't start and running ones wait until
 automation is resumed (`pause.rs`).
 In `Review`, the epic's list row and its header show a warning badge.
-A turn started from its chat during review goes back to `Running`. Review
+A turn started from its chat during review goes back to `Running`.
+Accept and Kill session check `Chats::live_turn` even before the runner
+records the change. Review
 records the files changed outside its docs (`unexpected`), which refuse
 Accept. `accept` (only in `Review`, not mid-turn) names the number and the
 `head` shown; a worktree changed since is squashed again and refused. It

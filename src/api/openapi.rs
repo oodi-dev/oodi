@@ -119,6 +119,7 @@ use crate::{
         crate::epics::api::epic_history,
         crate::epics::api::epic_commit,
         crate::epics::api::epic_compaction,
+        crate::epics::api::epic_session,
         worktrees::api_create_worktree,
         worktrees::api_remove_worktree,
         popup::api_popup,
@@ -1328,6 +1329,22 @@ mod tests {
             "/api/epics/{epic_id}/history/{commit}",
         );
         let compaction = "/api/epics/{epic_id}/compaction";
+        let session = "/api/epics/{epic_id}/session";
+        check
+            .expect(S::NOT_FOUND, M::GET, session, &uri("/session"), None)
+            .await;
+        let open = json!({"type": "open_doc", "doc": "index.md"});
+        check
+            .expect(S::OK, M::POST, action, &uri("/action"), Some(open))
+            .await;
+        let checked = check
+            .expect(S::OK, M::GET, session, &uri("/session"), None)
+            .await;
+        let kill = json!({"type": "kill_session", "checked": checked});
+        assert!(check.accepts(&M::POST, action, &kill));
+        check
+            .expect(S::OK, M::POST, action, &uri("/action"), Some(kill))
+            .await;
         let new_doc = json!({"type": "new_doc", "doc": "notes/design.md"});
         assert!(check.accepts(&M::POST, action, &new_doc));
         check

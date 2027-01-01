@@ -23,6 +23,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/epics/{epic_id}/action", post(epic_action))
         .route("/api/epics/{epic_id}/history", get(epic_history))
         .route("/api/epics/{epic_id}/history/{commit}", get(epic_commit))
+        .route("/api/epics/{epic_id}/session", get(epic_session))
         .route("/api/epics/{epic_id}/compaction", get(epic_compaction))
 }
 
@@ -300,6 +301,40 @@ pub(crate) async fn epic_compaction(
     }
     match super::compact::review(&epics, id).await {
         Ok(review) => Json(review).into_response(),
+        Err(error) => (StatusCode::CONFLICT, error).into_response(),
+    }
+}
+
+#[cfg_attr(test, utoipa::path(
+    get,
+    path = "/api/epics/{epic_id}/session",
+    tag = "Epics",
+    operation_id = "check-an-epics-session",
+    summary = "Check an epic's system session",
+    description = "Show what keeps the session open. Pass the result as checked to kill_session after reviewing it.",
+    params(("epic_id" = u64, Path, description = "Epic number")),
+    responses(
+        (status = 200, description = "The session and what it holds", body = super::session::EpicSessionCheck),
+        (status = 404, description = "No such epic or session", body = String, content_type = "text/plain"),
+        (status = 409, description = "The session couldn't be checked", body = String, content_type = "text/plain"),
+    ),
+))]
+pub(crate) async fn epic_session(
+    State(state): State<AppState>,
+    Path(id): Path<EpicId>,
+) -> Response {
+    let mgr = state.read().await;
+    if mgr.epics.get(id).is_none() {
+        return no_epic(id);
+    }
+    if mgr
+        .owned_session(crate::session::SessionOwner::Epic { id })
+        .is_none()
+    {
+        return (StatusCode::NOT_FOUND, format!("E{id} has no session")).into_response();
+    }
+    match super::session::inspect(&mgr, id) {
+        Ok(check) => Json(check).into_response(),
         Err(error) => (StatusCode::CONFLICT, error).into_response(),
     }
 }

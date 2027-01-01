@@ -1006,6 +1006,15 @@ impl Chats {
         })
     }
 
+    /// A disconnected host may leave a running turn in the transcript.
+    pub(crate) fn live_turn(&self, pane: Uuid) -> bool {
+        self.chats
+            .lock()
+            .unwrap()
+            .get(&pane)
+            .is_some_and(|chat| chat.host.is_some() && chat.transcript.state().running)
+    }
+
     pub fn live(&self, pane: Uuid) -> bool {
         self.chats
             .lock()

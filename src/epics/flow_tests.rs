@@ -1025,6 +1025,44 @@ async fn closing_replaces_the_last_session_and_reopening_is_lazy() {
 }
 
 #[tokio::test]
+async fn killing_requires_the_same_session_and_refuses_task_agents() {
+    let (_scratch, state) = app().await;
+    let id = epic(&state, "Goal").await;
+    let pane = control::docs_pane(&state, id).await.unwrap();
+    let checked = super::session::inspect(&*state.read().await, id).unwrap();
+    assert!(checked.programs.is_empty() && checked.unsaved.is_empty());
+    let kill = EpicAction::KillSession { checked };
+    let task = task_in(&state, Some(id)).await;
+    let agent = Uuid::new_v4();
+    state.read().await.tasks.update(task, |t| {
+        t.phase = Phase::Running;
+        t.implementer_pane = Some(agent);
+    });
+    let caller = TaskCaller {
+        pane: Some(agent),
+        ..Default::default()
+    };
+    assert!(control::act(&state, caller, id, kill.clone())
+        .await
+        .unwrap_err()
+        .contains("can't kill"));
+    control::act(&state, Default::default(), id, kill.clone())
+        .await
+        .unwrap();
+    {
+        let mgr = state.read().await;
+        assert!(mgr.find_pane(pane).is_none());
+        assert_eq!(mgr.sessions.len(), 1);
+        assert_eq!(mgr.sessions[0].owner, None);
+    }
+    let replacement = control::docs_pane(&state, id).await.unwrap();
+    assert!(control::act(&state, Default::default(), id, kill)
+        .await
+        .is_err());
+    assert!(state.read().await.find_pane(replacement).is_some());
+}
+
+#[tokio::test]
 async fn a_popup_keeps_the_docs_session_even_before_it_starts() {
     use crate::popup::{self, PopupCommand, Spawn};
     let (_scratch, state) = app().await;
@@ -1121,6 +1159,7 @@ async fn a_program_in_an_extra_window_keeps_the_whole_session() {
         let id = epic(&state, "Goal").await;
         let docs = control::docs_pane(&state, id).await.unwrap();
         let owner = crate::session::SessionOwner::Epic { id };
+        let before = super::session::inspect(&*state.read().await, id).unwrap();
         let other = {
             let mut mgr = state.write().await;
             let pane = mgr
@@ -1130,24 +1169,26 @@ async fn a_program_in_an_extra_window_keeps_the_whole_session() {
             let pty = &mut mgr.find_pane_mut(pane).unwrap().pty;
             pty.ensure_spawned(80, 24).unwrap();
             let command = if background {
-                "sleep 30 &"
+                "/bin/sleep 30 &"
             } else {
-                "exec sleep 30"
+                "exec /bin/sleep 30"
             };
             pty.input_tx
                 .send(format!("{command}\n").into_bytes())
                 .unwrap();
             pane
         };
+        // A child can still have the shell's name between fork and exec.
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            let running = |pty: &crate::pty::PtyHandle| {
-                if background {
-                    crate::process::have_children(&[pty.shell_pid().unwrap()])
-                } else {
-                    pty.foreground_program().is_some()
+            loop {
+                let check = super::session::inspect(&*state.read().await, id).unwrap();
+                if check
+                    .programs
+                    .iter()
+                    .any(|p| p.pane_id == other && p.program == "sleep")
+                {
+                    break;
                 }
-            };
-            while !running(&state.read().await.find_pane(other).unwrap().pty) {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
         })
@@ -1158,7 +1199,95 @@ async fn a_program_in_an_extra_window_keeps_the_whole_session() {
         super::drop_closed_sessions(&mut mgr).await;
         assert!(mgr.find_pane(docs).is_some());
         assert!(mgr.find_pane(other).is_some());
+        // A saved chat can outlive its host and share the pane with a new job.
+        mgr.find_pane_mut(other).unwrap().chat = Some(crate::chat::store::PaneChat {
+            id: Uuid::new_v4(),
+            agent: crate::tasks::AgentCli::Claude,
+            session_id: None,
+            limit: None,
+        });
+        let checked = super::session::inspect(&mgr, id).unwrap();
+        assert!(
+            checked
+                .programs
+                .iter()
+                .any(|p| p.window == "extra" && p.pane_id == other && p.program == "sleep"),
+            "{checked:?}"
+        );
+        drop(mgr);
+        let kill = |checked| {
+            control::act(
+                &state,
+                Default::default(),
+                id,
+                EpicAction::KillSession { checked },
+            )
+        };
+        assert!(kill(before).await.unwrap_err().contains("changed"));
+        let mut chat_only = checked.clone();
+        chat_only.programs.retain(|p| p.program != "sleep");
+        assert_eq!(chat_only.programs.len(), 1);
+        assert!(kill(chat_only).await.unwrap_err().contains("changed"));
+        if background {
+            // The job went away while the user was deciding.
+            state.write().await.kill_pane_by_id(other).unwrap();
+        }
+        kill(checked).await.unwrap();
+        assert!(state.read().await.find_pane(other).is_none());
     }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_command_is_listed_once_and_can_replace_its_children() {
+    use std::time::Duration;
+    let (_scratch, state) = app().await;
+    let id = epic(&state, "Goal").await;
+    let docs = control::docs_pane(&state, id).await.unwrap();
+    let script = "while :; do /bin/sleep 0.2; done";
+    let command =
+        crate::popup::PopupCommand::Exec(vec!["/bin/sh".into(), "-c".into(), script.into()]);
+    let launch = crate::pane_exit::launch_of(Some(command), None, false).unwrap();
+    let mut mgr = state.write().await;
+    let pane = mgr
+        .split_pane_with(docs, "right", None, false, launch)
+        .await
+        .unwrap()
+        .unwrap();
+    let pid = mgr.find_pty(pane).unwrap().shell_pid().unwrap();
+    let child = |previous| async move {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Some((_, child)) = crate::process::shell_children(&[pid])
+                    .unwrap()
+                    .into_iter()
+                    .find(|(_, child)| *child != previous)
+                {
+                    return child;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap()
+    };
+    let first = child(0).await;
+    let checked = super::session::inspect(&mgr, id).unwrap();
+    assert_eq!(checked.programs.len(), 1);
+    assert!(checked.programs[0].program.contains(script));
+    assert!(!checked.programs[0].safe.contains(script));
+    child(first).await;
+    mgr.sessions[0].windows[0].name = "renamed".into();
+    drop(mgr);
+    control::act(
+        &state,
+        Default::default(),
+        id,
+        EpicAction::KillSession { checked },
+    )
+    .await
+    .unwrap();
+    assert!(state.read().await.find_pane(pane).is_none());
 }
 
 #[tokio::test]

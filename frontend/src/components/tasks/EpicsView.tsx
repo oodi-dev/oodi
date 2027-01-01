@@ -778,6 +778,13 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       run: (ctx) => void ctx.actions.act({ type: 'reopen' }, "Can't reopen the epic"),
     },
     {
+      action: 'epic-more',
+      keys: ['m'],
+      label: 'more actions',
+      when: (ctx) => !!ctx.actions.session && !ctx.page.editor.pane,
+      run: () => rootRef.current?.querySelector<HTMLButtonElement>('[data-page-action="epic-more"]')?.click(),
+    },
+    {
       action: 'epic-delete',
       keys: ['d'],
       label: 'delete',

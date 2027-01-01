@@ -188,9 +188,10 @@ pub enum CleanupReason {
     Unverified { error: String },
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 pub struct RunningProgram {
+    #[schemars(with = "String")]
     pub pane_id: Uuid,
     /// The window it's in.
     pub window: String,
