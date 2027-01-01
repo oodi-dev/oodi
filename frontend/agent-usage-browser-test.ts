@@ -187,7 +187,7 @@ try {
     ['Claude Code', '#D97757'],
     ['Codex', '#7A9DFF'],
   ]) {
-    const logo = page.locator(`[data-agent-limit-agent="${agent}"] svg[aria-hidden="true"]`);
+    const logo = page.locator(`[data-agent-limit-agent="${agent}"] [data-agent-limit-logo][aria-hidden="true"]`);
     assert.equal(await logo.count(), 1, `${agent} logo`);
     assert((await logo.evaluate((svg) => svg.outerHTML)).includes(color), `${agent} logo color`);
   }

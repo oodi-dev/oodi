@@ -37,7 +37,7 @@ export function AgentLimitsPanel({ agents, now }: { agents: AgentLimits[] | null
             <div key={agent.agent} data-agent-limit-agent={agent.agent} className="flex flex-col gap-3 min-w-0">
               <div className="flex gap-2 items-center flex-wrap">
                 <div className="flex gap-2 items-center min-w-0">
-                  {Logo && <Logo aria-hidden className="size-4 shrink-0" />}
+                  {Logo && <Logo data-agent-limit-logo aria-hidden className="size-4 shrink-0" />}
                   <Text weight="semibold">{agent.agent}</Text>
                 </div>
                 {agent.plan && (
