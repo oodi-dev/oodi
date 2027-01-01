@@ -1,28 +1,20 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useMemo, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { NARROW_QUERY } from '../lib/touch';
 import { useStore } from '../state/store';
-import { ClientMessage } from '../protocol/messages';
+import { ControlRequest } from '../protocol/messages';
 import { chromePalette } from '../lib/chrome-colors';
 import { getWindowMruOrder } from '../state/windowMru';
 import type { SessionState } from '../state/types';
 import { WindowThumbnail } from './WindowThumbnail';
 import { getAnimations, getWindowGridCount } from '../state/configDefaults';
-import { usePressHint } from '../hooks/usePressHint';
+import { usePageKeys } from '../hooks/usePageKeys';
+import { lastSession, lastWindowPath, sessionPath } from '../lib/views';
 import { Card } from '../ui/Card';
 import { cn } from '../ui/cn';
-import { KeyHint, PlainKey } from '../ui/KeyHint';
+import { PlainKey } from '../ui/KeyHint';
 import { Text } from '../ui/Text';
 import { useMediaQuery } from '../ui/useMediaQuery';
-
-interface Props {
-  ref: Ref<HTMLDivElement>;
-  /** Whether it shows: while open, and while it zooms back into a window. */
-  shown: boolean;
-  /** The window the window view shows, selected on open. */
-  shownWindowId: string | null;
-  send: (msg: ClientMessage) => void;
-}
 
 interface Entry {
   sessionId: string;
@@ -37,7 +29,7 @@ interface Entry {
  * The N most recently viewed windows, most recent first. Windows not yet
  * viewed fill the rest in session/window order, so a fresh tab has some.
  */
-function buildEntries(allSessions: SessionState[], limit: number): Entry[] {
+function buildEntries(allSessions: SessionState[], limit: number, { order, last }: Visit): Entry[] {
   const byWindowId = new Map<string, Entry>();
   for (const sess of allSessions) {
     sess.windows.forEach((win, windowIndex) => {
@@ -53,14 +45,18 @@ function buildEntries(allSessions: SessionState[], limit: number): Entry[] {
   }
   const ordered: Entry[] = [];
   const seen = new Set<string>();
-  for (const id of [...getWindowMruOrder(), ...byWindowId.keys()]) {
+  for (const id of [...order, ...byWindowId.keys()]) {
     const entry = byWindowId.get(id);
     if (entry && !seen.has(id)) {
       ordered.push(entry);
       seen.add(id);
     }
   }
-  return ordered.slice(0, Math.max(1, limit));
+  const entries = ordered.slice(0, Math.max(1, limit));
+  // Other tabs share the history and can push this tab's last window past the limit.
+  const current = last && byWindowId.get(last);
+  if (current && !entries.includes(current)) entries[entries.length - 1] = current;
+  return entries;
 }
 
 /** The selected tile: its window, followed while shown, and its last slot. */
@@ -77,76 +73,52 @@ function resolveSelection(sel: Selection, entries: Entry[]): Selection {
   return idx === sel.idx && windowId === sel.windowId ? sel : { windowId, idx };
 }
 
-/**
- * The window view zoomed out (prefix + w): live thumbnails of recently viewed
- * windows, from every session, each with its split layout of read-only
- * mirrors. Picking one switches to it. `WindowView` places it in the panes
- * area and zooms the shown window into and out of its tile.
- *
- * Mounted on first open and kept, so its mirrors stay warm.
- */
-export function RecentWindows({ ref, shown, shownWindowId, send }: Props) {
-  const open = useStore((s) => s.recentWindowsOpen);
-  const setOpen = useStore((s) => s.setRecentWindowsOpen);
+interface Visit {
+  order: string[];
+  last: string | null;
+}
+
+function startVisit(sessions: SessionState[]): Visit {
+  const session = lastSession(sessions);
+  return { order: getWindowMruOrder(), last: session?.windows[session.active_window]?.id ?? null };
+}
+
+export function RecentWindows({ shown, request }: { shown: boolean; request: ControlRequest }) {
   const allSessions = useStore((s) => s.allSessions);
   const config = useStore((s) => s.config);
   const navigate = useNavigate();
-  const rootRef = useRef<HTMLDivElement>(null);
-  const pressHint = usePressHint(rootRef);
-
-  // Tiles are laid out as it opens, for the zoom out to find the shown
-  // window's, and keep their places while closed, for the zoom back in.
   const limit = getWindowGridCount(config);
-  const [entries, setEntries] = useState<Entry[]>([]);
-  const [selection, setSelection] = useState<Selection>({ windowId: null, idx: 0 });
-  const [wasOpen, setWasOpen] = useState(false);
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    if (open) {
-      const next = buildEntries(allSessions, limit);
-      setEntries(next);
-      // Each open selects the shown window.
-      setSelection(resolveSelection({ windowId: shownWindowId, idx: 0 }, next));
+  // Read the visit order again even if the session snapshot hasn't changed.
+  const [visit, setVisit] = useState(() => startVisit(allSessions));
+  const entries = useMemo(() => buildEntries(allSessions, limit, visit), [allSessions, limit, visit]);
+  const [selection, setSelection] = useState<Selection>({ windowId: visit.last, idx: 0 });
+  const [wasShown, setWasShown] = useState(shown);
+  const resolved = resolveSelection(selection, entries);
+  if (wasShown !== shown) {
+    setWasShown(shown);
+    if (shown) {
+      const next = startVisit(allSessions);
+      setVisit(next);
+      setSelection({ windowId: next.last, idx: 0 });
     }
-  }
-  // Live changes keep the selected window, or a tile near its slot.
-  useEffect(() => {
-    if (!open) return;
-    const next = buildEntries(allSessions, limit);
-    setEntries(next);
-    setSelection((sel) => resolveSelection(sel, next));
-  }, [open, allSessions, limit]);
+  } else if (shown && resolved !== selection) setSelection(resolved);
 
-  // The first open paints the tiles before the mirrors take the main thread.
+  // Paint the tiles before the mirrors take the main thread.
   const [mirrorsReady, setMirrorsReady] = useState(false);
   useEffect(() => {
-    if (!open || mirrorsReady) return;
+    if (!shown || mirrorsReady) return;
     let id = requestAnimationFrame(() => {
       id = requestAnimationFrame(() => setMirrorsReady(true));
     });
     return () => cancelAnimationFrame(id);
-  }, [open, mirrorsReady]);
+  }, [shown, mirrorsReady]);
 
   // Narrow windows scroll two columns of fixed-height tiles.
   const narrow = useMediaQuery(NARROW_QUERY);
   const cols = narrow ? Math.min(2, entries.length) : Math.ceil(Math.sqrt(entries.length));
   const rows = Math.ceil(entries.length / cols);
 
-  // A modal closing as it opens (a popup's) keeps focus from it until gone.
-  useEffect(() => {
-    if (!open) return;
-    let tries = 30;
-    let id = 0;
-    const focus = () => {
-      const root = rootRef.current;
-      root?.focus();
-      if (root && !root.contains(document.activeElement) && --tries > 0) id = requestAnimationFrame(focus);
-    };
-    focus();
-    return () => cancelAnimationFrame(id);
-  }, [open]);
-
-  const { idx: clampedIdx, windowId: selectedWindowId } = resolveSelection(selection, entries);
+  const { idx: clampedIdx, windowId: selectedWindowId } = resolved;
   const selectIdx = (idx: number) => setSelection({ windowId: entries[idx]?.windowId ?? null, idx });
   const gridRef = useRef<HTMLDivElement>(null);
   const tileOf = (el: Element | null) => [...(gridRef.current?.children ?? [])].findIndex((tile) => tile.contains(el));
@@ -158,83 +130,94 @@ export function RecentWindows({ ref, shown, shownWindowId, send }: Props) {
   };
   // A focused tile whose window closes takes the focus with it, and so the keys.
   useLayoutEffect(() => {
-    if (!open || document.activeElement !== document.body) return;
-    (gridRef.current?.children[clampedIdx]?.querySelector<HTMLElement>(':scope > button') ?? rootRef.current)?.focus();
+    if (!shown || document.activeElement !== document.body) return;
+    gridRef.current?.children[clampedIdx]?.querySelector<HTMLElement>(':scope > button')?.focus();
     // Only as the tiles change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entries]);
-  // Scroll the whole card before WindowView measures its thumbnail for the zoom.
+  }, [shown, entries]);
   // Follow slot changes, but leave manual scrolling alone on unrelated updates.
   const selectedRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (open) selectedRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [open, selectedWindowId, clampedIdx]);
+    if (shown) selectedRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [shown, selectedWindowId, clampedIdx]);
 
-  const select = (entry: Entry | undefined) => {
-    if (!entry) return;
-    send({ type: 'switch_window', session_id: entry.sessionId, index: entry.windowIndex });
-    // Sessions are routed by URL.
-    navigate(`/s/${encodeURIComponent(entry.sessionName)}/w/${encodeURIComponent(entry.windowName)}`);
-    setOpen(false, entry.windowId);
+  // Keep the page visible until the selected window can paint, including any popup.
+  const pick = useRef(0);
+  useLayoutEffect(() => {
+    if (!shown) return;
+    // A reply from this visit must not navigate after leaving, even if the page reopens.
+    return () => {
+      pick.current++;
+    };
+  }, [shown]);
+  const select = async (entry: Entry) => {
+    const attempt = ++pick.current;
+    const error = await request({ type: 'switch_window', session_id: entry.sessionId, index: entry.windowIndex });
+    if (error || attempt !== pick.current) return;
+    const session = useStore.getState().allSessions.find((s) => s.id === entry.sessionId);
+    if (session) navigate(sessionPath(session));
   };
 
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (!open) return;
-    e.stopPropagation();
-    const n = entries.length;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      setOpen(false);
-      return;
-    }
-    if (n === 0) return;
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      select(entries[clampedIdx]);
-      return;
-    }
-    // Arrow keys and vi-style h/j/k/l both move the highlight.
-    const step =
-      e.key === 'ArrowRight' || e.key === 'l'
-        ? 1
-        : e.key === 'ArrowLeft' || e.key === 'h'
-          ? -1
-          : e.key === 'ArrowDown' || e.key === 'j'
-            ? cols
-            : e.key === 'ArrowUp' || e.key === 'k'
-              ? -cols
-              : 0;
-    if (step) {
-      e.preventDefault();
-      moveTo(Math.min(n - 1, Math.max(0, clampedIdx + step)));
-      return;
-    }
-    // Digits move the highlight to that 1-based tile.
-    if (e.key >= '1' && e.key <= '9') {
-      const idx = parseInt(e.key, 10) - 1;
-      if (idx < n) {
-        e.preventDefault();
-        moveTo(idx);
-      }
-    }
-  };
+  usePageKeys(
+    [
+      {
+        action: 'window-move',
+        keys: ['up', 'down', 'left', 'right', 'h', 'j', 'k', 'l'],
+        hintKeys: ['up', 'down', 'left', 'right'],
+        label: 'navigate',
+        run: (_, e) => {
+          const key = e?.key;
+          const step =
+            key === 'ArrowRight' || key === 'l'
+              ? 1
+              : key === 'ArrowLeft' || key === 'h'
+                ? -1
+                : key === 'ArrowDown' || key === 'j'
+                  ? cols
+                  : -cols;
+          moveTo(Math.max(0, Math.min(entries.length - 1, clampedIdx + step)));
+        },
+      },
+      {
+        action: 'window-number',
+        keys: ['1', '2', '3', '4', '5', '6', '7', '8', '9'],
+        hintKeys: ['1', '9'],
+        label: 'jump to window',
+        run: (_, e) => {
+          const idx = Number(e?.key) - 1;
+          if (entries[idx]) moveTo(idx);
+        },
+      },
+      {
+        action: 'window-open',
+        keys: ['enter'],
+        label: 'switch',
+        run: () => {
+          if (entries[clampedIdx]) void select(entries[clampedIdx]);
+        },
+      },
+      {
+        action: 'window-return',
+        keys: ['esc'],
+        label: 'return to window',
+        run: () => navigate(lastWindowPath(allSessions)),
+      },
+    ],
+    null,
+    { register: shown },
+  );
 
   const c = chromePalette(config?.theme ?? null);
   const animations = getAnimations(config);
 
   return (
     <div
-      ref={(el) => {
-        rootRef.current = el;
-        if (typeof ref === 'function') ref(el);
-        else if (ref) ref.current = el;
-      }}
-      tabIndex={-1}
+      id="page-recent-windows"
+      data-tab-panel
       role="region"
       aria-label="Recent windows"
-      data-recent-windows={open ? '' : undefined}
-      className={cn('absolute inset-0 flex flex-col', !shown && 'hidden')}
-      onKeyDown={onKeyDown}
+      data-recent-windows={shown ? '' : undefined}
+      className={shown ? 'flex h-full min-h-0 flex-col' : 'hidden'}
       onFocus={(e) => {
         const idx = tileOf(e.target);
         if (idx >= 0) selectIdx(idx);
@@ -300,18 +283,6 @@ export function RecentWindows({ ref, shown, shownWindowId, send }: Props) {
           </div>
         )}
       </div>
-      <footer className="flex shrink-0 flex-wrap gap-x-4.5 gap-y-1 px-2 py-1.5">
-        {HINTS.map(([keys, label]) => (
-          <KeyHint key={label} keys={keys} label={label} onPress={pressHint} />
-        ))}
-      </footer>
     </div>
   );
 }
-
-const HINTS: [string[], string][] = [
-  [['up', 'down', 'left', 'right'], 'navigate'],
-  [['1', '9'], 'jump to window'],
-  [['enter'], 'switch'],
-  [['esc'], 'close'],
-];

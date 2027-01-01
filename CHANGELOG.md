@@ -25,6 +25,11 @@ actions, saved state, and API types can change in any release.
 
 - Scroll bars are thin and follow the color scheme
   ([T592](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A592-scroll-bars-scrollback-position)).
+- **Recent windows** is now a page at `/recent-windows`. Open it below
+  **Sessions** in the sidebar or press `<prefix> + w` in a window.
+  Tab now goes to the next page. Use the arrow keys to choose a window.
+  Switching windows keeps your last page available with `<prefix> + a`
+  ([#765](https://github.com/oodi-dev/oodi/pull/765)).
 - On **Live agents**, the selected tile stands out because the others are dimmed, as
   inactive panes are, instead of by a blue border. The number keys are plain text in
   its sidebar and in **Recent windows**, and no longer on tiles
@@ -79,6 +84,9 @@ actions, saved state, and API types can change in any release.
 - A terminal stays at the bottom and keeps following its output when you split its
   pane or make the window shorter
   ([T592](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A592-scroll-bars-scrollback-position)).
+- Closing an epic removes its idle system session. Running programs and unsaved
+  edits to the epic's docs keep the session open
+  ([T589](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A589-clean-closed-epic-sessions)).
 - A task's chat no longer asks you to approve its own report when the agent
   finishes right after it starts
   ([T584](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A584-fix-flaky-browser-tests)).

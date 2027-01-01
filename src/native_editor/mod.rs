@@ -310,6 +310,20 @@ pub async fn load(path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Includes buffers with no tabs following them, including after an upgrade.
+pub(crate) fn unsaved_in(dir: &Path) -> bool {
+    let Ok(dir) = file_ops::resolve_new(dir) else {
+        return true;
+    };
+    hub()
+        .inner
+        .lock()
+        .unwrap()
+        .buffers
+        .values()
+        .any(|b| b.path.starts_with(&dir) && b.dirty())
+}
+
 /// Open buffers, for automation.
 pub fn buffers() -> Vec<serde_json::Value> {
     let inner = hub().inner.lock().unwrap();
@@ -1798,6 +1812,54 @@ mod watch {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[tokio::test]
+    async fn unsaved_nested_doc_keeps_a_closed_epics_session() {
+        use crate::epics::{self, control, Scratch};
+        let root = Scratch::new();
+        let mgr = crate::tasks::tests::manager();
+        mgr.epics.set_dir(root.path().to_owned());
+        let id = mgr
+            .epics
+            .insert(|id| epics::new_epic(id, "Goal".into(), None));
+        let dir = mgr.epics.dir(id).unwrap().join("nested");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("draft.md");
+        std::fs::write(&path, "abc").unwrap();
+        let buffer = hub().load_buffer(path).await.unwrap();
+        hub()
+            .inner
+            .lock()
+            .unwrap()
+            .buffers
+            .get_mut(&buffer)
+            .unwrap()
+            .push(
+                0,
+                &[Update {
+                    client_id: "tab".into(),
+                    changes: json!([3, [0, "!"]]),
+                }],
+            )
+            .unwrap()
+            .unwrap();
+
+        let state = crate::AppState::new(tokio::sync::RwLock::new(mgr));
+        let pane = control::docs_pane(&state, id).await.unwrap();
+        let action = control::EpicAction::Close {
+            cancel_tasks: false,
+            force: false,
+        };
+        control::act(&state, Default::default(), id, action)
+            .await
+            .unwrap();
+        let mut mgr = state.write().await;
+        epics::drop_closed_sessions(&mut mgr).await;
+        assert!(mgr.find_pane(pane).is_some());
+        hub().revert(buffer).await.unwrap();
+        epics::drop_closed_sessions(&mut mgr).await;
+        assert!(mgr.find_pane(pane).is_none());
+    }
 
     #[tokio::test]
     async fn refuses_edits_to_older_versions() {

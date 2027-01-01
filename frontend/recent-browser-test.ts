@@ -611,6 +611,8 @@ try {
 
   await step('the short menu scrolls with focus and Enter opens the window on its active pane', async () => {
     await page.setViewportSize({ width: 1024, height: 260 });
+    await settled(page);
+    await recent.scrollIntoViewIfNeeded();
     await recent.press('Enter');
     const focused = page.locator('[data-recent-item]:focus');
     await focused.waitFor();

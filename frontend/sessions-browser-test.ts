@@ -48,7 +48,7 @@ const groups = async (p: Page, nav: Locator, rail: boolean) => {
   const names = ['Dialogs', 'Pages', ...(rail ? ['Sessions and Recent'] : ['Sessions', 'Recent'])];
   for (const name of names) await nav.getByRole('group', { name, exact: true }).waitFor();
   const rows = nav.locator('.btm-nav-body a, .btm-nav-body button');
-  const order = await rows.evaluateAll((items) => items.slice(0, 11).map((item) => {
+  const order = await rows.evaluateAll((items) => items.slice(0, 12).map((item) => {
     const group = item.closest('[role="group"]')!;
     return [
       document.getElementById(group.getAttribute('aria-labelledby')!)?.textContent,
@@ -59,18 +59,19 @@ const groups = async (p: Page, nav: Locator, rail: boolean) => {
   assert.deepEqual(order, [
     [names[0], 'Go to'], [names[0], 'Commands'],
     ...['Needs you', 'Epics', 'Tasks', 'Workspaces', 'Live agents', 'Usage', 'Resources'].map((title) => [names[1], title]),
-    [names[2], 'Sessions'], [names.at(-1), 'Recent'],
+    [names[2], 'Sessions'], [names[2], 'Recent windows'], [names.at(-1), 'Recent'],
   ]);
-  const gaps = await rows.evaluateAll((items) => items.slice(1, 11).map((item, i) =>
+  const gaps = await rows.evaluateAll((items) => items.slice(1, 12).map((item, i) =>
     item.getBoundingClientRect().top - items[i].getBoundingClientRect().bottom,
   ));
   // Only the expanded sidebar has dividers between groups, with larger gaps where every row fits.
   const limit = await nav.locator('.btm-nav-divider').count() ? 17 : 8;
   for (const gap of [gaps[1], gaps[8]]) assert(gap > gaps[0] && gap <= limit, String(gaps));
-  if (rail) assert.equal(gaps[9], gaps[0], 'Sessions and Recent share the rail group');
-  else assert(gaps[9] > gaps[0], 'Recent has a heading and gap');
+  assert.equal(gaps[9], gaps[0], 'Recent windows shares the Sessions group');
+  if (rail) assert.equal(gaps[10], gaps[0], 'Sessions and Recent share the rail group');
+  else assert(gaps[10] > gaps[0], 'Recent has a heading and gap');
   await rows.first().focus();
-  for (let i = 1; i < 11; i++) {
+  for (let i = 1; i < 12; i++) {
     await p.keyboard.press('Tab');
     assert(await rows.nth(i).evaluate((el) => el === document.activeElement), String(order[i]));
   }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ClientConfig, LayoutRect } from '../state/types';
-import { recentWindowsCover, useStore } from '../state/store';
+import { useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
 import { CompositionInput } from '../ui/CompositionInput';
 import { surfaceStyle } from '../state/layout';
@@ -112,9 +112,7 @@ export function NvimSurface({
   const [widgets, setWidgets] = useState<WidgetState | null>(null);
   const [floats, setFloats] = useState<FloatFrame[]>([]);
   const [titles, setTitles] = useState<Record<number, string>>({});
-  const modalOpen = useStore(
-    (s) => !!s.overlay || s.settingsOpen || s.fileBrowserOpen || s.goToOpen || recentWindowsCover(s),
-  );
+  const modalOpen = useStore((s) => !!s.overlay || s.settingsOpen || s.fileBrowserOpen || s.goToOpen);
   const selectRef = useRef<(index: number) => void>(() => {});
   const dismissPanelRef = useRef<() => void>(() => {});
   const pruneRef = useRef<() => void>(() => {});

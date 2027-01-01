@@ -329,7 +329,7 @@ try {
 
   await step('overrides apply in their views', async () => {
     writeConfig(
-      '[keys]\npage-epics = "e"\npage-tasks = "F2"\n\n[page-keys]\nnew-epic = "T"\nnew-task = "Space"\nnew-workspace = "C-a"\n',
+      '[keys]\npage-epics = "e"\npage-tasks = "F2"\n\n[page-keys]\nnew-epic = "T"\nnew-task = "Space"\nnew-workspace = "C-a"\nrecent-windows = "F3"\n',
     );
     await waitForAsync(page, async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
@@ -347,7 +347,12 @@ try {
     assert.equal(await path(), '/tasks');
     await prefixKey('u');
     assert.equal(await path(), '/usage');
-    // An [page-keys] override, on Space, opens over the page.
+    await prefixKey('F3');
+    assert.equal(await path(), '/recent-windows');
+    await prefixKey('w');
+    assert.equal(await path(), '/workspaces');
+    await prefixKey('u');
+    // A page override on Space opens over the page.
     await prefixKey('Space');
     const taskForm = page.getByRole('dialog', { name: 'New task' });
     await taskForm.waitFor();

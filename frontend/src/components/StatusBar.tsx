@@ -41,7 +41,6 @@ export function StatusBar({ sessionId, send }: { sessionId: string; send: (messa
           state.setOverlay(null);
           state.setSettingsOpen(false);
           state.setGoToOpen(false);
-          state.setRecentWindowsOpen(false);
           state.setMobileNavOpen(true);
         }}
       >

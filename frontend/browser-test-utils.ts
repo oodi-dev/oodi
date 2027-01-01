@@ -170,7 +170,7 @@ export async function showAgentEpic(page: Page, id: number, pane: string) {
 }
 
 /** Whether a path shows a page (Tasks, Epics…), not a window. */
-export const isPagePath = (path: string) => /^\/(needs-you|epics|tasks|workspaces|live|usage|resources)(\/|$)/.test(path);
+export const isPagePath = (path: string) => /^\/(needs-you|epics|tasks|workspaces|live|usage|resources|recent-windows)(\/|$)/.test(path);
 
 /**
  * Wait until the page has caught up and stopped moving: every command it sent

@@ -461,7 +461,7 @@ try {
     // Tab from the page's controls ends at the next page.
     await page.keyboard.press('/');
     for (let i = 0; i < 20 && new URL(page.url()).pathname === '/resources'; i++) await page.keyboard.press('Tab');
-    await poll(() => new URL(page.url()).pathname === '/needs-you');
+    await poll(() => new URL(page.url()).pathname === '/recent-windows');
     await pressKey(page, 'Shift+Tab');
     await poll(() => new URL(page.url()).pathname === '/resources');
     await tree(page).waitFor();

@@ -4,7 +4,7 @@ import type { PopupSummary } from '../generated/protocol';
 import type { ClientMessage } from '../protocol/messages';
 import { TerminalViewport } from './TerminalViewport';
 import { usePaneTerminal } from '../hooks/usePaneTerminal';
-import { recentWindowsCover, useStore } from '../state/store';
+import { useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
 import { CONNECTION_STATE_LABEL } from '../lib/connectionState';
 import { PHONE_QUERY, TOUCH_QUERY } from '../lib/touch';
@@ -34,7 +34,7 @@ interface Props {
 
 /** Whether a modal surface, which a popup opened now would cover, is open. */
 function useOtherModalOpen() {
-  return useStore((s) => !!s.overlay || s.settingsOpen || s.goToOpen || s.fileBrowserOpen || recentWindowsCover(s));
+  return useStore((s) => !!s.overlay || s.settingsOpen || s.goToOpen || s.fileBrowserOpen);
 }
 
 /**
@@ -60,7 +60,6 @@ function OpenPopupDialog({ popup, sessionId, send }: Props) {
   const termOptions = useTerminalOptions(config);
   const containerRef = useRef<HTMLDivElement>(null);
   const visibleRef = useRef(true);
-  const recentWindowsCovered = useStore(recentWindowsCover);
   const terminal = usePaneTerminal({
     containerRef,
     paneId: popup.id,
@@ -105,17 +104,8 @@ function OpenPopupDialog({ popup, sessionId, send }: Props) {
   }, [term, initialReplayRendered, coveredByAnother, searchOpen, widgetId, phone]);
 
   const background = config?.theme?.background ?? STARTUP_THEME.background;
-  // Modal, it would make the recent windows view inert; closed, its terminal stays.
   return (
-    <Dialog
-      open={!recentWindowsCovered}
-      keepMounted
-      onClose={() => {}}
-      closedBy="none"
-      size="XL"
-      flush
-      aria-label={popup.title}
-    >
+    <Dialog open onClose={() => {}} closedBy="none" size="XL" flush aria-label={popup.title}>
       <div className="flex min-h-0 flex-1 flex-col" data-popup={popup.id}>
         <div className="flex min-w-0 flex-none items-center gap-3 px-3 py-1.5">
           <Text variant="supporting" color="primary" mono lines={1} className="flex-1">

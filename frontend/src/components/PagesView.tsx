@@ -34,6 +34,7 @@ import { AgentUsageView } from './AgentUsageView';
 import { TasksView, useTasksLayout, type TasksLayout } from './tasks/TasksView';
 import { WorkspacesView } from './tasks/WorkspacesView';
 import { EpicsView } from './tasks/EpicsView';
+import { RecentWindows } from './RecentWindows';
 import { ResourcesView } from './resources/ResourcesView';
 import { useSelectedRowInView } from '../hooks/useSelectedRowInView';
 import { PageKeysContext, usePageKeys, type PageKeysHost, type ShownPageKeys } from '../hooks/usePageKeys';
@@ -436,13 +437,16 @@ function useAccountChanges(): number {
   return changes;
 }
 
-/** The pages: Needs you, Epics, Tasks, Workspaces, Live agents (with live mirrors of the ones chosen), Usage, and Resources. */
+/** The pages: Needs you, Epics, Tasks, Workspaces, Live agents (with live mirrors of the ones chosen), Usage, Resources, and Recent windows. */
 export function PagesView(props: Props) {
   return <MemberPages key={useAccountChanges()} {...props} />;
 }
 
 function MemberPages({ route, send, request }: Props) {
   const open = route !== null;
+  const showRecent = route?.page === 'recent-windows';
+  const [visitedRecent, setVisitedRecent] = useState(showRecent);
+  if (showRecent && !visitedRecent) setVisitedRecent(true);
   // Hidden, it keeps showing the tab it showed last.
   const [lastRoute, setLastRoute] = useState<PageRoute>(route ?? { page: 'tasks', taskId: null });
   if (
@@ -885,7 +889,6 @@ function MemberPages({ route, send, request }: Props) {
         if (pane.chat) store.toggleChat(paneId, true);
         else if (pane.editor.shown) send({ type: 'editor_view', pane_id: paneId, op: { kind: 'hide' } });
       }
-      store.setRecentWindowsOpen(false, window.id);
       send({ type: 'switch_window', session_id: session.id, index: windowIndex });
       send({ type: 'select_pane', session_id: session.id, pane_id: paneId });
       navigate(`/s/${encodeURIComponent(session.name)}/w/${encodeURIComponent(window.name)}`);
@@ -1827,6 +1830,7 @@ function MemberPages({ route, send, request }: Props) {
                 <AgentUsageView />
               </div>
             )}
+            {visitedRecent && <RecentWindows shown={showRecent} request={request} />}
             {view === 'resources' && open && (
               <div id="page-resources" data-tab-panel role="region" aria-label="Resources" className="h-full">
                 <ResourcesView send={send} onGoToPane={goToPane} />

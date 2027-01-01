@@ -16,7 +16,7 @@ import { editorConnection } from '../lib/nativeEditor/connection';
 import type { BufferSummary, LspServerStatus } from '../generated/protocol';
 import { ClientConfig, LayoutRect } from '../state/types';
 import { ClientMessage } from '../protocol/messages';
-import { recentWindowsCover, useStore } from '../state/store';
+import { useStore } from '../state/store';
 import { runAction } from '../hooks/useKeybindings';
 import { WhichKey } from './WhichKey';
 import { STARTUP_THEME } from '../state/startupTheme';
@@ -90,7 +90,6 @@ export function NativeEditor({
   const [loadFailed, setLoadFailed] = useState(false);
   const [, changed] = useReducer((n: number) => n + 1, 0);
   const [closing, setClosing] = useState<string | null>(null);
-  const recentWindowsCovered = useStore(recentWindowsCover);
   const [search, setSearch] = useState<SearchPanelHandle | null>(null);
   const [buffers, setBuffers] = useState<BufferSummary[]>([]);
   useEffect(() => editorConnection.subscribeBuffers(setBuffers), []);
@@ -116,9 +115,7 @@ export function NativeEditor({
   }, [progress]);
   // Unsaved files this pane doesn't show, as when their pane closed.
   const unsaved = buffers.filter((b) => b.dirty && !state.files.includes(b.path));
-  const modalOpen = useStore(
-    (s) => !!s.overlay || s.settingsOpen || s.fileBrowserOpen || s.goToOpen || recentWindowsCover(s),
-  );
+  const modalOpen = useStore((s) => !!s.overlay || s.settingsOpen || s.fileBrowserOpen || s.goToOpen);
   const theme = config?.theme ?? STARTUP_THEME;
   const appearance: EditorAppearance = useMemo(
     () => ({
@@ -578,8 +575,7 @@ export function NativeEditor({
         </Tabs>
       </div>
       <Dialog
-        // Modal, it would make the recent windows view inert.
-        open={visible && closing !== null && !recentWindowsCovered}
+        open={visible && closing !== null}
         onClose={() => setClosing(null)}
         size="S"
         title={`Save changes to ${closing ? basename(closing) : ''}?`}

@@ -19,7 +19,7 @@ import {
 } from '../state/layout';
 import { animateGhost, usePaneMotion } from '../lib/paneMotion';
 import { ClientMessage } from '../protocol/messages';
-import { forgeKey, recentWindowsCover, useStore } from '../state/store';
+import { forgeKey, useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
 import { recordWindowMruVisit } from '../state/windowMru';
 import { sessionMenuOpen } from '../lib/location';
@@ -56,8 +56,6 @@ interface Props {
 export function SessionPane({ sessionId, isActiveSession, previewConfig, send, request }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const overlay = useStore((s) => s.overlay);
-  // The recent windows view owns the keyboard from opening until the panes show again.
-  const recentWindowsCovered = useStore(recentWindowsCover);
   const goToOpen = useStore((s) => s.goToOpen);
   const settingsOpen = useStore((s) => s.settingsOpen);
   const paneNumbersVisible = useStore((s) => s.paneNumbersVisible);
@@ -144,15 +142,11 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
   // so the newly-shown session re-asserts focus.
   // A config update also rebuilds every Terminal (see TerminalPane's termOptions
   // effect), so re-run for it even when activePaneId is unchanged.
-  // While a modal or the recent windows view is open it owns the keyboard, so don't focus
-  // a pane or mark it seen; the recent windows view hides the panes until the picked
-  // window shows. Go to's dialog restores focus to <body> as it closes
-  // (TerminalPane blurred before it opened), so focus after it.
-  const dialogOpen = recentWindowsCovered || goToOpen;
-  const prevDialogOpen = useRef(dialogOpen);
+  // Go to restores focus to the body as it closes.
+  const prevDialogOpen = useRef(goToOpen);
   useEffect(() => {
-    const dialogClosed = prevDialogOpen.current && !dialogOpen;
-    prevDialogOpen.current = dialogOpen;
+    const dialogClosed = prevDialogOpen.current && !goToOpen;
+    prevDialogOpen.current = goToOpen;
     const focusId = filledPaneId ?? activePaneId;
     // Don't steal focus into the terminal while the file browser occupies that pane.
     const browserOwnsActivePane = fileBrowserOpen && fileBrowserPaneId === focusId;
@@ -162,7 +156,6 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
     if (
       settingsOpen ||
       overlay ||
-      recentWindowsCovered ||
       goToOpen ||
       browserOwnsActivePane ||
       nvimOwnsActivePane ||
@@ -188,7 +181,6 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
     activePaneId,
     filledPaneId,
     overlay,
-    recentWindowsCovered,
     goToOpen,
     fileBrowserOpen,
     fileBrowserPaneId,

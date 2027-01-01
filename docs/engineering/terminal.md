@@ -157,8 +157,8 @@ PTY. Followers also report their available size, ready for a handoff.
   the size back by typing or clicking. A desktop that loses focus still
   counts while it shows the pane. Switching windows or sessions, opening a
   page, or covering the terminal with chat, an editor or a browser parks
-  the desktop viewer. Recent windows keeps the desktop or tablet grid
-  for the preview. With only desktops, parking preserves claim order.
+  the desktop viewer. Recent windows uses the same parking rules as other pages.
+  With only desktops, parking preserves claim order.
 - A phone parks on leaving the terminal, blur, page hide or lock. It stays
   connected and receives output but can't own the size. With no eligible
   viewer the PTY keeps its grid. A timer gap while visible also releases a
@@ -221,12 +221,13 @@ changes by writing its own text, so React renders only when it appears or goes.
 Keep it that way: scrolls and renders run every frame. A follower shorter than
 the grid also counts the live rows it has to scroll through. A shrinking element
 (a split, a smaller window) hides its last rows, so `keepBottom` scrolls back to
-the bottom before wterm resizes, unless the user had scrolled up. It is in the pane's corner strip or title bar and a popup's
-header, where it covers no output and can't resize the grid. Only a task's
-terminal, which has neither, shows it over the end of the first row. It is
-absent on the alternate screen, on phones, which have few buttons and where
-typing already goes to the cursor, and in mirrors, which always show the bottom
-and take no input (`scroll-position-browser-test.ts`).
+the bottom before wterm resizes, unless the user had scrolled up. It is in the
+pane's corner strip or title bar and a popup's header, where it covers no output
+and can't resize the grid. Only a task's terminal, which has neither, shows it
+over the end of the first row. It is absent on the alternate screen, on phones,
+which have few buttons and where typing already goes to the cursor, and in
+mirrors, which always show the bottom and take no input
+(`scroll-position-browser-test.ts`).
 `PaneTerminal` throttles
 application wheel input, delegates mouse encoding to wterm, and emits arrow keys
 for alternate-screen programs without mouse tracking. Text and raw mouse input

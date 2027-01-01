@@ -25,6 +25,7 @@ const PAGE_ACTIONS = [
   'page-live',
   'page-usage',
   'page-resources',
+  'recent-windows',
 ];
 
 /** Ordered keybinding-help sections, each matching a set of action names. */
@@ -89,7 +90,6 @@ export const KEY_SECTIONS: { title: string; actions: string[] }[] = [
       'prev-window',
       'last-window',
       'rename-window',
-      'recent-windows',
       'kill-window',
       'new-worktree',
       'remove-worktree',

@@ -618,6 +618,7 @@ async fn planners_edit_and_close_their_epic_only() {
         .is_err());
 
     // Closing waits for its started tasks, then cleans its workspace up.
+    let docs = control::docs_pane(&state, mine).await.unwrap();
     let task = draft(&state, Some(mine)).await;
     let set = |phase| {
         let state = state.clone();
@@ -628,6 +629,7 @@ async fn planners_edit_and_close_their_epic_only() {
         .await
         .unwrap_err();
     assert!(refused.contains(&format!("task T{task}")), "{refused}");
+    assert!(state.read().await.find_pane(docs).is_some());
     set(crate::tasks::Phase::Draft).await;
     let user = TaskCaller::default();
     task_act(&state, user, task, TaskAction::Delete)
@@ -635,6 +637,7 @@ async fn planners_edit_and_close_their_epic_only() {
         .unwrap();
     epic_act(&state, planner, mine, close(false)).await.unwrap();
     let mgr = state.read().await;
+    assert!(mgr.find_pane(docs).is_none());
     let epic = mgr.epics.get(mine).unwrap();
     assert_eq!(epic.state, EpicState::Closed);
     assert_eq!(epic.planner, None);

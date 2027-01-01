@@ -168,8 +168,7 @@ stops offscreen spinners. The browser handles background tabs.
 
 A hidden pane can still intersect the viewport. Use `surfaceStyle` for new
 pane surfaces so hiding one also sets `--spinner-play-state: paused` for
-its descendants. `components/panes.css` does the same for a covered terminal
-and for the pane stage behind Recent windows. Keep this scoped to hidden
+its descendants. `components/panes.css` does the same for a covered terminal. Keep this scoped to hidden
 containers. A visible form can be inert while submitting.
 
 A `Spinner` is only for loading, fetching, and submitting. The Health tab has
@@ -193,7 +192,8 @@ closed in a narrow window, the socket closes. Phones have no nav and never
 open it.
 
 Up to 759px high, the page links of the expanded sidebar use `NavItem`'s small
-size. Recent keeps its 32px rows.
+size. With Recent present, mouse links also use the small size below 43rem
+of list height and shrink to 24px below 38rem. Recent keeps its 32px rows.
 On touchscreens every row has 44px of its own, and so do the rail's icons,
 so it scrolls sooner.
 Inset dividers separate the expanded desktop navigation groups and the status
@@ -1050,26 +1050,24 @@ so navigation and filters can combine them with sessions and epics.
 into the Zustand store. `App.tsx` derives the active session/window route from
 `/s/<session>/w/<window>`; there is no server-side current session. The session
 pool keeps up to four recently visited sessions mounted, while hidden panes are
-suspended rather than torn down. `WindowView` wraps the pool and the surfaces
-over panes in a stage beside Recent windows (`prefix + w`,
-`RecentWindows.tsx`), a window's
-zoomed-out mode: tiles of recent windows with `mirror=1` pane
-sockets, mounted on first open and kept. If the terminal's WebAssembly load
-fails, the mirror stays blank and the terminal itself reports the error.
-Opening Recent windows shrinks the stage into
-the shown window's tile with a transform (`animateZoom` in
-`lib/paneMotion.ts`), then hides it (`inert`, transparent), never
-unmounting it; closing grows the stage out of the picked window's tile once
-that window shows (`recentWindowsTarget`). `proposeDimensions` divides out the
-transform, so terminals that fit meanwhile keep their size. Until then the
-stage stays hidden (`panesHidden`), so what yields to Recent windows (focus,
-popups, modal prompts inside the stage, which would make it inert) checks
-`recentWindowsCover`, not `recentWindowsOpen`. Modal surfaces (`Overlay`, Go to,
-and file browser) and Recent windows own keyboard input while open.
+suspended rather than torn down.
+
+`/recent-windows` (`RecentWindows.tsx`) is a page on computers and tablets.
+It mounts read-only `mirror=1` thumbnails across sessions up to
+`window-grid-count`, starting with the most recently viewed windows.
+After the first visit, keep the grid mounted with its mirrors streaming
+but painting paused. Only the visible grid attaches new mirrors, registers
+keys and takes focus.
+Each visit reads the window order again and selects the last session's
+active window. Reserve the last slot for it if another tab pushed it past
+the limit in the shared history. The page stays visible
+until the switch succeeds so the previous window and its popups don't flash.
+Esc returns to the last window. `rememberPageRoute` skips this page so it
+never replaces the toggle destination or startup page.
 Recent windows follows the selected window ID across live changes. If that
 window goes, the tile now in its slot (or the last) takes it. On open and
 when the selected ID or slot changes, the whole card scrolls into view
-before the zoom measures its thumbnail. Other updates preserve manual scrolling.
+on the page. Other updates preserve manual scrolling.
 
 Pane motion (`useLayoutMotion`, `lib/paneMotion.ts`) animates splits,
 closes, layout cycles, and zoom with the theme's `--duration-medium-min` and
@@ -1121,15 +1119,15 @@ selected.
 
 Pages and windows share one frame (`AppFrame.tsx`). `/needs-you`,
 `/epics[/<id>]`, `/tasks[/<id>]`, `/workspaces[/<id>]`,
-`/live`, `/usage`, and `/resources` show a page
+`/live`, `/usage`, `/resources`, and `/recent-windows` show a page
 (`PagesView.tsx`, `lib/views.ts`: `PAGES`, `parsePagePath`) in place of the
-session pool (`WindowView.tsx`), which stays mounted with every pane hidden and suspended; the
+session pool (`SessionPool.tsx`), which stays mounted with every pane hidden and suspended; the
 pages stay mounted once shown. Windows stay at `/s/<session>/w/<window>`. An
 unknown path under a page's goes to the page shown last. The side nav's
 header, `footer` (`FrameStatus`: `ReconnectingIndicator`), and its one list (`AppNav.tsx`) are the same everywhere:
-Go to and Commands open dialogs, then come the seven pages in `PAGES` order,
-Sessions, and Recent. `NavSection` names each group. Only Recent
-has a visible heading. The rail groups its Recent button with Sessions.
+Go to and Commands open dialogs, then come the first seven pages in `PAGES` order,
+Sessions, Recent windows, and Recent. `NavSection` names each group. Only Recent
+has a visible heading. The rail groups its Recent button with Sessions and Recent windows.
 Needs you keeps its amber badge on the rail icon. Tasks shows
 the number of started tasks beside its label in the expanded sidebar and
 drawer, and no number when none has started. The rail keeps counts in the
