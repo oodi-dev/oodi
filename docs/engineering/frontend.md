@@ -208,6 +208,10 @@ Recent share a scroller in two columns.
 Below 480px high the drawer uses small navigation items above Recent so
 the selected link fits alongside Recent.
 The drawer closes when the window gets too wide for it.
+The footer groups appearance, Tailnet (when configured), Settings and More
+opposite the collapse button. More opens above the footer or beside the rail.
+It holds Key bindings, the pressed keys and animation toggles, and About oodi.
+Available updates mark both More and About oodi with a dot.
 The drawer enables the tooltips of its footer on a pointer
 press, pointer movement or keypress. Opening under a stationary pointer leaves
 them closed.

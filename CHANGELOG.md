@@ -10,6 +10,9 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- The sidebar’s **More** menu now holds Key bindings, Show pressed keys,
+  Pause animations and About oodi so the footer fits with Tailnet visible
+  ([T597](https://github.com/oodi-dev/oodi/pull/772)).
 - The task timeline uses three rows of dots and shows waits in line with
   work. Yellow marks waits that need you. Usage limits share the neutral
   line with waits for tasks and task slots

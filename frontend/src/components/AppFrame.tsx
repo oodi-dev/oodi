@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Cast, Settings2, Keyboard, Info, Zap, ZapOff } from 'lucide-react';
+import { Cast, Ellipsis, Settings2, Keyboard, Info, Zap, ZapOff } from 'lucide-react';
 import { useStore } from '../state/store';
 import { NARROW_QUERY, PHONE_QUERY } from '../lib/touch';
 import { getAnimations } from '../state/configDefaults';
@@ -17,6 +17,8 @@ import type { ClientMessage } from '../protocol/messages';
 import { AppShell } from '../ui/AppShell';
 import { IconButton } from '../ui/Button';
 import { cn } from '../ui/cn';
+import { Menu, MenuItem, MenuSeparator } from '../ui/Menu';
+import { Tooltip } from '../ui/Tooltip';
 import { NavDivider, SideNav, useRail } from '../ui/SideNav';
 import { StateDot } from '../ui/StateDot';
 import { useMediaQuery } from '../ui/useMediaQuery';
@@ -157,6 +159,23 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
     };
   }, [scroller, topEl, pinTop, pageName, collapsed, drawer]);
   const pagesShown = isPagePath(location.pathname);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const overlay = useStore((state) => state.overlay);
+  const moreDialog = useRef<typeof overlay>(null);
+  const openMoreDialog = (mode: 'keys' | 'info') => {
+    closeSurfaces();
+    moreDialog.current =
+      mode === 'keys'
+        ? { mode, title: 'Key bindings', view: pagesShown ? 'pages' : 'windows' }
+        : { mode, title: 'About oodi' };
+    setOverlay(moreDialog.current);
+  };
+  // Pages and terminals reclaim focus when an overlay closes.
+  useEffect(() => {
+    if (!moreDialog.current || overlay === moreDialog.current) return;
+    moreDialog.current = null;
+    if (!overlay) moreButton.current?.focus({ preventScroll: true });
+  }, [overlay]);
   useSyncTeamMe();
   const me = useTeamMe();
   const account = me?.id ? <AccountMenu me={me} closeSurfaces={closeSurfaces} /> : undefined;
@@ -199,15 +218,6 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
                   icon={<appearance.icon />}
                   onClick={() => updateDisplay({ appearance: nextAppearance.value }, send)}
                 />
-                <IconButton
-                  size="sm"
-                  label={(animations ? 'Pause animations' : 'Resume animations') + scope}
-                  tooltip={tooltip(
-                    (animations ? 'Pause animations (saves battery)' : 'Resume animations') + displayHint,
-                  )}
-                  icon={animations ? <Zap /> : <ZapOff />}
-                  onClick={() => updateDisplay({ animations: !animations }, send)}
-                />
                 <TailscaleButton tooltips={tooltips} />
                 <IconButton
                   size="sm"
@@ -219,42 +229,64 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
                     setSettingsOpen(true);
                   }}
                 />
-                <IconButton
-                  size="sm"
-                  label="Key bindings"
-                  tooltip={tooltip('Key bindings')}
-                  icon={<Keyboard />}
-                  onClick={() => {
-                    closeSurfaces();
-                    setOverlay({ mode: 'keys', title: 'Key bindings', view: pagesShown ? 'pages' : 'windows' });
-                  }}
-                />
-                <IconButton
-                  size="sm"
-                  label={keyOverlayLabel}
-                  tooltip={tooltip(keyOverlayLabel)}
-                  icon={<Cast />}
-                  aria-pressed={keyOverlay}
-                  onClick={() => setKeyOverlay(!keyOverlay)}
-                />
-                <span className="relative inline-flex">
-                  <IconButton
-                    size="sm"
-                    label={updateLabel ? `About oodi (${updateLabel})` : 'About oodi'}
-                    tooltip={tooltip(updateLabel ? `About oodi: ${updateLabel}` : 'About oodi')}
+                <Menu
+                  label="More"
+                  side={rail ? 'right' : 'top'}
+                  align="end"
+                  trigger={
+                    <IconButton
+                      size="sm"
+                      ref={moreButton}
+                      label={updateLabel ? `More (${updateLabel})` : 'More'}
+                      tooltip={tooltip(updateLabel ? `More: ${updateLabel}` : 'More')}
+                      icon={
+                        <>
+                          <Ellipsis />
+                          {updateLabel && (
+                            <span data-update-dot className="pointer-events-none absolute end-0.5 top-0.5 flex">
+                              <StateDot shape="info" />
+                            </span>
+                          )}
+                        </>
+                      }
+                    />
+                  }
+                >
+                  <MenuItem icon={<Keyboard />} onClick={() => openMoreDialog('keys')}>
+                    Key bindings
+                  </MenuItem>
+                  <MenuItem icon={<Cast />} onClick={() => setKeyOverlay(!keyOverlay)}>
+                    {keyOverlayLabel}
+                  </MenuItem>
+                  <Tooltip
+                    content={tooltip(
+                      (animations ? 'Pause animations (saves battery)' : 'Resume animations') + displayHint,
+                    )}
+                    side="right"
+                  >
+                    <MenuItem
+                      icon={animations ? <Zap /> : <ZapOff />}
+                      onClick={() => updateDisplay({ animations: !animations }, send)}
+                    >
+                      {animations ? 'Pause animations' : 'Resume animations'}
+                    </MenuItem>
+                  </Tooltip>
+                  <MenuSeparator />
+                  <MenuItem
                     icon={<Info />}
-                    onClick={() => {
-                      closeSurfaces();
-                      setOverlay({ mode: 'info', title: 'About oodi' });
-                    }}
-                  />
-                  {updateLabel && (
-                    // The button's name says it.
-                    <span data-update-dot className="pointer-events-none absolute end-0.5 top-0.5 flex">
-                      <StateDot shape="info" />
-                    </span>
-                  )}
-                </span>
+                    description={updateLabel}
+                    meta={
+                      updateLabel && (
+                        <span data-update-dot>
+                          <StateDot shape="info" />
+                        </span>
+                      )
+                    }
+                    onClick={() => openMoreDialog('info')}
+                  >
+                    About oodi
+                  </MenuItem>
+                </Menu>
               </>
             }
           >

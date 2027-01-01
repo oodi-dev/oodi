@@ -122,7 +122,7 @@ Core rendering has no telemetry collector. `animations = false` stops the shader
 them in nested dialogs. Settings itself uses a clear backdrop. There is
 deliberately no pane shader behind modals.
 
-**Key overlay:** `KeyOverlay.tsx` shows pressed keys (sidebar button,
+**Key overlay:** `KeyOverlay.tsx` shows pressed keys (sidebar **More → Show pressed keys**,
 `toggle-key-overlay`, `?keys`; per tab, in `localStorage`). Its window capture
 listener runs before every surface's; `useKeybindings` calls `keyCaster.note`
 for the prefix, bindings, and repeats in the same dispatch, and the key is

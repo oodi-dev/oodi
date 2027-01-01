@@ -171,15 +171,23 @@ try {
       const { useStore } = await import('/src/state/store.tsx' as string);
       useStore.getState().setUpdateStatus(status);
     }, status);
+  const more = page.locator('nav.btm-side-nav').getByRole('button', { name: /^More( |$)/ });
+  const aboutItem = page.getByRole('menuitem', { name: /^About oodi/ });
+  const openAbout = async () => {
+    await more.click();
+    await aboutItem.click();
+  };
   const about = page.getByRole('dialog');
   const closeAbout = async () => {
     await page.keyboard.press('Escape');
     await about.waitFor({ state: 'hidden' });
+    await settled(page);
+    assert(await more.evaluate(el => el === document.activeElement), 'focus returns to More');
   };
-  const dot = page.locator('[data-update-dot]');
+  const dot = more.locator('[data-update-dot]');
   const versionIcon = about.locator('[data-update-state]');
 
-  await page.getByRole('button', { name: 'About oodi', exact: true }).click();
+  await openAbout();
   await about.getByText('Version', { exact: true }).waitFor();
   assert.equal(await dot.count(), 0, 'no dot while checks are off');
   assert.equal(await versionIcon.count(), 0, 'no version icon while checks are off');
@@ -191,15 +199,18 @@ try {
   apiUpdate = new Promise<object>((resolve) => { finishUpdate = resolve; });
   await setUpdate(available);
   await dot.waitFor();
-  const aboutButton = page.getByRole('button', { name: `About oodi (${updateLabel})`, exact: true });
+  assert.equal(await more.getAttribute('aria-label'), `More (${updateLabel})`);
   // It was pressed before, and the pointer is still on it.
   await page.mouse.move(600, 400);
-  await aboutButton.hover();
+  await more.hover();
   await page
     .getByRole('tooltip')
-    .filter({ hasText: `About oodi: ${updateLabel}` })
+    .filter({ hasText: `More: ${updateLabel}` })
     .waitFor();
-  await aboutButton.click();
+  await more.click();
+  await aboutItem.locator('[data-update-dot]').waitFor();
+  await aboutItem.getByText(updateLabel).waitFor();
+  await aboutItem.click();
   await about.locator('[data-update-state="available"]').waitFor();
   await about.getByText(updateLabel).waitFor();
   const releaseNotes = about.getByRole('link', { name: 'Release notes' });
@@ -211,7 +222,7 @@ try {
 
   const current = { state: 'current', latest: '0.0.1' };
   apiUpdate = { state: 'error', message: 'test failure' };
-  await aboutButton.click();
+  await openAbout();
   const retryUpdate = about.getByRole('button', { name: 'Retry update check' });
   await retryUpdate.focus();
   await setUpdate(current);
@@ -222,7 +233,7 @@ try {
 
   apiUpdate = current;
   await dot.waitFor({ state: 'detached' });
-  await page.getByRole('button', { name: 'About oodi', exact: true }).click();
+  await openAbout();
   await about.locator('[data-update-state="current"]').waitFor();
   await about.getByText('Up to date (latest release: 0.0.1)').waitFor();
   await closeAbout();

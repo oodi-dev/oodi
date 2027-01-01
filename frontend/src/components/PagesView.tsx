@@ -710,12 +710,13 @@ function MemberPages({ route, send, request }: Props) {
     const closed = prevModalOpen.current && !modalOpen;
     prevModalOpen.current = modalOpen;
     if (!open || !closed) return;
-    const refocus = () => {
-      const view = dialogRef.current;
-      if (view && !view.contains(document.activeElement)) view.focus();
-    };
-    refocus();
-    const id = window.setTimeout(refocus, 0);
+    const view = dialogRef.current;
+    if (view && !view.contains(document.activeElement)) view.focus();
+    // Only recover lost focus. A dialog may have returned it to More.
+    const id = window.setTimeout(() => {
+      const active = document.activeElement;
+      if (!active || active === document.body) dialogRef.current?.focus();
+    }, 0);
     return () => window.clearTimeout(id);
   }, [open, modalOpen]);
 

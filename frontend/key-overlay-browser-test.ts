@@ -1,4 +1,4 @@
-/** The key overlay (the sidebar's "Show pressed keys" button) against the isolated browser-test stack. */
+/** The key overlay (More → Show pressed keys) against the isolated browser-test stack. */
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -64,16 +64,15 @@ try {
   assert.equal(await entries.count(), 0, 'nothing shows while off');
   await page.keyboard.press('Backspace');
 
-  // Among the sidebar's icons, also on the rail.
-  const toggle = page.locator('nav.btm-side-nav').getByRole('button', { name: /pressed keys/ });
-  assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+  const more = page.locator('nav.btm-side-nav').getByRole('button', { name: 'More', exact: true });
+  const hide = page.getByRole('menuitem', { name: 'Hide pressed keys' });
   await page.locator('nav.btm-side-nav-collapsed').waitFor();
-  await toggle.click();
-  assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
-  assert.equal(await toggle.getAttribute('aria-label'), 'Hide pressed keys');
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Show pressed keys' }).click();
   await page.getByRole('button', { name: 'Expand sidebar' }).click();
-  await page.getByRole('button', { name: 'Collapse sidebar' }).waitFor();
-  assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+  await more.click();
+  await hide.waitFor();
+  await page.keyboard.press('Escape');
   await page.locator('[data-pane-terminal]').first().click();
   await page.keyboard.type('echo hi');
   await page.keyboard.press('Enter');
@@ -200,7 +199,8 @@ try {
   await settled(page);
   console.log('PASS labels follow the view');
 
-  await toggle.click();
+  await more.click();
+  await hide.click();
   assert.equal(await entries.count(), 0, 'hiding clears it');
   assert.deepEqual(errors, []);
   console.log('PASS key overlay');
