@@ -19,6 +19,7 @@ pub(crate) mod docs;
 pub(crate) mod folder;
 pub(crate) mod log;
 pub mod planner;
+pub mod session;
 mod watch;
 pub use watch::spawn;
 
@@ -640,10 +641,6 @@ async fn drop_closed_session(
     mgr: &mut crate::session::manager::SessionManager,
     id: EpicId,
 ) -> bool {
-    let owner = crate::session::SessionOwner::Epic { id };
-    let Some(session) = mgr.sessions.iter().find(|s| s.owner == Some(owner)) else {
-        return false;
-    };
     // The epic may have reopened while its planner's workspace was cleaned up.
     if mgr
         .epics
@@ -652,32 +649,14 @@ async fn drop_closed_session(
     {
         return false;
     }
-    let mut shells = Vec::new();
-    for pane in session.windows.iter().flat_map(|w| &w.panes) {
-        let pty = &pane.pty;
-        if pane.chat.is_some()
-            || mgr.popups.iter().any(|popup| popup.pane_id == pane.id)
-            || pty.runs_command()
-            // A finished pane handed off on upgrade retains only keep_open.
-            || (pty.keep_open() && pty.exited())
-            || (pty.child_alive() && pty.foreground_pgrp().is_none())
-            || pty.foreground_program().is_some()
-        {
-            return false;
-        }
-        if let Some(pid) = pty.shell_pid() {
-            shells.push(pid);
-        }
-    }
-    let Some(dir) = mgr.epics.dir(id) else {
+    let Ok(check) = session::inspect(mgr, id) else {
         return false;
     };
-    if crate::native_editor::unsaved_in(&dir)
-        || (!shells.is_empty() && crate::process::have_children(&shells))
-    {
+    if !check.programs.is_empty() || !check.unsaved.is_empty() {
         return false;
     }
-    mgr.kill_owned_session(owner).await
+    mgr.kill_owned_session(crate::session::SessionOwner::Epic { id })
+        .await
 }
 
 /// Epic `id`'s folder in `root`.

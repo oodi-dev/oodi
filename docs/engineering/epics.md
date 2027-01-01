@@ -117,9 +117,20 @@ close, including planner cleanup, `drop_closed_session` removes it and
 broadcasts the new state unless any window has a running program, chat,
 popup (even one still starting), or output retained with `--keep-open`.
 Unsaved native editor buffers under the epic's folder also keep the session.
-Opening docs can recreate the session even while closed. Startup repeats
-the check after restoring shells and editor buffers on upgrade.
-Deleting the epic always removes its session. In both cases
+Opening docs can recreate the session even while closed.
+
+The page links the session by owner from live session snapshots. For a
+closed epic it refreshes `GET /api/epics/{id}/session` every three seconds.
+That and automatic cleanup share `session::inspect`, including shell jobs
+and dirty paths relative to the docs folder. **More actions** → **Kill
+session** reads it afresh, asks only for a nonempty list and sends the
+snapshot with the `kill_session` epic action. Under the manager write lock,
+a different session, program, or dirty file list refuses the kill. As with
+Delete, task agents and planners cannot do this. Dirty buffers remain in
+the native editor hub. Reopening the same doc retrieves the edits.
+
+Startup repeats the check after restoring shells and editor buffers on upgrade.
+Deleting the epic always removes its session. For all three actions
 `kill_owned_session` makes a default session first if it's the last.
 Startup also drops sessions whose epic is gone (`drop_orphaned_sessions`,
 where the last session just loses its owner). Startup skips both checks if

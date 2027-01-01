@@ -26,6 +26,7 @@ import { ProblemCard } from '../../ui/ProblemCard';
 import { StateDot } from '../../ui/StateDot';
 import { Text } from '../../ui/Text';
 import { AgentMarkdown, type ResolveLink } from '../AgentMarkdown';
+import { useEpicSession } from '../tasks/EpicSession';
 import { useEpicActions } from '../tasks/epicActions';
 import { PlannerDialog, plannerStartLabels } from '../tasks/PlannerDialog';
 import { useNow } from '../tasks/TasksView';
@@ -63,6 +64,7 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
   const { state, profiles } = useStill(live);
   const mine = epicTasks(epic.id, state.tasks);
   const actions = useEpicActions(epic, live.state.tasks, request);
+  const system = useEpicSession(epic, actions);
   const { planner, closed, drafts } = actions;
   const { pane } = planner;
   const running = planner.state === 'running' && pane;
@@ -113,6 +115,13 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
       label: 'Reopen epic',
       applies: actions.canReopen,
       run: () => void actions.act({ type: 'reopen' }, "Can't reopen the epic"),
+    },
+    kill_session: {
+      label: 'Kill session',
+      applies: !!system,
+      busy: system?.busy,
+      run: () => void system?.review(),
+      destructive: true,
     },
     delete: {
       label: 'Delete epic',
@@ -181,6 +190,7 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
       bar={usePhoneBar(button)}
     >
       {page.dialog}
+      {system?.dialog}
       {actions.plannerDialogOpen && <PlannerDialog epic={epic} actions={actions} />}
       {asks && <AgentAsk pane={pane} chat={chat} role="Planner" onAnswered={() => setAnswered(true)} />}
       {answered && !asks && (
@@ -239,6 +249,7 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
         />
       )}
       <PhoneSection title="Details">
+        {system?.line}
         <ListRow
           align="start"
           title="Docs"

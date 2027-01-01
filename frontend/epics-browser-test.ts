@@ -101,6 +101,16 @@ try {
     const { config, allSessions } = useStore.getState();
     return config?.task_interface === 'tui' && allSessions.length > 0;
   });
+  const post = async (path: string, body: unknown) => {
+    const response = await fetch(`${url}${path}`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const text = await response.text();
+    assert(response.ok, text);
+    return text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  };
   const dir = () => epic(page).then((e) => e!.dir!);
   const page1 = page.locator('[data-epic-page="1"]');
   /** The epic's system session, where compaction agents run and its docs window is. */
@@ -599,16 +609,6 @@ try {
   });
 
   await step("the epic page's chips jump to each task's window and panes", async () => {
-    const post = async (path: string, body: unknown) => {
-      const response = await fetch(`${url}${path}`, {
-        method: 'POST',
-        headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      const text = await response.text();
-      assert(response.ok, text);
-      return text ? (JSON.parse(text) as Record<string, unknown>) : {};
-    };
     /** The active pane of a window, which needn't be its session's active one. */
     const activePane = (window: string) =>
       page.evaluate(async (window) => {
@@ -2437,6 +2437,66 @@ try {
   });
 
   await step('a pending Delete shows on its epic until the server answers', () => checkPendingDelete(browser, context));
+
+  await step('the epic links its session, kills idle windows directly and preserves dirty docs after confirmation', async () => {
+    const { id } = await post('/api/epics', { title: 'Session check', body: 'Original' });
+    const detail = page.locator(`[data-epic-page="${id}"]`);
+    await go(page, `/epics/${id}`);
+    await detail.waitFor();
+    const more = detail.getByRole('button', { name: 'More actions' });
+    const link = detail.getByRole('link', { name: /^Session E/ });
+    const kill = async () => {
+      await more.click();
+      await page.getByRole('menuitem', { name: 'Kill session' }).click();
+    };
+    const open = async () => {
+      await detail.getByRole('tab', { name: /Docs/ }).click();
+      await detail.locator('[data-epic-doc="index.md"] [data-page-action="epic-doc-open"]').click();
+      await detail.locator('[data-page-editor]').waitFor();
+    };
+    const hide = async () => {
+      await detail.locator('[data-epic-editor-close]').click();
+      await detail.locator('[data-page-editor]').waitFor({ state: 'detached' });
+    };
+    assert.equal(await link.count(), 0);
+    assert.equal(await more.count(), 0);
+    await open();
+    await hide();
+    await detail.getByRole('link', { name: `Session E${id} · 1 window` }).waitFor();
+    assert.equal(await link.getAttribute('href'), `/s/E${id}/w/docs`);
+    const session = (await systemSession(Number(id)))!;
+    await post(`/api/sessions/${session.id}/windows`, { name: 'extra' });
+    await detail.getByRole('link', { name: `Session E${id} · 2 windows` }).waitFor();
+    await pressOn(page, 'm');
+    await page.getByRole('menuitem', { name: 'Kill session' }).click();
+    await link.waitFor({ state: 'detached' });
+    assert.equal(await more.count(), 0);
+
+    await open();
+    const editor = detail.locator('[data-page-editor] .cm-content[data-native-editor]');
+    await editor.getByText('Original', { exact: false }).waitFor();
+    await editor.click();
+    await page.keyboard.insertText('unsaved marker');
+    await poll(async () => {
+      const response = await fetch(`${url}/api/epics/${id}/session`, { headers });
+      return (await response.json()).unsaved.includes('index.md');
+    }, { message: 'the server did not receive the edit' });
+    await hide();
+    await post(`/api/epics/${id}/action`, { type: 'close' });
+    await detail.getByText(/Unsaved edits in index.md/).waitFor();
+    const kept = (await systemSession(Number(id)))!;
+    await post(`/api/sessions/${kept.id}/windows`, { name: 'worker', command: { exec: ['sleep', '90'] } });
+    await detail.getByText(/sleep.* in worker/).waitFor();
+    await kill();
+    const dialog = page.getByRole('alertdialog', { name: `Kill session E${id}?` });
+    await dialog.getByText(/sleep.* in worker/).waitFor();
+    await dialog.getByText('Unsaved edits in index.md').waitFor();
+    await dialog.getByText('Unsaved edits stay on the server.').waitFor();
+    await dialog.getByRole('button', { name: 'Kill session' }).click();
+    await link.waitFor({ state: 'detached' });
+    await open();
+    await editor.getByText(/unsaved marker/).waitFor();
+  });
 
   assert.deepEqual(errors, []);
   console.log('PASS epics');

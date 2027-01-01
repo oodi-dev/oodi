@@ -225,6 +225,10 @@ pub enum EpicAction {
     /// Move its folder to the trash; its tasks stay and leave it. Refused
     /// while a task is unfinished.
     Delete,
+    /// Kill only the system session, if the session check still matches.
+    KillSession {
+        checked: super::session::EpicSessionCheck,
+    },
     /// Start every draft; dependencies still hold.
     StartAll,
     /// Cancel every unfinished task, drafts too.
@@ -603,6 +607,7 @@ fn verb(action: &EpicAction) -> &'static str {
         EpicAction::Close { .. } => "close",
         EpicAction::Reopen => "reopen",
         EpicAction::Delete => "delete",
+        EpicAction::KillSession { .. } => "kill the session of",
         EpicAction::StartAll => "start the tasks of",
         EpicAction::CancelAll => "cancel the tasks of",
         EpicAction::Include { .. }
@@ -654,6 +659,7 @@ async fn act_inner(
             | EpicAction::Discard { .. }
             | EpicAction::Close { .. }
             | EpicAction::Delete
+            | EpicAction::KillSession { .. }
     ) {
         state.read().await.check_saving()?;
     }
@@ -743,6 +749,15 @@ async fn act_inner(
         }
         EpicAction::StartAll => start_all(state, id, planner).await?,
         EpicAction::CancelAll => cancel_all(state, id).await?,
+        EpicAction::KillSession { checked } => {
+            let mut mgr = state.write().await;
+            if super::session::inspect(&mgr, id)? != checked {
+                return Err("The session changed. Choose Kill session again to review it.".into());
+            }
+            mgr.kill_owned_session(crate::session::SessionOwner::Epic { id })
+                .await;
+            crate::ws::control::broadcast_state(&mgr);
+        }
         EpicAction::Delete => {
             delete(state, id).await?;
             return Ok(None);

@@ -5230,6 +5230,84 @@
         }
       }
     },
+    "/api/epics/{epic_id}/session": {
+      "get": {
+        "tags": [
+          "Epics"
+        ],
+        "summary": "Check an epic's system session",
+        "description": "Show what keeps the session open. Pass the result as checked to kill_session after reviewing it.",
+        "operationId": "check-an-epics-session",
+        "parameters": [
+          {
+            "name": "epic_id",
+            "in": "path",
+            "description": "Epic number",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The session and what it holds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EpicSessionCheck"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed ID",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong access token",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request's `Host` or `Origin` isn't allowed, or the caller can't use this route (a guest token, or oodi connect)"
+          },
+          "404": {
+            "description": "No such epic or session",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session couldn't be checked",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/panes/{pane_id}/worktree": {
       "post": {
         "tags": [
@@ -11059,6 +11137,25 @@
           },
           {
             "type": "object",
+            "description": "Kill only the system session, if the session check still matches.",
+            "required": [
+              "checked",
+              "type"
+            ],
+            "properties": {
+              "checked": {
+                "$ref": "#/components/schemas/EpicSessionCheck"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "kill_session"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "Start every draft; dependencies still hold.",
             "required": [
               "type"
@@ -11391,6 +11488,58 @@
           }
         ],
         "description": "An epic with its tasks."
+      },
+      "EpicProgram": {
+        "type": "object",
+        "required": [
+          "window",
+          "pane_id",
+          "label"
+        ],
+        "properties": {
+          "window": {
+            "type": "string"
+          },
+          "pane_id": {
+            "type": "string"
+          },
+          "pid": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      },
+      "EpicSessionCheck": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "programs",
+          "unsaved"
+        ],
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "programs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EpicProgram"
+            }
+          },
+          "unsaved": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       },
       "EpicState": {
         "type": "string",

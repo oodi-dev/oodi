@@ -1025,6 +1025,44 @@ async fn closing_replaces_the_last_session_and_reopening_is_lazy() {
 }
 
 #[tokio::test]
+async fn killing_requires_the_same_session_and_refuses_task_agents() {
+    let (_scratch, state) = app().await;
+    let id = epic(&state, "Goal").await;
+    let pane = control::docs_pane(&state, id).await.unwrap();
+    let checked = super::session::inspect(&*state.read().await, id).unwrap();
+    assert!(checked.programs.is_empty() && checked.unsaved.is_empty());
+    let kill = EpicAction::KillSession { checked };
+    let task = task_in(&state, Some(id)).await;
+    let agent = Uuid::new_v4();
+    state.read().await.tasks.update(task, |t| {
+        t.phase = Phase::Running;
+        t.implementer_pane = Some(agent);
+    });
+    let caller = TaskCaller {
+        pane: Some(agent),
+        ..Default::default()
+    };
+    assert!(control::act(&state, caller, id, kill.clone())
+        .await
+        .unwrap_err()
+        .contains("can't kill"));
+    control::act(&state, Default::default(), id, kill.clone())
+        .await
+        .unwrap();
+    {
+        let mgr = state.read().await;
+        assert!(mgr.find_pane(pane).is_none());
+        assert_eq!(mgr.sessions.len(), 1);
+        assert_eq!(mgr.sessions[0].owner, None);
+    }
+    let replacement = control::docs_pane(&state, id).await.unwrap();
+    assert!(control::act(&state, Default::default(), id, kill)
+        .await
+        .is_err());
+    assert!(state.read().await.find_pane(replacement).is_some());
+}
+
+#[tokio::test]
 async fn a_popup_keeps_the_docs_session_even_before_it_starts() {
     use crate::popup::{self, PopupCommand, Spawn};
     let (_scratch, state) = app().await;
@@ -1121,6 +1159,7 @@ async fn a_program_in_an_extra_window_keeps_the_whole_session() {
         let id = epic(&state, "Goal").await;
         let docs = control::docs_pane(&state, id).await.unwrap();
         let owner = crate::session::SessionOwner::Epic { id };
+        let before = super::session::inspect(&*state.read().await, id).unwrap();
         let other = {
             let mut mgr = state.write().await;
             let pane = mgr
@@ -1158,6 +1197,26 @@ async fn a_program_in_an_extra_window_keeps_the_whole_session() {
         super::drop_closed_sessions(&mut mgr).await;
         assert!(mgr.find_pane(docs).is_some());
         assert!(mgr.find_pane(other).is_some());
+        let checked = super::session::inspect(&mgr, id).unwrap();
+        assert!(
+            checked
+                .programs
+                .iter()
+                .any(|p| p.window == "extra" && p.label == "sleep"),
+            "{checked:?}"
+        );
+        drop(mgr);
+        let kill = |checked| {
+            control::act(
+                &state,
+                Default::default(),
+                id,
+                EpicAction::KillSession { checked },
+            )
+        };
+        assert!(kill(before).await.unwrap_err().contains("changed"));
+        kill(checked).await.unwrap();
+        assert!(state.read().await.find_pane(other).is_none());
     }
 }
 

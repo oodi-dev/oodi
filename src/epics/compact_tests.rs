@@ -362,6 +362,11 @@ async fn the_runner_starts_the_agent_and_shows_what_it_did() {
     let c = phase(&state, id).await.unwrap();
     assert_eq!(c.phase, CompactionPhase::Running, "{:?}", c.error);
     let pane = c.pane.unwrap();
+    let checked = super::session::inspect(&*state.read().await, id).unwrap();
+    assert!(checked
+        .programs
+        .iter()
+        .any(|p| p.label == "Compaction agent" && p.pane_id == pane.to_string()));
     let tree = Path::new(&c.worktree);
     assert!(tree.starts_with(scratch.path().join(folder::COMPACTIONS)));
     assert_eq!(git(tree, &["branch", "--show-current"]), "compact-1");

@@ -2569,7 +2569,13 @@ planner_starts?: boolean,
 from_workspace?: number, };
 
 // prettier-ignore
-export type EpicAction = { "type": "close", cancel_tasks?: boolean, force?: boolean, } | { "type": "reopen" } | { "type": "delete" } | { "type": "start_all" } | { "type": "cancel_all" } | { "type": "include", doc: string, } | { "type": "reference", doc: string, } | { "type": "start_planner", repo?: string, planner_starts?: boolean,
+export type EpicSessionCheck = { session_id: string, programs: Array<EpicProgram>, unsaved: Array<string>, };
+
+// prettier-ignore
+export type EpicProgram = { window: string, pane_id: string, pid: number | null, label: string, };
+
+// prettier-ignore
+export type EpicAction = { "type": "close", cancel_tasks?: boolean, force?: boolean, } | { "type": "reopen" } | { "type": "delete" } | { "type": "kill_session", checked: EpicSessionCheck, } | { "type": "start_all" } | { "type": "cancel_all" } | { "type": "include", doc: string, } | { "type": "reference", doc: string, } | { "type": "start_planner", repo?: string, planner_starts?: boolean,
 /**
  * Planner CLI, defaulting to `[epics] agent`, then `[chat] default-agent`.
  */

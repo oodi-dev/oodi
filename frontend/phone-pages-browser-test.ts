@@ -628,6 +628,18 @@ try {
       await look(page, 'running', name);
     });
 
+    await step(`${name}: the epic session is in Details and Kill session is under More`, async () => {
+      await go(page, `/epics/${epic}`);
+      await page.setViewportSize(SMALL);
+      await post(`/epics/${epic}/action`, { type: 'open_doc', doc: 'index.md' });
+      const link = page.getByRole('link', { name: `Session E${epic} · 1 window` });
+      await link.waitFor();
+      await press(page, 'More actions');
+      await page.getByRole('menuitem', { name: 'Kill session' }).tap();
+      await link.waitFor({ state: 'detached' });
+      await page.setViewportSize(PORTRAIT);
+    });
+
     await step(`${name}: closing an epic asks first, in reach on a small phone`, async () => {
       await go(page, `/epics/${epic}`);
       await page.setViewportSize(SMALL);

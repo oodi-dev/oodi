@@ -6,34 +6,46 @@
 
 pub type Pid = i32;
 
-/// A shell at its prompt may still have background or suspended jobs.
-/// Keep the shells if we can't check.
-pub fn have_children(shells: &[u32]) -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        list().is_none_or(|processes| {
-            processes
-                .iter()
-                .any(|(_, parent, _)| parent.is_some_and(|pid| shells.contains(&pid)))
-        })
+/// Direct children (shell pid, child pid), including background and suspended jobs.
+pub fn shell_children(shells: &[u32]) -> Option<Vec<(u32, u32)>> {
+    if shells.is_empty() {
+        return Some(Vec::new());
     }
+    #[cfg(target_os = "macos")]
+    let processes = list()?;
+    #[cfg(target_os = "macos")]
+    let pairs = processes
+        .into_iter()
+        .filter_map(|(pid, parent, _)| Some((parent?, pid)));
     #[cfg(not(target_os = "macos"))]
-    {
+    let system = {
         use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
-        let Ok(mut system) = System::new() else {
-            return true;
-        };
+        let mut system = System::new().ok()?;
         system.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
             ProcessRefreshKind::nothing().without_tasks(),
         );
-        system.processes().is_empty()
-            || system
-                .processes()
-                .values()
-                .any(|p| p.parent().is_some_and(|pid| shells.contains(&pid.as_u32())))
-    }
+        if system.processes().is_empty() {
+            return None;
+        }
+        system
+    };
+    #[cfg(not(target_os = "macos"))]
+    let pairs = system
+        .processes()
+        .values()
+        .filter_map(|p| Some((p.parent()?.as_u32(), p.pid().as_u32())));
+    let mut children: Vec<_> = pairs
+        .filter(|(parent, _)| shells.contains(parent))
+        .collect();
+    children.sort_unstable();
+    Some(children)
+}
+
+#[cfg(all(test, unix))]
+pub fn have_children(shells: &[u32]) -> bool {
+    shell_children(shells).is_none_or(|children| !children.is_empty())
 }
 
 #[cfg(target_os = "linux")]

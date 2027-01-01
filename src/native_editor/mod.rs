@@ -311,17 +311,20 @@ pub async fn load(path: &str) -> Result<(), String> {
 }
 
 /// Includes buffers with no tabs following them, including after an upgrade.
-pub(crate) fn unsaved_in(dir: &Path) -> bool {
-    let Ok(dir) = file_ops::resolve_new(dir) else {
-        return true;
-    };
-    hub()
+pub(crate) fn unsaved_in(dir: &Path) -> Result<Vec<String>, String> {
+    let dir = file_ops::resolve_new(dir)?;
+    let mut paths: Vec<_> = hub()
         .inner
         .lock()
         .unwrap()
         .buffers
         .values()
-        .any(|b| b.path.starts_with(&dir) && b.dirty())
+        .filter(|b| b.dirty())
+        .filter_map(|b| b.path.strip_prefix(&dir).ok())
+        .map(crate::fs_ops::client_path)
+        .collect();
+    paths.sort();
+    Ok(paths)
 }
 
 /// Open buffers, for automation.
