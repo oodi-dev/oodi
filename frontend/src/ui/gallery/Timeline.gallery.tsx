@@ -10,7 +10,7 @@ import { Text } from '../Text';
 import { States } from './States';
 
 const labels = {
-  blocked: 'Waiting on tasks',
+  blocked: 'Waiting on tasks or limits',
   setup: 'Setup',
   plan: 'Planning',
   research: 'Research',
@@ -48,7 +48,7 @@ const rows = [
       bar('setup', 14, 19),
       bar('plan', 19, 34),
       bar('implement', 34, 77),
-      bar('waiting', 51, 63, { overlay: true }),
+      bar('waiting', 51, 63),
       bar('review', 77, 89),
       bar('fix', 89, 99),
       bar('ci', 99, 112),
@@ -60,8 +60,10 @@ const rows = [
     items: [
       bar('research', 4, 25, { faded: true, label: 'Research, restarted attempt' }),
       bar('research', 25, 55),
+      bar('blocked', 40, 40.1, { label: 'Waiting on a usage limit' }),
       bar('review', 65, 89),
-      bar('revise', 89, 115),
+      bar('revise', 89, 110),
+      bar('waiting', 110, 120),
     ],
     breaks: [{ at: 0.5, width: 0.05 }],
   },

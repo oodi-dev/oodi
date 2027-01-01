@@ -55,7 +55,9 @@ type Task = {
     head: string | null;
     reminded: boolean;
     usage: { requests: number; tool_calls: number } | null;
-    waits: { reason: string; until: number | null }[];
+    started_at: number | null;
+    ended_at: number | null;
+    waits: { reason: string; since: number; until: number | null }[];
     report_id: string | null;
   }[];
   usage: { tool_calls: number } | null;
@@ -1042,22 +1044,25 @@ try {
   assert(usage.steps.every((step) => step.waits.every((wait) => wait.until !== null)));
 
   section('timelines of a task and of a day');
-  // The task's timeline: a segment per step, the reviewer's wait over its step, and a click goes to the step.
+  // Fast reviews may start or end in the same second as the wait.
   const ownRow = detail.locator('[data-task-timeline="1"]');
-  assert.equal(
-    await ownRow.locator('[data-timeline-segment][data-timeline-step]:not([data-timeline-segment="waiting"])').count(),
-    5,
-  );
+  const reviewStep = usage.steps[1];
+  const [pause] = reviewStep.waits;
+  const split = reviewStep.started_at! < pause.since && pause.until! < reviewStep.ended_at!;
+  const reviews = ownRow.locator('[data-timeline-segment="review"][data-timeline-step="1"]');
+  assert.equal(await reviews.count(), split ? 2 : 1);
+  if (split) {
+    assert.match((await reviews.last().getAttribute('aria-label'))!, /, part 2$/);
+    assert.equal(await reviews.first().getAttribute('aria-description'), await reviews.last().getAttribute('aria-description'));
+  }
   const waitBar = ownRow.locator('[data-timeline-track] [data-timeline-segment="waiting"]');
   assert.equal(await waitBar.getAttribute('aria-label'), 'Waiting on you, Waiting for a decision');
-  const reviewBar = ownRow.locator('[data-timeline-segment="review"][data-timeline-step="1"]').last();
-  assert(await waitBar.locator('svg[aria-hidden="true"] path').getAttribute('d'));
-  const waitBox = (await waitBar.boundingBox())!;
-  assert(waitBox.y + waitBox.height <= (await reviewBar.boundingBox())!.y, 'the wait leaves its step clickable');
+  assert(await waitBar.locator('path[data-level="lit"]').getAttribute('d'));
+  await reviews.last().click();
+  await waitForAsync(page, async () => document.activeElement?.getAttribute('data-task-step-index') === '1');
   // Its tooltip describes it: when, and how long.
   assert.match((await waitBar.getAttribute('aria-description'))!, /^(\d+s|\d+m \d+s), from /);
-  // The wait is the widest segment: the fake agents are quick.
-  await ownRow.locator('[data-timeline-track] [data-timeline-segment="waiting"]').click();
+  await waitBar.click();
   await waitForAsync(page, async () => document.activeElement?.getAttribute('data-task-step-index') === '1');
   // All tasks' timeline, filtered like the list; clicking a row opens its task.
   // Switching to it leaves the task shown.
@@ -1084,7 +1089,7 @@ try {
   if (oneDay) {
     assert.equal(await timelineRow.locator('[data-timeline-segment="waiting"]').count(), 1);
     assert.equal(await timelineRow.locator('[data-timeline-segment="implement"]').count(), 1);
-    assert.equal(await timelineRow.locator('[data-timeline-segment="review"]').count(), 3);
+    assert.equal(await timelineRow.locator('[data-timeline-segment="review"]').count(), split ? 4 : 3);
     assert.equal(await timelineAll.locator('[data-timeline-day-label]').textContent(), 'Today');
     assert(await timelineAll.getByRole('button', { name: 'Previous day', exact: true }).isDisabled());
     assert.equal(await timelineAll.locator('[data-timeline-continues]').count(), 0);
@@ -2290,6 +2295,11 @@ try {
   assert.equal(paused.attention, null);
   assert.equal(paused.limit_wait?.step, 0);
   assert.deepEqual(paused.steps[0].waits.map(({ reason, until }) => [reason, until]), [['usage_limit', null]]);
+  const limitTimeline = limitDetail.locator('[data-task-timeline]');
+  await limitTimeline.getByText('Waiting on tasks or limits', { exact: true }).waitFor();
+  const limitBar = limitTimeline.getByRole('button', { name: /^Waiting on a usage limit/ });
+  assert.equal(await limitBar.getAttribute('data-timeline-segment'), 'blocked');
+  assert.equal(await limitTimeline.locator('[data-timeline-segment="waiting"]').count(), 0);
   // Listed as running, not under Needs you.
   await page.locator(`[data-task-group="running"] [data-task-row="${limitId}"]`).waitFor();
   // Resumed after the reset, the step reports and the self review follows.
