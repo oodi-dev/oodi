@@ -1,3 +1,4 @@
+import { useState, type ComponentProps } from 'react';
 import type { ClientConfig, SessionState } from '../state/types';
 import { activeLineColor } from '../ui/tokens';
 import { chromePalette } from '../lib/chrome-colors';
@@ -24,6 +25,13 @@ interface Props {
   onHoveredPaneChange?: (paneId: string | null) => void;
   onSelectPane?: (paneId: string) => void;
   animations?: boolean;
+}
+
+// Keep an existing socket warm, but don't attach to a new pane while the grid is hidden.
+function ThumbnailMirror(props: ComponentProps<typeof MirrorPane>) {
+  const [visited, setVisited] = useState(props.visible);
+  if (props.visible && !visited) setVisited(true);
+  return visited ? <MirrorPane {...props} /> : null;
 }
 
 /** Live, read-only preview of a window's split layout. */
@@ -91,7 +99,7 @@ export function WindowThumbnail({
               }}
             >
               <div style={{ position: 'relative', width: '100%', height: '100%' }}>
-                {isMounted && <MirrorPane paneId={r.paneId} config={terminalConfig} visible={visible} />}
+                {isMounted && <ThumbnailMirror paneId={r.paneId} config={terminalConfig} visible={visible} />}
               </div>
             </div>
           </div>

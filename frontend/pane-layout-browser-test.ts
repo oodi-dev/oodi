@@ -1021,6 +1021,7 @@ try {
   }
   console.log('PASS Recent windows separates shortcuts from numeric and long names');
 
+  const parkedSockets = mirrorSockets;
   await setGridCount(10);
   const count = await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
@@ -1028,8 +1029,12 @@ try {
   });
   for (let i = count; i < 10; i++) await command(page, { type: 'create_window', session_id: sessionId });
   await terminalFocused();
+  await page.locator('#page-recent-windows [data-recent-window]').nth(9).waitFor({ state: 'attached' });
+  await settled();
+  assert.equal(mirrorSockets, parkedSockets, 'a hidden grid opens no new mirrors');
   await toggle();
   await recentWindows.locator('[data-recent-window]').nth(9).waitFor();
+  await mirrorsReady();
   assert.deepEqual(await recentWindows.locator('kbd').allTextContents(), ['1','2','3','4','5','6','7','8','9']);
 
   await page.keyboard.press('Escape');

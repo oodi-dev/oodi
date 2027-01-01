@@ -1054,7 +1054,8 @@ suspended rather than torn down.
 It mounts read-only `mirror=1` thumbnails across sessions up to
 `window-grid-count`, starting with the most recently viewed windows.
 After the first visit, keep the grid mounted with its mirrors streaming
-but painting paused. Only the visible grid registers keys and takes focus.
+but painting paused. Only the visible grid attaches new mirrors, registers
+keys and takes focus.
 Each visit reads the window order again and selects the last session's
 active window. Reserve the last slot for it if another tab pushed it past
 the limit in the shared history. The page stays visible
