@@ -1053,7 +1053,9 @@ suspended rather than torn down.
 `/recent-windows` (`RecentWindows.tsx`) is a page on computers and tablets.
 It mounts read-only `mirror=1` thumbnails across sessions up to
 `window-grid-count`, starting with the most recently viewed windows.
-Each visit selects the last session's active window. The page stays visible
+After the first visit, keep the grid mounted with its mirrors streaming
+but painting paused. Only the visible grid registers keys and takes focus.
+Each visit reads the window order again and selects the last session's active window. The page stays visible
 until the switch succeeds so the previous window and its popups don't flash.
 Esc returns to the last window. `rememberPageRoute` skips this page so it
 never replaces the toggle destination or startup page.

@@ -515,6 +515,10 @@ try {
   await pressAndExpect('1', rowIds[0]);
 
   section('hiding and showing agents');
+  // Start on Live agents alone so socket counts exclude the parked Recent windows mirrors.
+  await page.reload();
+  await replaysShown(page, 4);
+  await pressAndExpect('1', rowIds[0]);
   // Hidden agents leave the tiles, drop their mirror, and stay in the list.
   const tileCountNow = () => page.locator('[data-agent-tiles] [data-agent-mirror]').count();
   const openMirrors = () =>

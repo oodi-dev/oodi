@@ -39,8 +39,10 @@ try {
   let slowPanes: PromiseWithResolvers<void> | undefined;
   // Pane connections, not counting mirrors.
   let paneSockets = 0;
+  let mirrorSockets = 0;
   await page.routeWebSocket(/\/ws\/pane\//, async (ws) => {
-    if (!ws.url().includes('mirror=1')) paneSockets++;
+    if (ws.url().includes('mirror=1')) mirrorSockets++;
+    else paneSockets++;
     if (slowPanes) await slowPanes.promise;
     ws.connectToServer();
   });
@@ -645,6 +647,14 @@ try {
   const socketsBefore = paneSockets;
   await toggle();
   await recentWindows.waitFor();
+  const mirrorsReady = () =>
+    page.waitForFunction(() => {
+      const panes = [...document.querySelectorAll('[data-recent-windows] [data-thumbnail-pane]')];
+      return panes.length > 1 && panes.every((pane) => pane.querySelector('[data-pane-terminal]')?.checkVisibility({ visibilityProperty: true }));
+    });
+  await mirrorsReady();
+  const firstMirrors = mirrorSockets;
+  assert(firstMirrors > 1);
   // Arrows move from the shown window, first, to the one before it.
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Enter');
@@ -662,9 +672,13 @@ try {
   // The picked window's pane takes focus once it shows.
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Terminal');
   // Back with a digit, from the key binding.
-  await page.keyboard.press('Control+a');
-  await page.keyboard.press('w');
-  await recentWindows.waitFor();
+  const picked = await shown();
+  await toggle();
+  await mirrorsReady();
+  assert.equal(mirrorSockets, firstMirrors, 'reopening reuses every mirror socket');
+  const firstCard = recentWindows.locator('[data-recent-window]').first();
+  assert.equal(await firstCard.getAttribute('data-recent-window'), picked.windowId);
+  assert(await firstCard.evaluate((tile) => !!tile.parentElement?.querySelector('button[aria-current="true"]')));
   await settled();
   await page.keyboard.press('2');
   await page.keyboard.press('Enter');
@@ -684,6 +698,23 @@ try {
   for (const id of zoomed.panes) assert.equal(await resizes(id), 0, 'no terminal resizes');
   const terminalFocused = () =>
     page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Terminal');
+
+  // A late switch reply belongs to the previous visit.
+  await toggle();
+  await recentWindows.waitFor();
+  await settled();
+  holdReplies = true;
+  await page.keyboard.press('Enter');
+  await toggle();
+  await page.waitForURL(/\/workspaces$/);
+  await page.goBack();
+  await recentWindows.waitFor();
+  holdReplies = false;
+  for (const message of held.splice(0)) control!.send(message);
+  await settled();
+  assert(await recentWindows.isVisible(), 'a late reply leaves the new visit open');
+  await page.keyboard.press('Escape');
+  await terminalFocused();
 
   // Enter opens the highlighted window once.
   for (const [keys, key, index] of [
@@ -975,6 +1006,17 @@ try {
     await recentWindows.waitFor({ state: 'detached' });
   }
   console.log('PASS Recent windows separates shortcuts from numeric and long names');
+
+  await setGridCount(10);
+  const count = await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().allSessions[0].windows.length;
+  });
+  for (let i = count; i < 10; i++) await command(page, { type: 'create_window', session_id: sessionId });
+  await terminalFocused();
+  await toggle();
+  await recentWindows.locator('[data-recent-window]').nth(9).waitFor();
+  assert.deepEqual(await recentWindows.locator('kbd').allTextContents(), ['1','2','3','4','5','6','7','8','9']);
 
   assert.deepEqual(errors, []);
 } finally {

@@ -444,6 +444,9 @@ export function PagesView(props: Props) {
 
 function MemberPages({ route, send, request }: Props) {
   const open = route !== null;
+  const showRecent = route?.page === 'recent-windows';
+  const [visitedRecent, setVisitedRecent] = useState(showRecent);
+  if (showRecent && !visitedRecent) setVisitedRecent(true);
   // Hidden, it keeps showing the tab it showed last.
   const [lastRoute, setLastRoute] = useState<PageRoute>(route ?? { page: 'tasks', taskId: null });
   if (
@@ -1827,7 +1830,7 @@ function MemberPages({ route, send, request }: Props) {
                 <AgentUsageView />
               </div>
             )}
-            {view === 'recent-windows' && open && <RecentWindows request={request} />}
+            {visitedRecent && <RecentWindows shown={showRecent} request={request} />}
             {view === 'resources' && open && (
               <div id="page-resources" data-tab-panel role="region" aria-label="Resources" className="h-full">
                 <ResourcesView send={send} onGoToPane={goToPane} />

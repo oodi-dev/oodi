@@ -29,7 +29,7 @@ interface Entry {
  * The N most recently viewed windows, most recent first. Windows not yet
  * viewed fill the rest in session/window order, so a fresh tab has some.
  */
-function buildEntries(allSessions: SessionState[], limit: number): Entry[] {
+function buildEntries(allSessions: SessionState[], limit: number, order: string[]): Entry[] {
   const byWindowId = new Map<string, Entry>();
   for (const sess of allSessions) {
     sess.windows.forEach((win, windowIndex) => {
@@ -45,7 +45,7 @@ function buildEntries(allSessions: SessionState[], limit: number): Entry[] {
   }
   const ordered: Entry[] = [];
   const seen = new Set<string>();
-  for (const id of [...getWindowMruOrder(), ...byWindowId.keys()]) {
+  for (const id of [...order, ...byWindowId.keys()]) {
     const entry = byWindowId.get(id);
     if (entry && !seen.has(id)) {
       ordered.push(entry);
@@ -69,27 +69,39 @@ function resolveSelection(sel: Selection, entries: Entry[]): Selection {
   return idx === sel.idx && windowId === sel.windowId ? sel : { windowId, idx };
 }
 
-export function RecentWindows({ request }: { request: ControlRequest }) {
+function initialSelection(sessions: SessionState[]): Selection {
+  const session = lastSession(sessions);
+  return { windowId: session?.windows[session.active_window]?.id ?? null, idx: 0 };
+}
+
+export function RecentWindows({ shown, request }: { shown: boolean; request: ControlRequest }) {
   const allSessions = useStore((s) => s.allSessions);
   const config = useStore((s) => s.config);
   const navigate = useNavigate();
   const limit = getWindowGridCount(config);
-  const entries = useMemo(() => buildEntries(allSessions, limit), [allSessions, limit]);
-  const [selection, setSelection] = useState<Selection>(() => {
-    const session = lastSession(allSessions);
-    return { windowId: session?.windows[session.active_window]?.id ?? null, idx: 0 };
-  });
+  // Read the visit order again even if the session snapshot hasn't changed.
+  const [order, setOrder] = useState(getWindowMruOrder);
+  const entries = useMemo(() => buildEntries(allSessions, limit, order), [allSessions, limit, order]);
+  const [selection, setSelection] = useState(() => initialSelection(allSessions));
+  const [wasShown, setWasShown] = useState(shown);
   const resolved = resolveSelection(selection, entries);
-  if (resolved !== selection) setSelection(resolved);
+  if (wasShown !== shown) {
+    setWasShown(shown);
+    if (shown) {
+      setOrder(getWindowMruOrder());
+      setSelection(initialSelection(allSessions));
+    }
+  } else if (shown && resolved !== selection) setSelection(resolved);
 
   // Paint the tiles before the mirrors take the main thread.
   const [mirrorsReady, setMirrorsReady] = useState(false);
   useEffect(() => {
+    if (!shown || mirrorsReady) return;
     let id = requestAnimationFrame(() => {
       id = requestAnimationFrame(() => setMirrorsReady(true));
     });
     return () => cancelAnimationFrame(id);
-  }, []);
+  }, [shown, mirrorsReady]);
 
   // Narrow windows scroll two columns of fixed-height tiles.
   const narrow = useMediaQuery(NARROW_QUERY);
@@ -108,23 +120,30 @@ export function RecentWindows({ request }: { request: ControlRequest }) {
   };
   // A focused tile whose window closes takes the focus with it, and so the keys.
   useLayoutEffect(() => {
-    if (document.activeElement !== document.body) return;
+    if (!shown || document.activeElement !== document.body) return;
     gridRef.current?.children[clampedIdx]?.querySelector<HTMLElement>(':scope > button')?.focus();
     // Only as the tiles change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entries]);
+  }, [shown, entries]);
   // Follow slot changes, but leave manual scrolling alone on unrelated updates.
   const selectedRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    selectedRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [selectedWindowId, clampedIdx]);
+    if (shown) selectedRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [shown, selectedWindowId, clampedIdx]);
 
   // Keep the page visible until the selected window can paint, including any popup.
   const pick = useRef(0);
+  useLayoutEffect(() => {
+    if (!shown) return;
+    // A reply from this visit must not navigate after leaving, even if the page reopens.
+    return () => {
+      pick.current++;
+    };
+  }, [shown]);
   const select = async (entry: Entry) => {
     const attempt = ++pick.current;
     const error = await request({ type: 'switch_window', session_id: entry.sessionId, index: entry.windowIndex });
-    if (error || attempt !== pick.current || !gridRef.current) return;
+    if (error || attempt !== pick.current) return;
     const session = useStore.getState().allSessions.find((s) => s.id === entry.sessionId);
     if (session) navigate(sessionPath(session));
   };
@@ -175,7 +194,7 @@ export function RecentWindows({ request }: { request: ControlRequest }) {
       },
     ],
     null,
-    { register: true },
+    { register: shown },
   );
 
   const c = chromePalette(config?.theme ?? null);
@@ -187,8 +206,8 @@ export function RecentWindows({ request }: { request: ControlRequest }) {
       data-tab-panel
       role="region"
       aria-label="Recent windows"
-      data-recent-windows
-      className="flex h-full min-h-0 flex-col"
+      data-recent-windows={shown ? '' : undefined}
+      className={shown ? 'flex h-full min-h-0 flex-col' : 'hidden'}
       onFocus={(e) => {
         const idx = tileOf(e.target);
         if (idx >= 0) selectIdx(idx);
@@ -219,7 +238,7 @@ export function RecentWindows({ request }: { request: ControlRequest }) {
                 className="flex h-full flex-col gap-2 p-2"
               >
                 <div className="flex min-w-0 items-center gap-3">
-                  <PlainKey keys={String(i + 1)} />
+                  {i < 9 && <PlainKey keys={String(i + 1)} />}
                   <div className="flex min-w-0 flex-1">
                     <Text mono color="secondary" lines={1} className="max-w-max flex-[1_0_45%]">
                       {entry.sessionName}
@@ -241,7 +260,7 @@ export function RecentWindows({ request }: { request: ControlRequest }) {
                 >
                   <WindowThumbnail
                     window={entry.window}
-                    visible
+                    visible={shown}
                     isMounted={mirrorsReady}
                     c={c}
                     activePaneId={entry.window.panes[entry.window.active_pane]?.id ?? null}
