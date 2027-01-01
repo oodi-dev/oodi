@@ -26,7 +26,7 @@ import { useChat } from '../hooks/useChat';
 import { LoadingText } from '../ui/LoadingText';
 import { ChatRows, requestTitle } from './ChatRows';
 import { MirrorPane } from './MirrorPane';
-import { KeyHint } from '../ui/KeyHint';
+import { KeyHint, PlainKey } from '../ui/KeyHint';
 import { useHeldInPress } from '../hooks/useHeldInPress';
 import { usePressHint } from '../hooks/usePressHint';
 import { chromePalette } from '../lib/chrome-colors';
@@ -240,7 +240,7 @@ const COMPACT_TILE_W = 400;
 // Leave room for the full state and the menu before showing the badge or the age.
 const BADGE_TILE_W = 144;
 const AGE_TILE_W = 208;
-// Packing never makes a card narrower than this, so its number, menu and some title fit.
+// Packing never makes a card narrower than this, so its state, menu and some title fit.
 const MIN_TILE_W = 96;
 // A row's spare width widens narrower cards up to this, for the title and state.
 const READABLE_TILE_W = 240;
@@ -507,7 +507,7 @@ function MemberPages({ route, send, request }: Props) {
     [allEntries, sessionFilter],
   );
   const terminalBg = chromePalette(config?.theme ?? null).bodyBg;
-  // List, numbers and mirrors share urgency order.
+  // List, its numbers and mirrors share urgency order.
   const groups = useMemo(
     () =>
       groupAgents(
@@ -1344,7 +1344,7 @@ function MemberPages({ route, send, request }: Props) {
                           {time}
                         </Text>
                       )}
-                      {i < 9 && <KeyCap keys={String(i + 1)} />}
+                      {i < 9 && <PlainKey keys={String(i + 1)} />}
                     </>
                   }
                   actions={
@@ -1412,7 +1412,6 @@ function MemberPages({ route, send, request }: Props) {
         ))}
       {packed &&
         shown.flatMap((entry, i) => {
-          const n = number(entry);
           const size = packed.sizes[i];
           const detail = paneDetail(entry);
           const status = forgeStatus(entry);
@@ -1478,6 +1477,8 @@ function MemberPages({ route, send, request }: Props) {
               data-page-action="agent-go-to-pane"
               label={[entry.owner, entry.sessionName, entry.windowName, name].filter(Boolean).join(' › ')}
               selected={entry === selected}
+              // Without a tile of the selected agent, none is.
+              dimmed={shownIndex >= 0 && entry !== selected}
               onClick={() => select(entry)}
               className={size ? undefined : 'pointer-events-none absolute'}
               style={{
@@ -1490,7 +1491,6 @@ function MemberPages({ route, send, request }: Props) {
               {/* Clipped here, as the card's focus outline is outside it. */}
               <div className="flex h-full min-h-0 flex-col overflow-hidden">
                 <div className="mt-1 flex h-7 min-w-0 shrink-0 items-center gap-2 px-2">
-                  {n < 9 && <KeyCap keys={String(n + 1)} />}
                   <Text lines={1} className="flex-1" data-agent-title>
                     {brief ? (
                       (entry.owner ?? shortName)

@@ -1513,14 +1513,23 @@ or tile arrows reveal the selection even at a boundary. Move focus with
 the selection only if a row already has focus, with `preventScroll` so
 only the list scrolls.
 
+The 1-9 keys show as plain text (`PlainKey`) in the Live agents sidebar, which
+lists every agent, also those without a tile. Tiles have no number. Recent
+windows cards show theirs the same way.
+
+The selected agent's tile stands out as the active pane does: the others, terminals
+and chats alike, are dimmed (`Card`'s `dimmed`), and it has no border of its own.
+If the selected agent has no tile, none is dimmed. Recent windows keeps an accent
+border, as its thumbnails already dim the inactive panes in each window.
+
 Live agents tiles share one mirror scale (`pack` in `PagesView.tsx`).
 Chat tiles use a nominal 640 × 480 box immediately. Only terminal mirrors
 report a natural size or wait for `SizeDeadline`. Choose the content from
 the current pane snapshot so continuing in the TUI replaces the transcript
 with a mirror in the same card.
 
-Packing reserves at least `MIN_TILE_W` (96 px) per card for the number,
-state and menu. A larger minimum forces narrow areas into extra rows.
+Packing reserves at least `MIN_TILE_W` (96 px) per card for the state,
+menu and some of the title. A larger minimum forces narrow areas into extra rows.
 After packing, `fitCards` ends each card where its mirror does, so cards in a
 row can differ in height, and spare space stays around them. It reserves the
 widest cards first and divides a row's remaining width evenly among narrower
@@ -1531,7 +1540,7 @@ height even when its scaled width is smaller than the insets.
 
 Live agents tiles below 400 px wide put their actions in a menu. Below
 208 px omit the age so the state badge fits. Below 144 px give the first
-row to the number and pane name (session name for an unnamed agent).
+row to the pane name (session name for an unnamed agent).
 Show the state as plain text beside the 28 px menu. Check the badge's
 inner label for clipping as well as the wrapper. Wait for a fitted split
 before leaving the window and a visible mirror before measuring the tile.

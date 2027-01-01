@@ -489,6 +489,67 @@ try {
     assert.equal(await view.locator('[data-agent-tile]:has(> [aria-current])').getAttribute('data-agent-tile'), second);
   });
 
+  await step('the other tiles are dimmed, with their controls in reach', async () => {
+    await page.setViewportSize({ width: 1300, height: 900 });
+    await asTerminal();
+    await settled(page);
+    /** Each tile's veil, as its opacity. */
+    const veils = () =>
+      view
+        .locator('[data-agent-tile]')
+        .evaluateAll((tiles) =>
+          Object.fromEntries(
+            tiles.map((tile) => {
+              const veil = getComputedStyle(tile, '::after');
+              return [tile.getAttribute('data-agent-tile'), veil.content === 'none' ? 0 : Number(veil.opacity)];
+            }),
+          ),
+        );
+    const order = await view
+      .locator('[data-agent-row]')
+      .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-agent-row')!));
+    // A terminal and a chat, each in turn.
+    for (const [i, pane] of order.entries()) {
+      await page.keyboard.press(String(i + 1));
+      await view.locator(`[data-agent-tile="${pane}"] > [aria-current="true"]`).waitFor();
+      assert.deepEqual(await veils(), { [pane]: 0, [order[1 - i]]: 0.15 });
+      assert.equal(
+        await view
+          .locator(`[data-agent-tile="${pane}"] > [aria-current]`)
+          .evaluate((el) => getComputedStyle(el).borderTopWidth),
+        '0px',
+      );
+    }
+    assert.equal(await view.locator('[data-agent-tile] kbd').count(), 0);
+    const numbers = view.locator('[data-agent-row] kbd');
+    assert.deepEqual(await numbers.allInnerTexts(), ['1', '2']);
+    assert.equal(await numbers.first().evaluate((el) => getComputedStyle(el).borderBottomWidth), '0px');
+
+    // Real presses, so a button under the card's own would open the agent instead.
+    const other = (pane: string) => order.indexOf(pane === chat ? own : chat) + 1;
+    await page.keyboard.press(String(other(chat)));
+    await tile.locator(':scope[data-pane-tinted]').waitFor();
+    await tile.getByRole('button', { name: 'Agent actions', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Hide live pane/ }).click();
+    await tile.waitFor({ state: 'detached' });
+    // The selected agent has no tile.
+    await page.keyboard.press(String(order.indexOf(chat) + 1));
+    await view.locator(`[data-agent-row="${chat}"][data-selected]`).waitFor();
+    assert.deepEqual(await veils(), { [own]: 0 });
+    await page.keyboard.press(' ');
+    await tile.waitFor();
+    await view.locator(`[data-agent-tile="${own}"][data-pane-tinted]`).waitFor();
+    await view
+      .locator(`[data-agent-tile="${own}"]`)
+      .getByRole('button', { name: 'Hide live pane', exact: true })
+      .click();
+    await view.locator(`[data-agent-tile="${own}"]`).waitFor({ state: 'detached' });
+    await view.locator(`[data-agent-row="${own}"] [data-agent-eye]`).click();
+    await view.locator(`[data-agent-tile="${own}"]`).waitFor();
+    await asChat();
+    await page.keyboard.press('2');
+  });
+
   await step('mixed widths keep every control inside their tiles in short windows', async () => {
     for (const viewport of [
       { width: 568, height: 320 },

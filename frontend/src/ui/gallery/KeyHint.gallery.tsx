@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArmedKey, KeyHint } from '../KeyHint';
+import { ArmedKey, KeyHint, PlainKey } from '../KeyHint';
 import { Text } from '../Text';
 import { States } from './States';
 
@@ -12,6 +12,10 @@ export default function KeyHints() {
         <Text>Armed prefix</Text>
         <ArmedKey keys="C-a" />
         <ArmedKey keys="C-g" />
+      </div>
+      <div className="flex items-center gap-4">
+        <Text>A card's number</Text>
+        <PlainKey keys="1" />
       </div>
       <States states={['rest', 'hover', 'pressed', 'disabled']}>
         {(state) => <KeyHint keys={['s']} label="stage" disabled={state === 'disabled'} onPress={press} />}

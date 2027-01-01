@@ -41,6 +41,19 @@ export function ArmedKey({ keys }: { keys: string }) {
   );
 }
 
+/** A row's or card's own key, such as its number, beside its title. */
+export function PlainKey({ keys }: { keys: string }) {
+  return (
+    <kbd
+      role="img"
+      aria-label={keyText(keys)}
+      className="shrink-0 type-supporting font-mono text-secondary select-none"
+    >
+      {chord(keys)}
+    </kbd>
+  );
+}
+
 /** The viewer handles the keys. Tapping one keeps focus and any open keyboard in place. */
 export function KeyHint({ keys, label, disabled, onPress, expanded, controls, className }: KeyHintProps) {
   const text = <span className={disabled ? 'text-disabled' : 'text-secondary'}>{label}</span>;
