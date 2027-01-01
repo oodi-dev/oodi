@@ -80,6 +80,15 @@ for (const engine of engines) {
       const response = await page.request.post(`${url}/api/panes/${id}/input`, { headers, data: { text: `${text}\r` } });
       assert(response.ok(), await response.text());
     };
+    const outputAtBottom = async (count: number, clear = false) => {
+      // The previous engine's scrollback can already be longer than this sequence.
+      const marker = `done-${engine.name()}-${count}`;
+      await run(`${clear ? 'clear; ' : ''}seq 1 ${count}; printf 'done-%s-%s' ${engine.name()} ${count}`);
+      await poll(async () => (await pane.locator('[data-pane-terminal]').innerText()).includes(marker), {
+        message: `never rendered ${marker}`,
+      });
+      await settled(page);
+    };
     const shows = (text: string | RegExp) =>
       poll(async () => (await position.count()) === 1 && (await position.innerText()).trim().match(text) !== null, {
         message: `never showed ${text}`,
@@ -98,9 +107,8 @@ for (const engine of engines) {
     const name = (what: string) => `${engine.name()} ${what}`;
 
     await step(name('hides the position at the bottom and shows it scrolled up'), async () => {
-      await run('clear; seq 1 3000');
-      await poll(async () => (await lines(page)) > 2900);
-      await settled(page);
+      await outputAtBottom(3000, true);
+      assert((await lines(page)) > 2900);
       assert.equal(await position.count(), 0);
       const before = await size();
       const total = (await lines(page)).toLocaleString('en-US');
@@ -118,16 +126,22 @@ for (const engine of engines) {
       await position.waitFor({ state: 'detached' });
       const box = (await pane.boundingBox())!;
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await page.mouse.wheel(0, -400);
+      const wheelPixels = 400;
+      const { cellHeight, pageHeight } = await page.evaluate(() => ({
+        cellHeight: window.terminal.measureCell()!.height,
+        pageHeight: window.terminal.element.clientHeight,
+      }));
+      // Require the full rows requested, even if the button matches mid-scroll.
+      await page.mouse.wheel(0, -wheelPixels);
       await position.waitFor();
       await settled(page);
-      await showsPosition();
+      await showsPosition(Math.floor(wheelPixels / cellHeight));
       await page.mouse.wheel(0, 4000);
       await position.waitFor({ state: 'detached' });
       await page.evaluate(() => window.terminal.scrollPages(-2));
       await position.waitFor();
       await settled(page);
-      await showsPosition();
+      await showsPosition(Math.floor((2 * pageHeight) / cellHeight));
     });
 
     await step(name('stays right as output arrives, without rendering the pane'), async () => {
@@ -171,8 +185,7 @@ for (const engine of engines) {
         const { scrollHeight, scrollTop, clientHeight } = window.terminal.element;
         return scrollHeight - scrollTop - clientHeight < 5;
       }));
-      await run('seq 1 200');
-      await settled(page);
+      await outputAtBottom(200);
       assert.equal(await position.count(), 0, 'output follows again');
       // By keyboard the focus goes back to the terminal too, as the button goes.
       await scrollUp(page, 50);
@@ -305,8 +318,7 @@ for (const engine of engines) {
         assert(await atBottom(), `left the bottom at ${height}px`);
         assert.equal(await position.count(), 0, `nobody scrolled up at ${height}px`);
       }
-      await run('seq 1 100');
-      await settled(page);
+      await outputAtBottom(100);
       assert(await atBottom(), 'output is no longer followed');
       await scrollUp(page, 200);
       await position.waitFor();
