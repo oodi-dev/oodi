@@ -19,7 +19,7 @@
         "@codemirror/state": "^6.7.6",
         "@codemirror/view": "^6.44.4",
         "@fontsource-variable/geist": "^5.3.1",
-        "@fontsource-variable/geist-mono": "^5.3.1",
+        "@fontsource-variable/geist-mono": "^6.0.1",
         "@fontsource/cascadia-code": "^5.3.1",
         "@fontsource/fira-code": "^5.3.1",
         "@fontsource/jetbrains-mono": "^5.3.1",
@@ -155,7 +155,7 @@
 
     "@fontsource-variable/geist": ["@fontsource-variable/geist@5.3.1", "", {}, "sha512-s87HOQJ5W0CjbcUleorSPFCZHs/P8i/a3Pl/OWU6U0LAKJAY01HuwVe2JRshu0agZCQnuf8SYDZDp0RuBWN38w=="],
 
-    "@fontsource-variable/geist-mono": ["@fontsource-variable/geist-mono@5.3.1", "", {}, "sha512-v56FPkAweNYp/9XlfU2pTs+8nDAKDuP8VGyXty/95BDJjEuGftAY7sWQ58C7iQF2MXM4rL2zGlpzPDIEGJWebw=="],
+    "@fontsource-variable/geist-mono": ["@fontsource-variable/geist-mono@6.0.1", "", {}, "sha512-Co7agl6kVwqt2vxr8w+FNJ00PeGAwctARJOR4zEVJfQwRxIl88ZZ65CmnUhDABkdnWKF3JLh1hLUYXQCiBc8JA=="],
 
     "@fontsource/cascadia-code": ["@fontsource/cascadia-code@5.3.1", "", {}, "sha512-UukM62URyEH160JylQTD/Ual6ltRv25wl1yubg0SYr294E7znatdIsPEZu4jqCtpFX2v+hlHeKF+l/wrOnlrog=="],
 
