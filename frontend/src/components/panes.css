@@ -1,5 +1,3 @@
-/* Recent windows covers the stage. A chat or editor can cover just its terminal. */
-[data-panes-stage][inert],
 [data-pane-id][inert] {
   --spinner-play-state: paused;
 }

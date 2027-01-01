@@ -36,7 +36,6 @@ export const EXCEPTIONS: { file: string; text: string; why: string }[] = [
     'Keep the first four characters before the file extension.',
     'min-w-[min(50%,4ch)]',
   ),
-  ...allow('components/WindowView.tsx', 'Keep terminal layout while Recent windows covers the stage.', 'opacity-0'),
   ...allow('hooks/usePaneWidget.ts', 'Hide the terminal widget until measured and positioned.', 'opacity-0'),
   ...allow(
     'components/LatexOverlay.tsx',

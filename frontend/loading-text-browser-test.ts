@@ -391,11 +391,11 @@ try {
 
   await page.keyboard.press('Control+a');
   await page.keyboard.press('w');
-  const hiddenStage = page.locator('[data-panes-stage][inert]');
-  await hiddenStage.waitFor({ state: 'attached' });
-  assert(!(await moving()), 'Recent windows covers the stage');
+  const recentWindows = page.locator('[data-recent-windows]');
+  await recentWindows.waitFor({ state: 'attached' });
+  assert(!(await moving()), 'The page suspends the chat');
   await page.keyboard.press('Escape');
-  await hiddenStage.waitFor({ state: 'detached' });
+  await recentWindows.waitFor({ state: 'detached' });
   await poll(moving);
   chatSocket.release();
   console.log('PASS a mounted chat pauses its loading dots while covered and resumes on return');

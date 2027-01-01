@@ -341,12 +341,10 @@ try {
     assert.equal(await activeId(), ws.window_id);
   });
 
-  await step('picking from the bar closes Recent windows on the window picked; sessions count all windows', async () => {
+  await step('picking a session from the bar counts all its windows', async () => {
     await page.goto(`${url}/s/alpha/w/dev`);
     await trigger(page).waitFor();
     await page.locator('[data-pane-id]').first().click();
-    await prefix(page, 'w');
-    await poll(() => store<boolean>(page, 'recentWindowsOpen'), { message: 'Recent windows never opened' });
     const proj = (await sessions(page)).find((s) => s.windows.some((w) => w.id === ws.window_id))!;
     await trigger(page).click();
     const menu = page.getByRole('menu');
@@ -355,10 +353,6 @@ try {
     assert.match(await item.innerText(), new RegExp(`${proj.windows.length} windows`));
     await item.click();
     await page.waitForURL(new RegExp(`/s/${proj.name}/w/`));
-    await poll(
-      async () => !(await store<boolean>(page, 'recentWindowsOpen')) && !(await store<boolean>(page, 'panesHidden')),
-      { message: 'Recent windows stayed over the window' },
-    );
     const terminal = page.locator('[data-pane-terminal]').first();
     await terminal.click();
     await page.keyboard.type('echo bar-pick-ok\n');

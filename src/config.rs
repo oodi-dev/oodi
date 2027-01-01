@@ -267,7 +267,13 @@ const SHARED_ACTIONS: &[&str] = &[
 
 /// Page actions: the ones `[page-keys]` binds. They are window actions
 /// too, bound separately in `[keys]`.
-const PAGE_ACTIONS: &[&str] = &["new-epic", "new-task", "new-workspace", "new-chat"];
+const PAGE_ACTIONS: &[&str] = &[
+    "new-epic",
+    "new-task",
+    "new-workspace",
+    "new-chat",
+    "recent-windows",
+];
 
 /// The pages' default keys: key -> action. Besides `PAGE_ACTIONS`,
 /// they bind the shared page actions without a key in windows, which `[keys]`
@@ -3341,6 +3347,7 @@ pub fn generate_config_toml() -> String {
 # Pages' own actions, after the prefix. On pages, keys set here come first,
 # then keys of shared actions set in [keys], then the defaults. A key bound
 # to nothing does nothing on pages.
+# Recent windows has no default on pages. Set recent-windows here to bind it.
 # [page-keys]
 {page_keys_lines}
 # Keys that run an action without the prefix, like tmux's `bind -n`, in the
@@ -5519,7 +5526,17 @@ opencode-args = ["--auto"]"#
             .map(|line| format!("{}\n", line.trim_start_matches("# ")))
             .collect();
         let file: FileConfig = toml::from_str(&generated).unwrap();
-        assert_eq!(file.page_keys.len(), PAGE_ACTIONS.len());
+        assert_eq!(file.page_keys.len(), PAGE_ACTIONS.len() - 1);
+        assert!(has(&defaults.binds, "w", "recent-windows"));
+        assert!(has(&defaults.page_binds, "w", "page-workspaces"));
+        assert!(!defaults
+            .page_binds
+            .iter()
+            .any(|b| b.action == "recent-windows"));
+        let file = toml::from_str("[page-keys]\nrecent-windows = \"F2\"").unwrap();
+        let custom = resolve_binds(&file, ColorMode::Dark);
+        assert!(has(&custom.page_binds, "F2", "recent-windows"));
+        assert!(has(&custom.binds, "w", "recent-windows"));
 
         // A create action's override moves it, taking its key from a default;
         // membership doesn't follow the keys.

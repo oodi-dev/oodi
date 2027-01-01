@@ -513,15 +513,24 @@ dialog::backdrop {
   }
 }
 
-/* Expand gaps only when all 16 rows, the heading and the dividers fit.
+/* Expand gaps only when all 18 rows, the heading and the dividers fit.
    Touch targets need 12px more per row. */
 .btm-nav-body:has([data-recent-item]) {
   --btm-nav-gap: var(--spacing-0-5);
 
-  @container sidebar (height < 39rem) {
+  @container sidebar (height < 43rem) {
     --btm-nav-gap: 0px;
+    > :first-child [role='group'] > :is(a, button) {
+      min-height: var(--size-element-sm);
+    }
   }
-  @container sidebar-touch (height < 51rem) {
+  /* Leave room for Recent in short mouse windows. */
+  @container sidebar (height < 38rem) {
+    > :first-child [role='group'] > :is(a, button) {
+      min-height: var(--spacing-6);
+    }
+  }
+  @container sidebar-touch (height < 55rem) {
     --btm-nav-gap: 0px;
   }
   [role='group'] {
@@ -622,8 +631,8 @@ dialog::backdrop {
   outline-offset: 0;
 }
 
-/* The pages and recent windows take keys as a whole, which shows no focus. */
-:is([data-pages-view], [data-recent-windows]):focus-visible {
+/* The pages take keys as a whole, which shows no focus. */
+[data-pages-view]:focus-visible {
   outline: none;
 }
 

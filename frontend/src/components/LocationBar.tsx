@@ -164,8 +164,6 @@ function SessionMenu({ session, send, text }: { session: SessionSnapshot; send: 
   const choose = (id: string) => {
     const picked = sessions.find((s) => s.id === id);
     if (!picked) return;
-    const active = picked.windows[picked.active_window]?.id;
-    useStore.getState().setRecentWindowsOpen(false, active);
     if (picked.id === session.id) return;
     // Closed first, as panes leave the focus in an open menu.
     flushSync(() => show(false));

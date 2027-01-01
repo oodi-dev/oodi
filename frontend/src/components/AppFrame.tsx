@@ -33,7 +33,6 @@ const closeSurfaces = () => {
   state.setOverlay(null);
   state.setSettingsOpen(false);
   state.setGoToOpen(false);
-  state.setRecentWindowsOpen(false);
   state.setFileBrowserOpen(false);
   state.setMobileNavOpen(false);
 };

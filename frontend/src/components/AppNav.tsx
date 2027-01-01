@@ -7,6 +7,7 @@ import {
   CircleAlert,
   Command,
   FolderGit2,
+  Grid2X2,
   History,
   Layers,
   ListTodo,
@@ -41,7 +42,7 @@ import { Text } from '../ui/Text';
 import { Tooltip } from '../ui/Tooltip';
 import { RecentWindowLabel } from './RecentWindowLabel';
 
-const PAGE_ICONS: Record<PageName, LucideIcon> = {
+const PAGE_ICONS: Record<Exclude<PageName, 'recent-windows'>, LucideIcon> = {
   'needs-you': CircleAlert,
   epics: Layers,
   tasks: ListTodo,
@@ -51,7 +52,7 @@ const PAGE_ICONS: Record<PageName, LucideIcon> = {
   resources: Activity,
 };
 
-/** Each page's count: what it lists that is still open; Usage and Resources have none. */
+/** Each page's count: what it lists that is still open; Usage, Resources, and Recent windows have none. */
 function usePageCounts(): Partial<Record<PageName, number>> {
   const needsYou = useStore((s) => needsYouItems(s.tasks, s.allSessions).count);
   const epics = useStore((s) => s.epics.filter((epic) => epic.state !== 'closed').length);
@@ -111,6 +112,7 @@ export function AppNav({
         <NavDivider className="my-0.5" />
         <NavSection title="Pages">
           {PAGES.map((page) => {
+            if (page === 'recent-windows') return null;
             const Icon = PAGE_ICONS[page];
             const warning = page === 'needs-you';
             const isTasks = page === 'tasks';
@@ -176,6 +178,16 @@ export function AppNav({
               if (!route) event.preventDefault();
               closeSurfaces();
             }}
+          />
+          <NavItem
+            size={size}
+            label={PAGE_TITLES['recent-windows']}
+            armedKey={keyFor('recent-windows')}
+            data-nav-page="recent-windows"
+            icon={<Grid2X2 />}
+            to={pageNavPath('recent-windows')}
+            selected={tab === 'recent-windows'}
+            onClick={closeSurfaces}
           />
           {rail && <RecentSection rail closeSurfaces={closeSurfaces} />}
         </NavSection>

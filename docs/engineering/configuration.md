@@ -67,9 +67,10 @@ which run actions without the prefix on the focused pane or popup (terminal
 ones only from its terminal), after the prefix and its bindings, and are left
 to VS Code while it has focus.
 Pages have a second table: `[page-keys]` binds the page actions
-(`PAGE_ACTIONS`: `new-*`) over `PAGE_BINDS`, and `resolve_page_binds` adds
+(`PAGE_ACTIONS` includes `new-*` and `recent-windows`) over `PAGE_BINDS`, and `resolve_page_binds` adds
 `[keys]`' shared actions (`SHARED_ACTIONS`: `toggle-page`, `return-to-window`,
 the `page-*` actions, and the like) into `ClientConfig.page_binds`.
+On pages, `w` opens Workspaces. Recent windows has no page default.
 Settings' key editor resolves its unsaved draft in the browser
 (`lib/keyEditor.ts`, mirroring `resolve_table` and the hjkl aliases from
 `ClientConfig.default_binds`, `page_default_binds`, and `alias_binds`), so

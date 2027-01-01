@@ -203,6 +203,7 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # Pages' own actions, after the prefix. On pages, keys set here come first,
 # then keys of shared actions set in [keys], then the defaults. A key bound
 # to nothing does nothing on pages.
+# Recent windows has no default on pages. Set recent-windows here to bind it.
 # [page-keys]
 # new-chat = "A"
 # new-epic = "E"

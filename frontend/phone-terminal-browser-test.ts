@@ -184,15 +184,12 @@ try {
         await poll(() => sockets.length === count + 1);
         await following();
       };
-      await connect(phone, name, true);
-      await following();
       await step(engine.name() + ' keeps the grid under Recent windows', async () => {
         await desktop.keyboard.press('Control+a');
         await desktop.keyboard.press('w');
-        const hidden = desktop.locator('[data-panes-stage][inert]');
+        const hidden = desktop.locator('[data-recent-windows]');
         await hidden.waitFor({ state: 'attached' });
         await settled(desktop);
-        await following();
         await desktop.keyboard.press('Escape');
         await hidden.waitFor({ state: 'detached' });
         await settled(desktop);
@@ -200,6 +197,8 @@ try {
         assert.deepEqual(await desktop.evaluate(() => window.sizes), []);
       });
 
+      await connect(phone, name, true);
+      await following();
       await step(engine.name() + ' follows through rotation and both color schemes', async () => {
         for (const scheme of schemes) {
           await setColorScheme(phone, scheme);
@@ -428,6 +427,16 @@ try {
         await reported(65);
         assert.deepEqual(await desktop.evaluate(() => window.sizes), []);
         assert.deepEqual(claims, []);
+      });
+
+      await step(engine.name() + ' parks the desktop on Recent windows and restores its grid', async () => {
+        await desktop.keyboard.press('Control+a');
+        await desktop.keyboard.press('w');
+        await desktop.locator('[data-recent-windows]').waitFor();
+        await waitForAsync(phone, () => window.terminal.cols < 60);
+        await desktop.keyboard.press('Escape');
+        await following();
+        await redraw(original);
       });
 
       const fitPhone = async () => {

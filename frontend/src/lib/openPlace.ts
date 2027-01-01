@@ -20,8 +20,6 @@ export function openPlace(
       // select_pane acts on the session's active window, so switch first.
       send({ type: 'switch_window', session_id: session.id, index });
       if (paneId) send({ type: 'select_pane', session_id: session.id, pane_id: paneId });
-      // The recent windows view would cover it.
-      useStore.getState().setRecentWindowsOpen(false, windowId);
       return;
     }
   };

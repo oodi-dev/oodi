@@ -22,7 +22,6 @@ const closeModals = () => {
   state.setOverlay(null);
   state.setSettingsOpen(false);
   state.setGoToOpen(false);
-  state.setRecentWindowsOpen(false);
 };
 
 export function useChatMenuState(session: SessionSnapshot | undefined) {

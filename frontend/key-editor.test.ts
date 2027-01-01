@@ -100,3 +100,11 @@ test("a key that is the prefix says it can't follow it", () => {
   expect(takenNote(task, config, 'C-a')).toBe("C-a is the prefix, so it can't follow it");
   expect(takenNote(task, config, 'C-b')).toBe('');
 });
+
+test('a page action without a default can be bound independently', () => {
+  const pages = { ...config, page_actions: [...config.page_actions, 'recent-windows'] };
+  const row = (pageKeys: Record<string, string>) =>
+    find(keyRows(pages, { keys: {}, pageKeys }), 'pages', 'recent-windows');
+  expect(row({})).toMatchObject({ key: '', unbound: true });
+  expect(row({ 'recent-windows': 'F2' })).toMatchObject({ key: 'F2', unbound: false });
+});

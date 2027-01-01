@@ -747,7 +747,7 @@ try {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const state = useStore.getState();
     state.showToast('Task needs you', 'attention', { taskId: 1, persistent: true });
-    state.setRecentWindowsOpen(true);
+    state.navigateFn('/recent-windows');
   });
   await page.locator('[data-recent-windows]').waitFor();
   // The task's own attention toast may still show too; this one is newest.
@@ -755,13 +755,6 @@ try {
   await page.waitForURL(/\/tasks\/1$/);
   await page.locator('[data-recent-windows]').waitFor({ state: 'detached' });
   await page.locator('[data-task-detail="1"]').waitFor();
-  assert.equal(
-    await page.evaluate(async () => {
-      const { useStore } = await import('/src/state/store.tsx' as string);
-      return useStore.getState().recentWindowsOpen;
-    }),
-    false,
-  );
 
   // With the pane's own terminal mounted, hidden, beside the pages, the task's
   // terminal is a follower until it claims.
