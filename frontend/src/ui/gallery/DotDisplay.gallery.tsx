@@ -94,7 +94,7 @@ function Session({
     <>
       <DotRow side="start">
         <DotButton label={name} marks={label.marks} bright />
-        {name === 'system' && <DotText color="teal">system</DotText>}
+        {name === 'system' && <DotText>system</DotText>}
       </DotRow>
       <DotWindows
         label={`Windows of ${name}`}

@@ -95,7 +95,7 @@ const SessionBar = memo(function SessionBar({ session, send }: { session: Sessio
         <SessionMenu session={session} send={send} text={fit.session.text} />
         {fit.system && (
           <Tooltip content={SYSTEM_SESSION_TIP}>
-            <DotText color="teal">system</DotText>
+            <DotText>system</DotText>
           </Tooltip>
         )}
       </DotRow>

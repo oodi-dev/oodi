@@ -16,10 +16,10 @@ import { isStill, watchMotion } from './motion';
 import { FORCED_COLORS, onThemeChange } from './themeChange';
 
 /** Inks of the display. With `BLOCK` added, the same on the selected block. */
-const INK = { blank: 0, unlit: 1, text: 2, bright: 3, hover: 4, teal: 5 };
+const INK = { blank: 0, unlit: 1, text: 2, bright: 3, hover: 4 };
 const BLOCK = 8;
-export type DotColor = 'text' | 'bright' | 'accent' | 'teal';
-const COLORS: Record<DotColor, number> = { text: INK.text, bright: INK.bright, accent: INK.hover, teal: INK.teal };
+export type DotColor = 'text' | 'bright' | 'accent';
+const COLORS: Record<DotColor, number> = { text: INK.text, bright: INK.bright, accent: INK.hover };
 
 /** What turns blue under the pointer. */
 const lights = (ink: number) => ink === INK.text || ink === INK.bright;
@@ -198,7 +198,6 @@ export class DotDisplayController {
         text: color('text-primary'),
         bright: color('text-bright'),
         hover: color('text-accent'),
-        teal: color('text-teal'),
       };
     }
     const inks: Ink[] = [];
