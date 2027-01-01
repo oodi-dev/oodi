@@ -166,6 +166,7 @@ export function colorTokens(source: Theme, scheme?: BaseTheme | null): Tokens {
   const disabled = mix(foreground, background, 0.5);
   const ink = (fill: string) => readableColor(background, states([fill]));
   const accent = readableColor(palette.blue, surfaces, 3);
+  const focused = mix(background, accent, 0.38);
   const accentText = readableColor(palette.blue, [...rows, ...neutral, ...states(bars), ...over(bars, NEUTRAL)]);
   // Fainter until a slider's thumb stands out, but still visible.
   const track =
@@ -188,6 +189,7 @@ export function colorTokens(source: Theme, scheme?: BaseTheme | null): Tokens {
     '--color-icon-disabled': disabled,
     '--color-accent': accent,
     '--color-accent-muted': selected,
+    '--color-selection-focus': focused,
     '--color-on-accent': ink(accent),
     '--color-text-accent': accentText,
     '--color-icon-accent': accentText,
@@ -269,12 +271,13 @@ export function colorTokens(source: Theme, scheme?: BaseTheme | null): Tokens {
   // A segmented control's options: secondary text on a neutral fill, also hovered and pressed.
   tokens['--on-neutral-text-secondary'] = readableColor(TEXT[mode].secondary, states(neutral));
   // Selected rows have their own text colors, as they are tinted and pressed too. Badges keep their tint there.
-  const onSelected = (color: string, fills: string[]) => readableColor(color, [...states([selected]), ...fills]);
+  const onSelected = (color: string, fills: string[]) =>
+    readableColor(color, [...states([selected, focused]), ...fills]);
   for (const name of SELECTED_TEXT) {
     tokens[`--on-selected-text-${name}`] =
       name === 'primary'
         ? // Key caps and neutral tokens.
-          onSelected(foreground, states(over([selected], NEUTRAL)))
+          onSelected(foreground, states(over([selected, focused], NEUTRAL)))
         : name === 'secondary'
           ? // State shapes in a gray badge.
             onSelected(TEXT[mode].secondary, [tokens['--color-background-gray']])

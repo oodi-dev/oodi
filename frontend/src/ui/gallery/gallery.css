@@ -26,7 +26,7 @@
 @custom-variant focus (&:is(:focus, :where([data-preview="focus"] *)));
 @custom-variant focus-within (&:is(:focus-within, :where([data-preview="focus"] *)));
 @custom-variant focus-visible (&:is(:focus-visible, :where([data-preview="focus"] *)));
-@custom-variant field-focus (&:is(:has(:is(input, textarea):focus-visible), :where([data-preview="focus"] *)));
+@custom-variant field-focus (&:is(:has(:is(input:not([type='color']), textarea):focus-visible), :where([data-preview="focus"] *)));
 
 @layer base {
   /* Native scroll anchoring can move the target while fonts load. */

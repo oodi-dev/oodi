@@ -20,7 +20,7 @@ export function MessageList({ busy = false, empty, className, children, ...props
       aria-live="polite"
       aria-busy={busy || undefined}
       tabIndex={0}
-      className={cn('flex min-h-0 flex-1 flex-col focus-ring-inset', className)}
+      className={cn('flex min-h-0 flex-1 flex-col focus-visible:keyboard-cursor', className)}
     >
       {/* The agent no longer sees messages before the last context reset. */}
       <div className="flex min-h-0 flex-1 flex-col gap-2 px-3 py-2 [&>[data-chat-row]:has(~[data-chat-row=reset])]:opacity-60">

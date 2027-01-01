@@ -406,7 +406,12 @@ export function TaskTimeline({
                 disabled={previous == null}
                 onClick={() => goTo(previous, -1)}
               />
-              <Text variant="label" className="min-w-24 text-center" tabIndex={-1} data-timeline-day-label>
+              <Text
+                variant="label"
+                className="btm-focus-ring min-w-24 text-center"
+                tabIndex={-1}
+                data-timeline-day-label
+              >
                 {dayLabel(day, now)}
               </Text>
               <IconButton
@@ -455,7 +460,7 @@ export function TaskTimeline({
                 >
                   <button
                     type="button"
-                    className="btm-focus-ring min-w-0 flex-1 cursor-pointer self-stretch text-start"
+                    className="btm-focus-ring px-1 min-w-0 flex-1 cursor-pointer self-stretch text-start"
                     data-timeline-row-button
                     aria-label={`${taskRef(task.id)} ${task.title}: ${taskStatus(task)}`}
                   >

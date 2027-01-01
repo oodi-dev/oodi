@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
-import { pageHints, expectActionKeys, expectPageHints, expectEpicScrollClear, expectSectionRing, focusMatches, focusName, hasFocus, launchBrowser, poll, pressKey, setColorScheme, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
+import { pageHints, expectActionKeys, expectPageHints, expectEpicScrollClear, expectNoSectionRing, focusMatches, focusName, hasFocus, launchBrowser, poll, pressKey, setColorScheme, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
 import { checkChipTravel, checkTallTip, checkFoldAndReorder, checkTaps, expectNoTip, expectTip, numberContrast, rowLayout } from './epic-chip-checks';
 import { checkPendingDelete, checkTrashRefusal, deletionFixture, expectMoved } from './epic-delete-checks';
 import type { EpicView, SessionSnapshot, TaskView, Workspace } from './src/generated/protocol';
@@ -1242,7 +1242,7 @@ try {
       await page.evaluate(() => document.activeElement?.matches('[data-page-section="compaction"]:focus-visible')),
       'the compaction section has focus',
     );
-    await expectSectionRing(page, 'compaction');
+    await expectNoSectionRing(page, 'compaction');
     assert((await expectActionKeys(page)).includes('epic-compaction-discard'));
     const keys = await hintsOn(page);
     for (const key of ['a: accept', 'd: discard', 'o: open window'])
@@ -1324,6 +1324,12 @@ try {
       await page.evaluate(() => !!document.activeElement?.matches('[data-page-section="compaction"]')),
       'j leaves the first conflict’s side',
     );
+    // Focus stays on the panel. The row still needs a marker without its tint.
+    await page.emulateMedia({ forcedColors: 'active' });
+    const outline = (doc: string) => conflict(doc).evaluate((el) => getComputedStyle(el).outlineStyle);
+    assert.equal(await outline(order[0]), 'none');
+    assert.equal(await outline(order[1]), 'solid');
+    await page.emulateMedia({ forcedColors: 'none' });
     await pressOn(page, 'ArrowLeft');
     assert.equal(await side(order[1]), 'current');
     assert.equal(await side(order[0]), 'compacted');

@@ -299,7 +299,7 @@ export function DialogBody({ className, ...props }: ComponentProps<'div'>) {
     <div
       className={cn(
         'relative min-h-0 flex-1 overflow-y-auto overscroll-contain p-4',
-        props.tabIndex === -1 && 'outline-none',
+        props.tabIndex === -1 ? 'outline-none' : 'focus-visible:keyboard-cursor',
         className,
       )}
       {...props}

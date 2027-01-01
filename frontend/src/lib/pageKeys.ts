@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from 'react';
+import type { KeyboardEvent, MouseEvent } from 'react';
 import type { RunningProgram } from '../generated/protocol';
 import { hintKey } from '../ui/keys';
 
@@ -214,12 +214,24 @@ export function referenceKeys<C extends { inReference: boolean }>(row: (ctx: C) 
   ];
 }
 
-/** Focuses a section: its `data-page-section-focus` element (the selected row) or the control in it, else the section. */
-export function focusSection(section: HTMLElement) {
+/** A click on list whitespace lands on the section instead of its selected row. */
+export function focusListSelection(event: MouseEvent<HTMLElement>) {
+  const list = event.currentTarget;
+  if (document.activeElement === list && !(event.target as Element).closest(TABBABLE)) {
+    sectionTarget(list)?.focus({ preventScroll: true });
+  }
+}
+
+/** The section's marked element (the selected row) or the control in it. */
+function sectionTarget(section: HTMLElement) {
   const marked = [...section.querySelectorAll<HTMLElement>('[data-page-section-focus]')].find(
     (el) => sectionOf(el) === section,
   );
-  const target = (marked?.matches(TABBABLE) ? marked : marked?.querySelector<HTMLElement>(TABBABLE)) ?? section;
+  return marked?.matches(TABBABLE) ? marked : marked?.querySelector<HTMLElement>(TABBABLE);
+}
+
+export function focusSection(section: HTMLElement) {
+  const target = sectionTarget(section) ?? section;
   target.focus();
   target.scrollIntoView({ block: 'nearest' });
 }

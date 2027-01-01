@@ -239,7 +239,6 @@ export const pickerExtension = [
       background: 'transparent',
       border: '1px solid var(--color-border)',
       borderRadius: 'var(--radius-inner)',
-      outline: 'none',
     },
     '.cm-oodi-picker ul': {
       listStyle: 'none',

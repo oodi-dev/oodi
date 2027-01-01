@@ -114,7 +114,7 @@ export function InfoDialog({ initialTab = 'about', onClose }: { initialTab?: Inf
   const canRetry = checkFailed(update);
   const retrying = checking && attempt > 0;
   const updateFeedback = (
-    <div ref={updateLine} tabIndex={-1} className="flex flex-col items-start gap-1">
+    <div ref={updateLine} tabIndex={-1} data-update-feedback className="flex flex-col items-start gap-1 -ms-2 ps-2">
       <div role="status">
         {retrying && canRetry ? (
           // The retry button already announces the wait.

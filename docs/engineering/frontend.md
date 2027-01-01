@@ -227,7 +227,7 @@ while the page is closed.
 
 Use `focus-ring` for keyboard focus. Use `focus-ring-inset` where a scroller
 or a list would clip the outline. `ListRow` handles this itself. Timeline
-row titles use `.btm-focus-ring` in `index.css` to put the ring at the edge.
+row titles use the same inset ring via `.btm-focus-ring` in `ui/focus.css`.
 The [Timeline](design-system.md#components) buttons get their focus ring
 from `ui/Timeline.tsx`. Both task views share this component and supply the
 time scale, day boundaries and segment details.
@@ -1626,14 +1626,23 @@ or Tab from the filter focuses the matching row. Switching pages resets
 these filters. `PagesView` restores focus after route changes only if
 the browser lost it.
 
-Page sections draw a 2px focus outline 6px outside the section. Keep
-8px clear in the gutter. The epic tab panel scrolls with the details, so
-both the stacked grid and the side-by-side details column extend into
-that gutter with matching negative margins and padding. Clip the epic
-vertically while the detail itself has focus so scrolling rows stay clear
-of its outline. Usage focuses the scroller so Page Down and Home work.
-Its parent draws the ring around the content. Clip the full-width
-table dividers only while that ring shows. `RunningTotalChart` reserves
+Page sections keep taking focus for shortcuts and scrolling. In Tasks,
+Epics and Workspaces, the selected row has a strong tint while the list
+or the page view itself has focus and a pale tint while reading the detail.
+The Resources table also takes row keys from the page view. Keep text
+fully legible on both sides. Mark the selected row or its folded group
+header with `data-page-section-focus`. `focusListSelection` returns gap
+clicks to that target without scrolling. Keyboard navigation still brings
+the target into view. With no target, a leading edge beside the filter
+marks list focus. When a detail fills the page, tint its
+`data-detail-title` or empty heading while the view or detail has focus.
+Also tint the focused detail's title if filtering has hidden its row.
+The nested blocked agents section uses its own row focus. The open epic
+tab follows focus in its adjacent panel, including its controls.
+
+`ui/focus.css` keeps outlines off page sections except in forced colors.
+Usage focuses the scroller so Page Down and Home work. The timeline and
+Usage keep focus indicators on their controls. `RunningTotalChart` reserves
 4px of scroll margin for its own outline. The four totals use bold
 `Heading mono`. A table that overflows horizontally joins the Tab order.
 Clicking a value in one that fits focuses the Usage section without scrolling.

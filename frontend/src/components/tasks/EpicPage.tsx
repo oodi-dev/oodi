@@ -275,7 +275,7 @@ function EpicPageContent({
       <div data-epic-page={epic.id} data-epic-editor className="flex flex-col gap-0 min-h-0 min-w-0 flex-1">
         {back && <div className="px-4 pt-2">{back}</div>}
         <div className="flex gap-2 items-center px-4 py-2">
-          <Text variant="large" tabular lines={1} className="min-w-0 flex-1">
+          <Text data-detail-title variant="large" tabular lines={1} className="min-w-0 flex-1">
             E{epic.id} {epic.title}
           </Text>
           <Button
@@ -345,7 +345,7 @@ function EpicPageContent({
       {back}
       <div className="flex flex-col gap-1">
         <div className="flex gap-2 items-center flex-wrap">
-          <Text variant="large" tabular className="min-w-0 wrap-anywhere">
+          <Text data-detail-title variant="large" tabular className="min-w-0 wrap-anywhere">
             E{epic.id} {epic.title}
           </Text>
           <EpicTokens tokens={epic.tokens} />

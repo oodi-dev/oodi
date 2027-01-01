@@ -102,7 +102,7 @@ function MapItems({ layout, ...choices }: Split) {
                   aria-current={current || undefined}
                   onClick={() => onSelect(paneId)}
                   style={{ left, top, width, height }}
-                  className="group absolute cursor-pointer p-0.5 outline-none select-none"
+                  className="group absolute cursor-pointer p-0.5 rounded-md focus-ring-inset select-none"
                 >
                   <span
                     className={cn(

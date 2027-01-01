@@ -13,6 +13,11 @@ actions, saved state, and API types can change in any release.
 - The sidebar’s **More** menu now holds Key bindings, Show pressed keys,
   Pause animations and About oodi so the footer fits with Tailnet visible
   ([T597](https://github.com/oodi-dev/oodi/pull/772)).
+- In Tasks, Epics, Workspaces and Resources, a stronger tint shows which
+  row the keyboard moves. The open epic tab and a detail shown on its own
+  also show focus with a tint. Page sections keep outlines only in forced
+  colors. Menus and selectors use the same accent tint for pointer hover
+  and keyboard navigation ([T596](https://github.com/oodi-dev/oodi/pull/771)).
 - **Plan limits** on the Usage page shows each agent’s logo next to its name
   ([T598](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A598-plan-limits-agent-logos)).
 

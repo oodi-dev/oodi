@@ -105,9 +105,10 @@ export function checks(palette: Theme, base?: BaseTheme): Check[] {
       ...states(suffix(', neutral', under(token('neutral'), muted))),
     });
   }
-  const onSelected = states(selected);
+  const selection = { ...selected, focused: token('selection-focus') };
+  const onSelected = states(selection);
   // Key caps and the neutral buttons on a question card.
-  const onSelectedNeutral = states(suffix(', neutral', under(token('neutral'), selected)));
+  const onSelectedNeutral = states(suffix(', neutral', under(token('neutral'), selection)));
   for (const name of SELECTED_TEXT) {
     const color = tokens[`--on-selected-text-${name}`];
     // Badges keep their tint in a selected row. A gray one's state shape is secondary.
