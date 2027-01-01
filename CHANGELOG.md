@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- An epic’s session now lists the program running in a popup even when the
+  popup starts it directly
+  ([T595](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A595-fix-flaky-tests)).
+
 ## [0.0.272] - 2027-01-01
 
 ### Added
