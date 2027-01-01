@@ -12,6 +12,7 @@ import {
   Option,
   type LucideIcon,
 } from 'lucide-react';
+import { cn } from './cn';
 
 const symbols: Record<string, LucideIcon> = {
   '⇧': ArrowBigUp,
@@ -32,7 +33,7 @@ const symbols: Record<string, LucideIcon> = {
 export function KeyGlyph({ children }: { children: string }) {
   const Icon = symbols[children];
   return Icon ? (
-    <Icon aria-hidden size="1em" strokeWidth={2.5} className={children === '⌦' ? '-scale-x-100' : undefined} />
+    <Icon aria-hidden strokeWidth={2.5} className={cn('size-[1em]', children === '⌦' && '-scale-x-100')} />
   ) : (
     children
   );

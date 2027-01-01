@@ -492,6 +492,20 @@ try {
         const heading = main.getByRole('heading', { name, exact: true }).first();
         const link = await heading.getByRole('link').getAttribute('href');
         assert.equal(new URL(link!, url).searchParams.get('entry'), name);
+        if (name === 'SideNav') {
+          const arm = main.getByRole('button', { name: 'Arm prefix' });
+          await arm.click();
+          const key = main.getByRole('navigation', { name: 'As a list' }).getByRole('link', { name: /Epics/ }).locator('kbd');
+          assert(await key.evaluate(el => {
+            const size = parseFloat(getComputedStyle(el).fontSize);
+            const icons = [...el.querySelectorAll('svg')];
+            return icons.length === 2 && icons.every(icon => {
+              const { width, height } = icon.getBoundingClientRect();
+              return Math.abs(width - size) < 0.1 && Math.abs(height - size) < 0.1;
+            });
+          }), 'armed key symbols follow the text size inside a navigation item');
+          await arm.click();
+        }
         if (name === 'KeyCap') {
           const enter = main.getByRole('img', { name: 'Enter', exact: true }).first();
           assert.equal(await enter.locator('svg[aria-hidden="true"]').count(), 1);
