@@ -699,6 +699,20 @@ try {
   const terminalFocused = () =>
     page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Terminal');
 
+  await toggle();
+  await recentWindows.waitFor();
+  await settled();
+  await page.getByRole('navigation').getByRole('button', { name: 'Settings', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await page.locator('[role="tooltip"]:popover-open').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('[role="tooltip"]:popover-open').waitFor({ state: 'detached' });
+  assert(await recentWindows.isVisible());
+  await page.keyboard.press('Escape');
+  await recentWindows.waitFor({ state: 'detached' });
+  await terminalFocused();
+  console.log('PASS Escape dismisses the sidebar tooltip before leaving Recent windows');
+
   // A late switch reply belongs to the previous visit.
   await toggle();
   await recentWindows.waitFor();
