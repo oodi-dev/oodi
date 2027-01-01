@@ -46,6 +46,23 @@ function Items({ armed }: { armed: boolean }) {
   );
 }
 
+function Actions() {
+  const rail = useRail();
+  return (
+    <>
+      <IconButton size="sm" label="Settings" icon={<Settings />} />
+      <Menu
+        label="More"
+        side={rail ? 'right' : 'top'}
+        align="end"
+        trigger={<IconButton size="sm" label="More" icon={<Ellipsis />} />}
+      >
+        <MenuItem>Key bindings</MenuItem>
+      </Menu>
+    </>
+  );
+}
+
 export default function SideNavs() {
   const [collapsed, setCollapsed] = useState([false, true]);
   const [armed, setArmed] = useState(false);
@@ -53,14 +70,7 @@ export default function SideNavs() {
   const shared = {
     header: <Text weight="semibold">oodi</Text>,
     footer: <Text variant="supporting">Status</Text>,
-    actions: (
-      <>
-        <IconButton size="sm" label="Settings" icon={<Settings />} />
-        <Menu label="More" side="top" align="end" trigger={<IconButton size="sm" label="More" icon={<Ellipsis />} />}>
-          <MenuItem>Key bindings</MenuItem>
-        </Menu>
-      </>
-    ),
+    actions: <Actions />,
     children: <Items armed={armed} />,
   };
   return (

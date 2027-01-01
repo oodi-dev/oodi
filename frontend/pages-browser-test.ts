@@ -2007,6 +2007,18 @@ try {
         icon.left >= footer.nav.left && icon.right <= footer.nav.right && icon.bottom <= footer.nav.bottom,
         `the footer fits the nav: ${JSON.stringify(footer)}`,
       );
+    await nav.getByRole('button', { name: 'More', exact: true }).click();
+    const menu = page.getByRole('menu', { name: 'More', exact: true });
+    await menu.waitFor();
+    await settled(page);
+    const popup = (await menu.boundingBox())!;
+    if (collapsedNav) {
+      assert(popup.x >= more.right && Math.abs(popup.y + popup.height - more.bottom) <= 1, 'beside the rail');
+    } else {
+      assert(popup.y + popup.height <= more.top && Math.abs(popup.x + popup.width - more.right) <= 1, 'above the footer');
+    }
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden' });
     const { dot } = footer;
     assert(
       dot.left >= button.left && dot.right <= button.right && dot.top >= button.top && dot.bottom <= button.bottom,
