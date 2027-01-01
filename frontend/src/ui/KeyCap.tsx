@@ -1,4 +1,5 @@
 import { cva, type VariantProps } from 'class-variance-authority';
+import { KeyGlyph } from './KeyGlyph';
 import { cn } from './cn';
 import { keyCaps, keyText } from './keys';
 
@@ -16,11 +17,11 @@ const look = cva(
   },
 );
 
-/** One key as text, such as `⌘`, for what names keys itself. */
+/** One key, such as `⌘`, for what names keys itself. */
 export function Cap({ size, children }: { children: string } & VariantProps<typeof look>) {
   return (
     <kbd aria-hidden className={look({ size })}>
-      {children}
+      <KeyGlyph>{children}</KeyGlyph>
     </kbd>
   );
 }
@@ -28,7 +29,11 @@ export function Cap({ size, children }: { children: string } & VariantProps<type
 /** A key or chord (`esc`, `ctrl+p`, `C-p`), one cap per key, named in words. */
 export function KeyCap({ keys, className }: { keys: string; className?: string }) {
   return (
-    <span role="img" aria-label={keyText(keys)} className={cn('inline-flex shrink-0 items-center gap-1', className)}>
+    <span
+      role="img"
+      aria-label={keyText(keys)}
+      className={cn('inline-flex shrink-0 items-center gap-1 align-middle', className)}
+    >
       {keyCaps(keys).map(({ cap }, i) => (
         <Cap key={i}>{cap}</Cap>
       ))}

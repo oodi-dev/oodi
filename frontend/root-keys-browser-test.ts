@@ -438,8 +438,7 @@ try {
     // A chord keeps its modifier, so it leaves the Tasks page's bare t alone.
     await press('Enter');
     await press('Control+t');
-    await newTask.locator('kbd', { hasText: /^t$/ }).waitFor();
-    assert.match(await newTask.innerText(), /Ctrl|⌃/);
+    await newTask.getByRole('img', { name: /^(Ctrl|Control)\+t$/i }).waitFor();
     assert.equal(await pages.getByText('E runs New task instead').count(), 0);
     // Tab to Save.
     for (let i = 0; i < 20; i++) {

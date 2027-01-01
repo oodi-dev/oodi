@@ -1,7 +1,14 @@
 import { describe, expect, test } from 'bun:test';
+import { chord } from './src/ui/KeyHint';
 import { keyCaps, keyText } from './src/ui/keys';
 
 const caps = (keys: string, isApple = false) => keyCaps(keys, isApple).map(({ cap }) => cap);
+
+test('the location bar gets hint symbols as text', () => {
+  expect(chord('ctrl+shift+up')).toBe('^⇧↑');
+  expect(chord('alt+enter')).toBe('⌥↵');
+  expect(chord('esc')).toBe('esc');
+});
 
 describe('key caps', () => {
   test('keep the case of a bind, and name the rest', () => {

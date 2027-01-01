@@ -192,7 +192,7 @@ try {
     await dialog.getByText('No commands match “settingsz”.', { exact: true }).waitFor();
     assert.deepEqual(await hints(), ['esc: close']);
     const close = dialog.getByRole('button', { name: 'esc: close' });
-    const atEnd = () => close.evaluate((el) => {
+    const atEnd = () => close.getByText('close', { exact: true }).evaluate((el) => {
       const footer = el.closest('footer')!;
       const end = footer.getBoundingClientRect().right - parseFloat(getComputedStyle(footer).paddingRight);
       return Math.abs(el.getBoundingClientRect().right - end) < 1;

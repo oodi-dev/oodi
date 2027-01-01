@@ -21,6 +21,9 @@ export default function KeyHints() {
         {(state) => <KeyHint keys={['s']} label="stage" disabled={state === 'disabled'} onPress={press} />}
       </States>
       <div className="flex flex-wrap items-center gap-4">
+        <KeyHint keys={['shift+up', 'shift+down']} label="group headings" onPress={press} />
+        <KeyHint keys={['alt+left', 'alt+right']} label="history" onPress={press} />
+        <KeyHint keys={['backspace']} label="clear" onPress={press} />
         <KeyHint keys={['ctrl+d', 'ctrl+u']} label="scroll" onPress={press} />
         <KeyHint keys={['j', 'k']} label="navigate" disabled onPress={press} />
         <KeyHint keys={['esc', 'q']} label="exit" onPress={press} />

@@ -81,6 +81,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Key symbols such as Shift and the arrows line up across platforms, and
+  hover backgrounds leave space around clickable key hints
+  ([#767](https://github.com/oodi-dev/oodi/pull/767)).
 - A terminal stays at the bottom and keeps following its output when you split its
   pane or make the window shorter
   ([T592](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A592-scroll-bars-scrollback-position)).

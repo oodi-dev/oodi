@@ -18,10 +18,14 @@ export default function KeyCaps() {
         <Text>On a selected row</Text>
         <KeyCap keys="enter" />
       </div>
-      <div className="flex items-center gap-3">
+      <div role="group" aria-label="Key overlay" className="flex flex-wrap items-center gap-3">
         <Text>Pressed keys, over the app</Text>
         <Cap size="lg">C-a</Cap>
         <Cap size="lg">%</Cap>
+        <span role="img" aria-label="Command+Enter" className="flex items-center gap-1">
+          <Cap size="lg">⌘</Cap>
+          <Cap size="lg">⏎</Cap>
+        </span>
       </div>
     </>
   );

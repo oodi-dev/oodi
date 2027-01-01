@@ -26,6 +26,7 @@ function Items({ armed }: { armed: boolean }) {
         <NavItem
           to="/epics"
           label="Epics"
+          armedKey={armed ? 'shift+up' : undefined}
           details="4 open"
           tooltip="4 open"
           icon={<Layers />}

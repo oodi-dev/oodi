@@ -46,7 +46,7 @@ export function ViewerHints({ hints, close, expanded, onPress, ...props }: Viewe
     const strip = left.current!;
     const items = Array.from(strip.children);
     const fit = () => {
-      const end = strip.getBoundingClientRect().right;
+      const end = strip.getBoundingClientRect().right - parseFloat(getComputedStyle(strip).paddingRight);
       for (const item of items) item.classList.toggle('invisible', item.getBoundingClientRect().right > end);
     };
     fit();
@@ -83,7 +83,10 @@ export function ViewerHints({ hints, close, expanded, onPress, ...props }: Viewe
         )}
       </div>
       <ViewerPanel {...props} plain edge="top" className="flex flex-none items-center gap-4.5 px-3 py-1">
-        <div ref={left} className="flex min-w-0 flex-1 items-center gap-4.5 overflow-clip">
+        <div
+          ref={left}
+          className="flex min-w-0 flex-1 items-center gap-4.5 overflow-clip pointer-fine:-mx-1 pointer-fine:px-1"
+        >
           {row.map((hint) => (
             <div key={hint.keys.join()} className="shrink-0">
               <KeyHint {...hint} onPress={onPress} />
