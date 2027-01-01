@@ -205,6 +205,9 @@ export class PaneTerminal {
   private focusTarget: HTMLElement | null = null;
   private renderListeners = new Set<() => void>();
   private stopKeepingText = () => {};
+  private atBottom = true;
+  private viewHeight = 0;
+  private readonly sizeObserver = new ResizeObserver(() => this.keepBottom());
 
   private constructor(wterm: WTerm, element: HTMLElement, core: GhosttyCore, inputDisabled: boolean) {
     this.wterm = wterm;
@@ -225,6 +228,8 @@ export class PaneTerminal {
     element.addEventListener('mousemove', this.onMouseMove);
     element.addEventListener('mouseleave', this.onMouseLeave);
     element.addEventListener('scroll', this.onLinkModifier, { passive: true });
+    element.addEventListener('scroll', this.keepBottom, { passive: true });
+    this.sizeObserver.observe(element);
     element.addEventListener('touchstart', this.onTouchStart, { passive: true });
     element.addEventListener('touchmove', this.onTouchMove, { passive: false });
     document.addEventListener('keydown', this.onLinkModifier, true);
@@ -584,6 +589,8 @@ export class PaneTerminal {
 
   resize(cols: number, rows: number) {
     if (cols === this.cols && rows === this.rows) return;
+    // wterm follows the output only if it is at the bottom now, in an element that may have shrunk already.
+    this.keepBottom();
     this.clearUrlHover();
     this.wterm.resize(cols, rows);
   }
@@ -762,6 +769,31 @@ export class PaneTerminal {
     return el.scrollHeight - el.scrollTop - el.clientHeight < 5;
   }
 
+  /** A shorter element hides its last rows. Stay at the bottom unless the user had scrolled up. */
+  private keepBottom = () => {
+    const height = this.element.clientHeight;
+    if (!height) return;
+    // Phones keep the cursor in view instead (`followOnPhone`).
+    if (this.atBottom && height < this.viewHeight && !this.phoneViewport) this.scrollToBottom();
+    this.viewHeight = height;
+    this.atBottom = this.isScrolledToBottom();
+  };
+
+  /** Lines above the bottom and of scrollback, or null at the bottom and on the alternate screen. */
+  scrollPosition(): { above: number; total: number } | null {
+    const history = this.usingAltScreen() ? 0 : this.core.getScrollbackCount();
+    if (!history || this.isScrolledToBottom()) return null;
+    const cell = this.measureCell();
+    if (!cell) return null;
+    const el = this.element;
+    // A follower shorter than the grid also scrolls through the live rows it can't show.
+    const total = history + Math.max(0, Math.round(this.rows - el.clientHeight / cell.height));
+    // The view is rarely a whole number of rows, so the top is less than `total` rows up.
+    const above =
+      el.scrollTop < 1 ? total : Math.round((el.scrollHeight - el.clientHeight - el.scrollTop) / cell.height);
+    return { above: Math.min(total, Math.max(1, above)), total };
+  }
+
   scrollToBottom() {
     this.element.scrollTop = this.element.scrollHeight;
   }
@@ -896,6 +928,8 @@ export class PaneTerminal {
     this.element.removeEventListener('mousemove', this.onMouseMove);
     this.element.removeEventListener('mouseleave', this.onMouseLeave);
     this.element.removeEventListener('scroll', this.onLinkModifier);
+    this.element.removeEventListener('scroll', this.keepBottom);
+    this.sizeObserver.disconnect();
     this.element.removeEventListener('touchstart', this.onTouchStart);
     this.element.removeEventListener('touchmove', this.onTouchMove);
     this.onTouchEnd();

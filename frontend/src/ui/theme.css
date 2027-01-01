@@ -165,6 +165,16 @@
 }
 
 @layer base {
+  /* Native scroll bars. What hides its own sets `scrollbar-width: none`. */
+  :where(*) {
+    scrollbar-width: thin;
+  }
+  /* 3:1 on every surface. Inherited; the track shows the surface. */
+  @media not (forced-colors: active) {
+    html {
+      scrollbar-color: var(--color-border-emphasized) transparent;
+    }
+  }
   :root {
     --pane-line-width: 2px;
 

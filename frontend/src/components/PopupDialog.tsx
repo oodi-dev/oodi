@@ -15,6 +15,7 @@ import { TypeButton } from './phone/PhoneWindow';
 import { DoneButton } from '../ui/Screen';
 import { PaneSearch } from './PaneSearch';
 import { PaneWidget } from './PaneWidget';
+import { ScrollPosition } from './ScrollPosition';
 import { useControlReconnect } from '../hooks/useControlReconnect';
 import { IconButton } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
@@ -115,6 +116,7 @@ function OpenPopupDialog({ popup, sessionId, send }: Props) {
               {connectionError ?? CONNECTION_STATE_LABEL[connection]}
             </LoadingText>
           )}
+          {term && initialReplayRendered && <ScrollPosition term={term} />}
           {phone && keyboard && <DoneButton />}
           <IconButton
             label="Close popup"
