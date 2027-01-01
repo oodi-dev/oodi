@@ -1169,24 +1169,26 @@ async fn a_program_in_an_extra_window_keeps_the_whole_session() {
             let pty = &mut mgr.find_pane_mut(pane).unwrap().pty;
             pty.ensure_spawned(80, 24).unwrap();
             let command = if background {
-                "sleep 30 &"
+                "/bin/sleep 30 &"
             } else {
-                "exec sleep 30"
+                "exec /bin/sleep 30"
             };
             pty.input_tx
                 .send(format!("{command}\n").into_bytes())
                 .unwrap();
             pane
         };
+        // A child can still have the shell's name between fork and exec.
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            let running = |pty: &crate::pty::PtyHandle| {
-                if background {
-                    crate::process::have_children(&[pty.shell_pid().unwrap()])
-                } else {
-                    pty.foreground_program().is_some()
+            loop {
+                let check = super::session::inspect(&*state.read().await, id).unwrap();
+                if check
+                    .programs
+                    .iter()
+                    .any(|p| p.pane_id == other && p.program == "sleep")
+                {
+                    break;
                 }
-            };
-            while !running(&state.read().await.find_pane(other).unwrap().pty) {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
         })
@@ -1202,7 +1204,7 @@ async fn a_program_in_an_extra_window_keeps_the_whole_session() {
             checked
                 .programs
                 .iter()
-                .any(|p| p.window == "extra" && p.label == "sleep"),
+                .any(|p| p.window == "extra" && p.pane_id == other),
             "{checked:?}"
         );
         drop(mgr);
@@ -1215,9 +1217,66 @@ async fn a_program_in_an_extra_window_keeps_the_whole_session() {
             )
         };
         assert!(kill(before).await.unwrap_err().contains("changed"));
+        if background {
+            // The job went away while the user was deciding.
+            state.write().await.kill_pane_by_id(other).unwrap();
+        }
         kill(checked).await.unwrap();
         assert!(state.read().await.find_pane(other).is_none());
     }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_command_is_listed_once_and_can_replace_its_children() {
+    use std::time::Duration;
+    let (_scratch, state) = app().await;
+    let id = epic(&state, "Goal").await;
+    let docs = control::docs_pane(&state, id).await.unwrap();
+    let script = "while :; do /bin/sleep 0.2; done";
+    let command =
+        crate::popup::PopupCommand::Exec(vec!["/bin/sh".into(), "-c".into(), script.into()]);
+    let launch = crate::pane_exit::launch_of(Some(command), None, false).unwrap();
+    let mut mgr = state.write().await;
+    let pane = mgr
+        .split_pane_with(docs, "right", None, false, launch)
+        .await
+        .unwrap()
+        .unwrap();
+    let pid = mgr.find_pty(pane).unwrap().shell_pid().unwrap();
+    let child = |previous| async move {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Some((_, child)) = crate::process::shell_children(&[pid])
+                    .unwrap()
+                    .into_iter()
+                    .find(|(_, child)| *child != previous)
+                {
+                    return child;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap()
+    };
+    let first = child(0).await;
+    let checked = super::session::inspect(&mgr, id).unwrap();
+    assert_eq!(checked.programs.len(), 1);
+    assert!(checked.programs[0].program.contains(script));
+    assert!(!checked.programs[0].safe.contains(script));
+    child(first).await;
+    mgr.sessions[0].windows[0].name = "renamed".into();
+    drop(mgr);
+    control::act(
+        &state,
+        Default::default(),
+        id,
+        EpicAction::KillSession { checked },
+    )
+    .await
+    .unwrap();
+    assert!(state.read().await.find_pane(pane).is_none());
 }
 
 #[tokio::test]

@@ -225,7 +225,7 @@ pub enum EpicAction {
     /// Move its folder to the trash; its tasks stay and leave it. Refused
     /// while a task is unfinished.
     Delete,
-    /// Kill only the system session, if the session check still matches.
+    /// Kill only the system session, if the check covers everything still affected.
     KillSession {
         checked: super::session::EpicSessionCheck,
     },
@@ -751,8 +751,8 @@ async fn act_inner(
         EpicAction::CancelAll => cancel_all(state, id).await?,
         EpicAction::KillSession { checked } => {
             let mut mgr = state.write().await;
-            if super::session::inspect(&mgr, id)? != checked {
-                return Err("The session changed. Choose Kill session again to review it.".into());
+            if !checked.covers(&super::session::inspect(&mgr, id)?) {
+                return Err("The session changed. Review it again before killing it.".into());
             }
             mgr.kill_owned_session(crate::session::SessionOwner::Epic { id })
                 .await;

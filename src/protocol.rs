@@ -237,7 +237,6 @@ fn generated_protocol_is_current() {
         crate::epics::context::Quoted::decl(&config),
         crate::epics::control::NewEpic::decl(&config),
         crate::epics::session::EpicSessionCheck::decl(&config),
-        crate::epics::session::EpicProgram::decl(&config),
         crate::epics::control::EpicAction::decl(&config),
         crate::tasks::Task::decl(&config),
         crate::tasks::view::StepView::decl(&config),

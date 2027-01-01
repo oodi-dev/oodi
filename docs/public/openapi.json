@@ -11137,7 +11137,7 @@
           },
           {
             "type": "object",
-            "description": "Kill only the system session, if the session check still matches.",
+            "description": "Kill only the system session, if the check covers everything still affected.",
             "required": [
               "checked",
               "type"
@@ -11489,33 +11489,6 @@
         ],
         "description": "An epic with its tasks."
       },
-      "EpicProgram": {
-        "type": "object",
-        "required": [
-          "window",
-          "pane_id",
-          "label"
-        ],
-        "properties": {
-          "window": {
-            "type": "string"
-          },
-          "pane_id": {
-            "type": "string"
-          },
-          "pid": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "minimum": 0
-          },
-          "label": {
-            "type": "string"
-          }
-        }
-      },
       "EpicSessionCheck": {
         "type": "object",
         "required": [
@@ -11530,7 +11503,7 @@
           "programs": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/EpicProgram"
+              "$ref": "#/components/schemas/RunningProgram"
             }
           },
           "unsaved": {

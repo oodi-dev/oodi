@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { EpicSessionCheck, EpicView } from '../../generated/protocol';
+import { describeProgram } from '../../lib/workspaces';
 import { sessionPath } from '../../lib/views';
 import { useStore } from '../../state/store';
 import { InfoTip } from '../../ui/InfoTip';
@@ -9,8 +10,16 @@ import { ConfirmDialog } from '../ConfirmDialog';
 import type { EpicActions } from './epicActions';
 import { fetchJson } from './EpicCompaction';
 
+function keptOpenBy(check: EpicSessionCheck) {
+  const items = [
+    ...check.programs.map(({ window, program }) => `${program} in ${window}`),
+    ...check.unsaved.map((doc) => `unsaved edits in ${doc}`),
+  ];
+  return items.length ? ` · Kept open by ${items.join(items.length > 2 ? ', ' : ' and ')}` : '';
+}
+
 const affected = (check: EpicSessionCheck) => [
-  ...check.programs.map(({ window, label }) => `${label} in ${window}`),
+  ...check.programs.map(describeProgram),
   ...check.unsaved.map((doc) => `Unsaved edits in ${doc}`),
 ];
 
@@ -19,7 +28,7 @@ export function useEpicSession(epic: EpicView, actions: EpicActions) {
   const id = session?.id;
   const url = `/api/epics/${epic.id}/session`;
   const [status, setStatus] = useState<EpicSessionCheck | null>(null);
-  const [asking, setAsking] = useState<EpicSessionCheck | null>(null);
+  const [asking, setAsking] = useState<{ check: EpicSessionCheck; changed: boolean } | null>(null);
   const [checking, setChecking] = useState(false);
 
   // Shell jobs and dirty buffers can change without a session broadcast.
@@ -43,14 +52,18 @@ export function useEpicSession(epic: EpicView, actions: EpicActions) {
 
   const kill = (checked: EpicSessionCheck) => {
     setAsking(null);
-    void actions.act({ type: 'kill_session', checked }, "Can't kill the session");
+    void actions.act({ type: 'kill_session', checked }, "Can't kill the session", (message) => {
+      if (!message.startsWith('The session changed.')) return false;
+      void review(true);
+      return true;
+    });
   };
-  const review = async () => {
+  const review = async (changed = false) => {
     setChecking(true);
     try {
       const check = await fetchJson<EpicSessionCheck>(url);
       if (check.session_id !== id) return;
-      if (affected(check).length) setAsking(check);
+      if (changed || affected(check).length) setAsking({ check, changed });
       else kill(check);
     } catch (error) {
       useStore.getState().showToast(`Can't check the session (E${epic.id})`, 'error', { body: String(error) });
@@ -60,24 +73,30 @@ export function useEpicSession(epic: EpicView, actions: EpicActions) {
   };
   if (!session) return null;
   const count = session.windows.length;
-  const reasons = actions.closed && status?.session_id === session.id ? affected(status) : [];
-  const checked = asking?.session_id === session.id ? asking : null;
+  const reason = actions.closed && status?.session_id === session.id ? keptOpenBy(status) : '';
+  const checked = asking?.check.session_id === session.id ? asking.check : null;
+  const title = `Session ${session.name}`;
+  const windows = `${count} ${count === 1 ? 'window' : 'windows'}`;
+  const path = sessionPath(session);
   return {
-    review,
+    review: () => review(),
     busy: checking || actions.isBusy('kill_session') || actions.deleting,
+    title,
+    path,
+    description: windows + reason,
     line: (
       <Text variant="supporting" className="min-w-0 wrap-anywhere">
-        <Link to={sessionPath(session)} className="phone:inline-flex phone:min-h-11 phone:items-center">
-          Session {session.name} · {count} {count === 1 ? 'window' : 'windows'}
+        <Link to={path}>
+          {title} · {windows}
         </Link>
-        {reasons.length > 0 && ` · ${reasons.join(' · ')}`}
+        {reason}
       </Text>
     ),
     dialog: checked && (
       <ConfirmDialog
         spec={{
           title: `Kill session ${session.name}?`,
-          description: `Closes ${count === 1 ? 'its window' : `all ${count} windows`}.`,
+          description: `${asking?.changed ? 'The session changed. Review it again. ' : ''}Closes ${count === 1 ? 'its window' : `all ${count} windows`}.`,
           actionLabel: 'Kill session',
         }}
         onClose={() => setAsking(null)}

@@ -1829,6 +1829,9 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("draft.md");
         std::fs::write(&path, "abc").unwrap();
+        let state = crate::AppState::new(tokio::sync::RwLock::new(mgr));
+        let pane = control::docs_pane(&state, id).await.unwrap();
+        let clean = epics::session::inspect(&*state.read().await, id).unwrap();
         let buffer = hub().load_buffer(path).await.unwrap();
         hub()
             .inner
@@ -1847,8 +1850,15 @@ mod tests {
             .unwrap()
             .unwrap();
 
-        let state = crate::AppState::new(tokio::sync::RwLock::new(mgr));
-        let pane = control::docs_pane(&state, id).await.unwrap();
+        let kill = |checked| {
+            control::act(
+                &state,
+                Default::default(),
+                id,
+                control::EpicAction::KillSession { checked },
+            )
+        };
+        assert!(kill(clean).await.unwrap_err().contains("changed"));
         let action = control::EpicAction::Close {
             cancel_tasks: false,
             force: false,
@@ -1859,9 +1869,12 @@ mod tests {
         let mut mgr = state.write().await;
         epics::drop_closed_sessions(&mut mgr).await;
         assert!(mgr.find_pane(pane).is_some());
-        hub().revert(buffer).await.unwrap();
-        epics::drop_closed_sessions(&mut mgr).await;
-        assert!(mgr.find_pane(pane).is_none());
+        let checked = epics::session::inspect(&mgr, id).unwrap();
+        assert_eq!(checked.unsaved, ["nested/draft.md"]);
+        drop(mgr);
+        hub().save(buffer, false).await.unwrap();
+        kill(checked).await.unwrap();
+        assert!(state.read().await.find_pane(pane).is_none());
     }
 
     #[tokio::test]

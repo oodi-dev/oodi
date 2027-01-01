@@ -632,7 +632,7 @@ try {
       await go(page, `/epics/${epic}`);
       await page.setViewportSize(SMALL);
       await post(`/epics/${epic}/action`, { type: 'open_doc', doc: 'index.md' });
-      const link = page.getByRole('link', { name: `Session E${epic} · 1 window` });
+      const link = page.getByRole('button', { name: `Session E${epic} 1 window` });
       await link.waitFor();
       await press(page, 'More actions');
       await page.getByRole('menuitem', { name: 'Kill session' }).tap();

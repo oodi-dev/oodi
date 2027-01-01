@@ -249,7 +249,15 @@ function EpicPage({ epic, request }: { epic: EpicView; request: ControlRequest }
         />
       )}
       <PhoneSection title="Details">
-        {system?.line}
+        {system && (
+          <ListRow
+            align="start"
+            title={system.title}
+            description={<span className="wrap-anywhere">{system.description}</span>}
+            meta={<ChevronRight aria-hidden className="size-4" />}
+            onClick={() => navigate(system.path)}
+          />
+        )}
         <ListRow
           align="start"
           title="Docs"

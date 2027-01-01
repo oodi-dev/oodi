@@ -125,7 +125,10 @@ That and automatic cleanup share `session::inspect`, including shell jobs
 and dirty paths relative to the docs folder. **More actions** → **Kill
 session** reads it afresh, asks only for a nonempty list and sends the
 snapshot with the `kill_session` epic action. Under the manager write lock,
-a different session, program, or dirty file list refuses the kill. As with
+the server checks the session ID and matches each remaining job by pane
+and program. Command panes count once, regardless of their children.
+New jobs or dirty paths trigger another confirmation. Jobs that ended,
+saved docs and window renames need no further consent. As with
 Delete, task agents and planners cannot do this. Dirty buffers remain in
 the native editor hub. Reopening the same doc retrieves the edits.
 
