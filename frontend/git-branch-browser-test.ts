@@ -144,10 +144,11 @@ try {
   // Refreshed refs keep both selections on their branches.
   await page.keyboard.press('n');
   await page.getByRole('textbox', { name: 'Branch name', exact: true }).fill('aardvark');
-  const hintOffset = await page.getByRole('button', { name: 'enter: run' }).evaluate((button) => {
-    const footer = button.closest('footer')!;
+  const runHint = page.getByRole('button', { name: 'enter: run', exact: true });
+  const hintOffset = await runHint.getByRole('img', { name: 'Enter', exact: true }).evaluate((key) => {
+    const footer = key.closest('footer')!;
     return (
-      button.getBoundingClientRect().left -
+      key.getBoundingClientRect().left -
       footer.getBoundingClientRect().left -
       parseFloat(getComputedStyle(footer).paddingLeft)
     );
