@@ -19,7 +19,7 @@ export const ROLE_LABELS: Record<SegmentRole, string> = {
   merge: 'Merge queue',
 };
 
-/** Legend order, which is also the order of the categorical colors. */
+/** Legend order. */
 export const ROLES: SegmentRole[] = [
   'blocked',
   'setup',

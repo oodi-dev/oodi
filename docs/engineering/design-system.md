@@ -599,11 +599,11 @@ mark changes, hollow columns mark reading or checks, and a center line
 marks waits. Only waits for the user use warning yellow. Unlit dots use
 the neutral text color. Center the rows in a 24px button.
 
-Cut steps and checks around waits after scaling. Keep the original tooltip
-and action on every part, and continuation arrows only at day boundaries.
-Leave a one-dot button for fully covered work. A gap separates neighbors.
-Steps too close to fit near their ticks stack. Use `TimelineHeader` for a
-sticky axis.
+After scaling, cut setup, steps, checks and the merge queue around waits.
+Keep the original tooltip and action on every part, and continuation arrows
+only at day boundaries. Split waits around one-dot buttons for fully covered
+work. A gap separates neighbors. Steps too close to fit near their ticks
+stack. Use `TimelineHeader` for a sticky axis.
 
 **Tabs.** `TabList` needs a `label`. Arrows, Home, and End move the focus, and
 Enter or Space opens the tab, as opening one can load or move things. Tab leaves

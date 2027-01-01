@@ -13,8 +13,7 @@ actions, saved state, and API types can change in any release.
 - The task timeline uses three rows of dots and shows waits in line with
   work. Yellow marks waits that need you. Usage limits share the neutral
   line with waits for tasks and task slots
-  ([T599](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A599-inline-timeline-waits)).
-
+  ([T599](https://github.com/oodi-dev/oodi/pull/774)).
 - In Tasks, Epics, Workspaces and Resources, a stronger tint shows which
   row the keyboard moves. The open epic tab and a detail shown on its own
   also show focus with a tint. Page sections keep outlines only in forced

@@ -741,9 +741,9 @@ test('continuations only reserve space inside their own bars', () => {
       { start: 1, end: 1 },
     ];
     const { bars } = timelineLayout(items, cols);
-    expect(bars[0].before).toBe(2);
-    expect(bars[0].after).toBe(2);
-    expect(bars[1].left).toBe(0);
+    expect(bars[0].left).toBe(0);
+    expect(bars[1].before).toBe(2);
+    expect(bars[1].after).toBe(2);
     expect(bars[2].left).toBe(cols - 1);
     for (const bar of bars) {
       expect(bar.right - bar.left - bar.before - bar.after).toBeGreaterThanOrEqual(1);
@@ -859,4 +859,46 @@ test('cut steps and checks at either edge, through overlapping waits and across 
   }
   const limit = { ...pause(0.4, 0.6), role: 'blocked' as const };
   expect(splitTimelineItems([work, limit]).filter(item => item.role === work.role)).toHaveLength(2);
+});
+
+function inlineBars(items: Parameters<typeof splitTimelineItems>[0]) {
+  const { bars, lanes } = timelineLayout(splitTimelineItems(items), 200);
+  expect(lanes).toBe(1);
+  bars.forEach(({ left, right, before, after }, i) => {
+    expect(right - left - before - after).toBeGreaterThanOrEqual(1);
+    if (i) expect(left).toBeGreaterThan(bars[i - 1].right);
+    expect(right).toBeLessThanOrEqual(200);
+  });
+  return bars;
+}
+
+test('a same-second wait precedes the work that starts or resumes at that tick', () => {
+  const step = { ...work, before: false, after: false };
+  expect(inlineBars([step, pause(0.5, 0.5)]).map(b => b.item.role)).toEqual(['implement', 'waiting', 'implement']);
+  expect(inlineBars([step, pause(0.1, 0.1)]).map(b => b.item.role)).toEqual(['waiting', 'implement']);
+});
+
+test('setup retries and merge queue interruptions stay inline', () => {
+  for (const role of ['setup', 'merge'] as const) {
+    expect(inlineBars([{ ...work, role }, pause(0.2, 0.8)]).map(b => b.item.role)).toEqual([role, 'waiting', role]);
+  }
+});
+
+test('a wait makes room for covered steps and instant or stopped rounds at their own ticks', () => {
+  for (const end of [0.3, 0.6]) {
+    const bars = inlineBars([pause(0.1, 0.9), { role: 'ci', label: 'CI', description: 'Checks', start: 0.3, end }]);
+    expect(bars.map(b => b.item.role)).toEqual(['waiting', 'ci', 'waiting']);
+    expect(bars[1].left).toBe(60);
+    expect(bars[1].right).toBe(61);
+    expect(bars[2].item.label).toBe('Wait, part 2');
+  }
+  const bars = inlineBars([{ ...work, end: 0.2 }, { ...work, start: 0.2, end: 0.3 }, pause(0.1, 0.5)]);
+  expect(bars.filter(b => b.item.role === 'implement').map(b => b.left)).toEqual([20, 40]);
+});
+
+test('a short wait next to midnight leaves room for both continuation arrows', () => {
+  for (const wait of [pause(0.004, 0.006), pause(0.994, 0.996), pause(0.001, 0.001), pause(0.999, 0.999)]) {
+    const bars = inlineBars([{ ...work, start: 0, end: 1 }, wait]);
+    expect(bars.map(b => [b.before, b.after])).toEqual([[2, 0], [0, 0], [0, 2]]);
+  }
 });
