@@ -182,6 +182,15 @@ try {
       ['Weekly', 'normal'],
     ],
   );
+  // Each agent's full-color logo is decorative beside its name.
+  for (const [agent, color] of [
+    ['Claude Code', '#D97757'],
+    ['Codex', '#7A9DFF'],
+  ]) {
+    const logo = page.locator(`[data-agent-limit-agent="${agent}"] svg[aria-hidden="true"]`);
+    assert.equal(await logo.count(), 1, `${agent} logo`);
+    assert((await logo.evaluate((svg) => svg.outerHTML)).includes(color), `${agent} logo color`);
+  }
   const session = page.locator('[data-agent-limit="Current session"]');
   assert.match(await session.innerText(), /20% used/);
   const reading = session.getByRole('progressbar', { name: 'Current session' });
