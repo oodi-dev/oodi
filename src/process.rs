@@ -6,6 +6,55 @@
 
 pub type Pid = i32;
 
+/// A shell at its prompt may still have background or suspended jobs.
+/// Keep the shells if we can't check.
+pub fn have_children(shells: &[u32]) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        list().is_none_or(|processes| {
+            processes
+                .iter()
+                .any(|(_, parent, _)| parent.is_some_and(|pid| shells.contains(&pid)))
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+        let Ok(mut system) = System::new() else {
+            return true;
+        };
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing().without_tasks(),
+        );
+        system.processes().is_empty()
+            || system
+                .processes()
+                .values()
+                .any(|p| p.parent().is_some_and(|pid| shells.contains(&pid.as_u32())))
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn threads_are_not_shell_children() {
+    // Other tests may spawn real children, so run this check in isolation.
+    const CHILD: &str = "OODI_TEST_SHELL_THREADS";
+    if std::env::var_os(CHILD).is_none() {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "process::threads_are_not_shell_children"])
+            .env(CHILD, "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    std::thread::spawn(|| assert!(!have_children(&[std::process::id()])))
+        .join()
+        .unwrap();
+}
+
 /// Process group of `pid`.
 #[cfg(unix)]
 pub fn group(pid: Pid) -> Option<Pid> {

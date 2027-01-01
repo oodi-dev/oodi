@@ -736,6 +736,10 @@ async fn act_inner(
                 })
             });
             planner::close(state, id, cleanup, force, closing).await?;
+            let mut mgr = state.write().await;
+            if super::drop_closed_session(&mut mgr, id).await {
+                crate::ws::control::broadcast_state(&mgr);
+            }
         }
         EpicAction::StartAll => start_all(state, id, planner).await?,
         EpicAction::CancelAll => cancel_all(state, id).await?,

@@ -618,6 +618,68 @@ pub(crate) fn restore_and_prune(
     });
 }
 
+/// After restoring both the sessions and any handed-off editor buffers.
+pub(crate) async fn drop_closed_sessions(mgr: &mut crate::session::manager::SessionManager) {
+    if mgr.epics.incomplete() {
+        return;
+    }
+    let ids: Vec<_> = mgr
+        .sessions
+        .iter()
+        .filter_map(|session| {
+            let crate::session::SessionOwner::Epic { id } = session.owner?;
+            Some(id)
+        })
+        .collect();
+    for id in ids {
+        drop_closed_session(mgr, id).await;
+    }
+}
+
+async fn drop_closed_session(
+    mgr: &mut crate::session::manager::SessionManager,
+    id: EpicId,
+) -> bool {
+    let owner = crate::session::SessionOwner::Epic { id };
+    let Some(session) = mgr.sessions.iter().find(|s| s.owner == Some(owner)) else {
+        return false;
+    };
+    // The epic may have reopened while its planner's workspace was cleaned up.
+    if mgr
+        .epics
+        .get(id)
+        .is_none_or(|e| e.state != EpicState::Closed)
+    {
+        return false;
+    }
+    let mut shells = Vec::new();
+    for pane in session.windows.iter().flat_map(|w| &w.panes) {
+        let pty = &pane.pty;
+        if pane.chat.is_some()
+            || mgr.popups.iter().any(|popup| popup.pane_id == pane.id)
+            || pty.runs_command()
+            // A finished pane handed off on upgrade retains only keep_open.
+            || (pty.keep_open() && pty.exited())
+            || (pty.child_alive() && pty.foreground_pgrp().is_none())
+            || pty.foreground_program().is_some()
+        {
+            return false;
+        }
+        if let Some(pid) = pty.shell_pid() {
+            shells.push(pid);
+        }
+    }
+    let Some(dir) = mgr.epics.dir(id) else {
+        return false;
+    };
+    if crate::native_editor::unsaved_in(&dir)
+        || (!shells.is_empty() && crate::process::have_children(&shells))
+    {
+        return false;
+    }
+    mgr.kill_owned_session(owner).await
+}
+
 /// Epic `id`'s folder in `root`.
 pub fn folder_of(root: &Path, id: EpicId) -> PathBuf {
     root.join(id.to_string())
