@@ -1,3 +1,4 @@
+import { KeyGlyph } from './KeyGlyph';
 import { cn } from './cn';
 import { keyCaps, keyText } from './keys';
 
@@ -25,18 +26,28 @@ const plain: Record<string, string> = {
   Tab: 'tab',
 };
 
+function hintCaps(keys: string) {
+  return keyCaps(keys).map(({ cap }) => plain[cap] ?? cap);
+}
+
 /** `ctrl+a` as `^a`. */
 export function chord(keys: string) {
-  return keyCaps(keys)
-    .map(({ cap }) => plain[cap] ?? cap)
-    .join('');
+  return hintCaps(keys).join('');
+}
+
+function Chord({ keys }: { keys: string }) {
+  return hintCaps(keys).map((cap, i) => <KeyGlyph key={i}>{cap}</KeyGlyph>);
 }
 
 /** The armed prefix or a next key in the navigation. */
 export function ArmedKey({ keys }: { keys: string }) {
   return (
-    <kbd role="img" aria-label={keyText(keys)} className="shrink-0 type-supporting font-mono font-semibold text-accent">
-      {chord(keys)}
+    <kbd
+      role="img"
+      aria-label={keyText(keys)}
+      className="inline-flex shrink-0 items-center type-supporting font-mono font-semibold text-accent"
+    >
+      <Chord keys={keys} />
     </kbd>
   );
 }
@@ -47,9 +58,12 @@ export function PlainKey({ keys, className }: { keys: string; className?: string
     <kbd
       role="img"
       aria-label={keyText(keys)}
-      className={cn('shrink-0 type-supporting font-mono text-secondary select-none', className)}
+      className={cn(
+        'inline-flex shrink-0 items-center type-supporting font-mono text-secondary select-none',
+        className,
+      )}
     >
-      {chord(keys)}
+      <Chord keys={keys} />
     </kbd>
   );
 }
@@ -69,9 +83,12 @@ export function KeyHint({ keys, label, disabled, onPress, expanded, controls, cl
             key={key}
             role="img"
             aria-label={keyText(key)}
-            className={cn('font-mono font-medium select-none', disabled ? 'text-disabled' : 'text-primary')}
+            className={cn(
+              'inline-flex min-h-lh items-center font-mono font-medium select-none',
+              disabled ? 'text-disabled' : 'text-primary',
+            )}
           >
-            {chord(key)}
+            <Chord keys={key} />
           </kbd>
         );
         return onPress ? (
@@ -85,7 +102,9 @@ export function KeyHint({ keys, label, disabled, onPress, expanded, controls, cl
             aria-controls={controls}
             className={cn(
               'flex flex-none items-center gap-1.5 rounded-sm py-0.5 enabled:cursor-pointer enabled:hover:veil-hover pointer-coarse:min-h-11',
-              !single && 'pointer-coarse:min-w-9 pointer-coarse:justify-center pointer-coarse:px-2',
+              single
+                ? 'pointer-fine:-mx-1 pointer-fine:px-1'
+                : 'pointer-fine:-mx-0.5 pointer-fine:px-0.5 pointer-coarse:min-w-9 pointer-coarse:justify-center pointer-coarse:px-2',
             )}
             onMouseDown={(event) => {
               event.preventDefault();

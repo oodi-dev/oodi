@@ -492,7 +492,19 @@ try {
         const heading = main.getByRole('heading', { name, exact: true }).first();
         const link = await heading.getByRole('link').getAttribute('href');
         assert.equal(new URL(link!, url).searchParams.get('entry'), name);
+        if (name === 'KeyCap') {
+          const enter = main.getByRole('img', { name: 'Enter', exact: true }).first();
+          assert.equal(await enter.locator('svg[aria-hidden="true"]').count(), 1);
+        }
         if (name === 'KeyHint') {
+          const arrows = main.getByRole('button', { name: /shift\+(up|down): group headings/ });
+          assert.equal(await arrows.getByRole('img', { name: 'Shift+Up' }).locator('svg').count(), 2);
+          assert(await arrows.evaluateAll(([up, down]) => {
+            const first = up.getBoundingClientRect();
+            const second = down.getBoundingClientRect();
+            const key = up.querySelector('kbd')!.getBoundingClientRect();
+            return first.right < second.left && key.left - first.left === 2 && first.right - key.right === 2;
+          }));
           const down = main.getByRole('button', { name: 'ctrl+d: scroll' });
           assert.equal(await down.textContent(), '^d');
           assert(await down.locator('kbd').evaluate((key) => {
@@ -504,6 +516,12 @@ try {
           assert.equal(await prefix.evaluate((key) => getComputedStyle(key).fontWeight), '600');
         }
         if (name === 'ViewerHints') {
+          const first = main.getByRole('button', { name: 'enter: open' });
+          assert(await first.evaluate(button => {
+            const { left, top, height } = button.getBoundingClientRect();
+            return button.querySelector('kbd')!.getBoundingClientRect().left - left === 4 &&
+              button.contains(document.elementFromPoint(left + 1, top + height / 2));
+          }), 'first hint has room for its hover background');
           const toggle = main.getByRole('button', { name: '?: all keys' });
           await toggle.click();
           assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
@@ -2364,6 +2382,14 @@ try {
     assert.equal(await size.getAttribute('aria-valuenow'), '14');
     await session.detach();
 
+    await visit('KeyHint');
+    const arrows = frame.getByRole('button', { name: /shift\+(up|down): group headings/ });
+    assert(await arrows.evaluateAll(([up, down]) => {
+      const first = up.getBoundingClientRect();
+      const second = down.getBoundingClientRect();
+      return first.height >= 44 && first.width >= 36 && first.right < second.left &&
+        up.querySelector('kbd')!.getBoundingClientRect().left - first.left >= 8;
+    }));
     await visit('Stepper');
     const steps = frame.getByRole('list', { name: 'Task T435 steps' });
     // Measure in document coordinates while the swipe is still coasting.

@@ -527,7 +527,7 @@ try {
           assert.equal(new Set(fit.hints.map((h) => h.row)).size, lines, fit.what);
           const row = dialog.locator('[data-go-to-hints]');
           const end = await row.evaluate((el) => el.getBoundingClientRect().right);
-          const close = await row.getByRole('button', { name: 'esc: close' }).boundingBox();
+          const close = await row.getByText('close', { exact: true }).boundingBox();
           assert(close && Math.abs(end - close.x - close.width) < 1, fit.what);
           assert(fit.helpCut <= 0 && fit.results >= 150, fit.what);
         }

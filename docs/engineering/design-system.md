@@ -319,6 +319,17 @@ buttons over content such as a terminal.
 - Buttons and badges keep their width beside text, which needs `lines` or a wrap.
   A long one beside other content takes `className="shrink"`.
 
+**Key symbols.** `KeyHint`, `PlainKey`, `ArmedKey` and `KeyCap` share
+`KeyGlyph` for line-centered Lucide symbols at 1em. Keep letters and words
+as text, including `^` for Control in hints. Use `keyText` for accessible names.
+The location bar reads `chord()` as text and draws its own dots.
+
+On fine pointers, a clickable hint extends 4px past its content on either
+side, or 2px per alternative when keys share a label. Negative margins
+preserve the spacing. Give clipping containers matching padding and negative
+margins, and measure available space inside the padding as in `ViewerHints`.
+Touch targets keep their own spacing.
+
 **Rows.** With `onClick` everything in a `ListRow` but `actions` is one button.
 The row's own controls go in `actions`, beside that button, so the row isn't
 clickable as a whole and no control is inside another. `meta` is for what isn't
