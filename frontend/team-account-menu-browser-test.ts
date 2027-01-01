@@ -286,26 +286,36 @@ try {
 
   await step('short windows keep the list its room', async () => {
     const body = nav(bob).locator('div:has(> .btm-nav-body)');
+    const layout = () =>
+      body.evaluate((el) => ({
+        room: el.clientHeight,
+        pinned: !el.contains(document.querySelector('[data-account-menu]')!),
+      }));
     for (const rail of [false, true]) {
       if (rail) await nav(bob).getByRole('button', { name: 'Collapse sidebar' }).click();
       for (const height of [900, 700, 560, 480, 400, 320]) {
         await bob.setViewportSize({ width: 1000, height });
         await settled(bob);
-        const { room, pinned } = await body.evaluate((el) => {
-          const account = document.querySelector('[data-account-menu]')!;
-          return { room: el.clientHeight, pinned: !el.contains(account) };
-        });
-        assert.equal(await trigger(bob).getByText(name, { exact: true }).isVisible(), !rail, 'the nav is collapsed or expanded');
         const at = `${rail ? 'rail' : 'expanded'} at ${height}px`;
-        assert(room >= (height === 320 && rail ? 88 : 120), `${at}: the list has ${room}px`);
-        if (height === 900) assert(pinned, `${at}: the avatar scrolls`);
-        // The rail's footer icons stack, so only it runs short of room.
-        if (height === 320 && rail) assert(!pinned, `${at}: the avatar takes the list's room`);
-        // Reachable either way.
-        await trigger(bob).scrollIntoViewIfNeeded();
+        const { room, pinned } = await layout();
+        assert.equal(await trigger(bob).getByText(name, { exact: true }).isVisible(), !rail, 'the nav is collapsed or expanded');
+        assert(room >= 120, `${at}: the list has ${room}px`);
+        assert(pinned, `${at}: the avatar scrolls`);
         assert(await trigger(bob).isVisible(), at);
       }
     }
+    // At 320px the extra Tailnet button takes the room needed to pin the avatar.
+    const tailnet = (enabled: boolean) =>
+      bob.evaluate(async (enabled) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().setTailscale(enabled ? { state: 'starting' } : null);
+      }, enabled);
+    await tailnet(true);
+    await settled(bob);
+    const { room, pinned } = await layout();
+    assert(room >= 120, `rail with Tailnet: the list has ${room}px`);
+    assert(!pinned, 'the avatar should scroll with the list when Tailnet is visible');
+    await trigger(bob).scrollIntoViewIfNeeded();
     await trigger(bob).click();
     const signOut = bob.getByRole('menuitem', { name: 'Sign out' });
     await signOut.scrollIntoViewIfNeeded();
@@ -313,6 +323,7 @@ try {
     const box = (await signOut.boundingBox())!;
     assert(box.y >= 0 && box.y + box.height <= 320, 'the menu fits a short window');
     await bob.keyboard.press('Escape');
+    await tailnet(false);
   });
 
   // The longest the server takes.
