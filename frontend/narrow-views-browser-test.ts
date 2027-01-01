@@ -490,7 +490,7 @@ try {
     await step('opening the drawer under the mouse keeps footer tooltips closed', async () => {
       const mouse = await browser.newPage({
         // Tall enough to show the drawer whole.
-        viewport: { width: 700, height: 710 }, storageState: await narrow.context().storageState(),
+        viewport: { width: 700, height: 750 }, storageState: await narrow.context().storageState(),
       });
       await mouse.goto(url + '/s/many');
       const sessionButton = mouse.getByRole('toolbar', { name: 'Terminal controls' })
