@@ -764,11 +764,13 @@ export class PaneTerminal {
 
   /** Lines above the bottom and of scrollback, or null at the bottom and on the alternate screen. */
   scrollPosition(): { above: number; total: number } | null {
-    const total = this.usingAltScreen() ? 0 : this.core.getScrollbackCount();
-    if (!total || this.isScrolledToBottom()) return null;
+    const history = this.usingAltScreen() ? 0 : this.core.getScrollbackCount();
+    if (!history || this.isScrolledToBottom()) return null;
     const cell = this.measureCell();
     if (!cell) return null;
     const el = this.element;
+    // A follower shorter than the grid also scrolls through the live rows it can't show.
+    const total = history + Math.max(0, Math.round(this.rows - el.clientHeight / cell.height));
     // The view is rarely a whole number of rows, so the top is less than `total` rows up.
     const above =
       el.scrollTop < 1 ? total : Math.round((el.scrollHeight - el.clientHeight - el.scrollTop) / cell.height);

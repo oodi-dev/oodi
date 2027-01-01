@@ -16,6 +16,7 @@ import { PaneWidget } from './PaneWidget';
 import { PaneSearch } from './PaneSearch';
 import { ScrollPosition } from './ScrollPosition';
 import { Button } from '../ui/Button';
+import { cn } from '../ui/cn';
 import { isKeyboardOpen } from '../ui/keyboard';
 import { sessionMenuOpen } from '../lib/location';
 import { PHONE_QUERY } from '../lib/touch';
@@ -403,8 +404,13 @@ export function TerminalPane({
         {clipped && rendering && initialReplayRendered && !phone && !onePane && (
           // Another viewer sized the PTY larger than this pane, so it's clipped.
           // One-pane mode claims instead (`autoClaim`).
-          // Touchscreens show it at the top, clear of the key bar.
-          <div className="absolute bottom-3 left-1/2 z-25 -translate-x-1/2 pointer-coarse:top-3 pointer-coarse:bottom-auto">
+          // Touchscreens show it at the top, clear of the key bar and the corner strip.
+          <div
+            className={cn(
+              'absolute bottom-3 left-1/2 z-25 -translate-x-1/2 pointer-coarse:bottom-auto',
+              showTitle ? 'pointer-coarse:top-3' : 'pointer-coarse:top-6',
+            )}
+          >
             <Button
               variant="floating"
               size="sm"
@@ -440,6 +446,7 @@ export function TerminalPane({
         )}
         {latexOpen && (
           <LatexOverlay
+            belowCorner={!showTitle && !phone}
             theme={config?.theme ?? null}
             termFont={termFont}
             matches={latexMatches}

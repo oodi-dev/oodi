@@ -216,9 +216,10 @@ fonts before measuring, including for mirrors. Recheck measurement when bumping
 Scrollback scrolls natively (`scrollTop` on the element), without a scroll bar.
 While it is scrolled up, `ScrollPosition` shows `PaneTerminal.scrollPosition()`:
 lines above the bottom / lines of scrollback. Clicking it goes to the bottom and
-leaves the focus alone. It updates on scrolls and after renders by writing its
-own text, so React renders only when it appears or goes. Keep it that way: both
-run every frame. It is in the pane's corner strip or title bar and a popup's
+leaves the focus alone. It updates on scrolls, after renders and as its height
+changes by writing its own text, so React renders only when it appears or goes.
+Keep it that way: scrolls and renders run every frame. A follower shorter than
+the grid also counts the live rows it has to scroll through. It is in the pane's corner strip or title bar and a popup's
 header, where it covers no output and can't resize the grid. Only a task's
 terminal, which has neither, shows it over the end of the first row. It is
 absent on the alternate screen, on phones, which have few buttons and where

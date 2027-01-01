@@ -36,9 +36,13 @@ export function ScrollPosition({ term, variant, className }: Props) {
     update();
     const offScroll = term.onScroll(update);
     const offRender = term.onRender(update);
+    // A height change within a row neither scrolls nor renders.
+    const observer = new ResizeObserver(update);
+    observer.observe(term.element);
     return () => {
       offScroll();
       offRender();
+      observer.disconnect();
     };
   }, [term, phone, shown]);
 
@@ -52,7 +56,8 @@ export function ScrollPosition({ term, variant, className }: Props) {
       aria-label={LABEL}
       tooltip={LABEL}
       icon={<ArrowDown aria-hidden className="size-3" />}
-      className={cn('pointer-events-auto min-w-0 shrink!', className)}
+      // Fixed, as touch type is taller than the pane's corner strip.
+      className={cn('h-5 pointer-events-auto min-w-0 shrink!', className)}
       // The terminal, or its search, keeps the focus.
       onMouseDown={(event) => event.preventDefault()}
       onClick={(event) => {

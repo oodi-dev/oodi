@@ -274,6 +274,31 @@ for (const engine of engines) {
       await page.emulateMedia({ forcedColors: null });
     });
 
+    await step(name('follows a height change within one row'), async () => {
+      const height = (px: number) =>
+        page.evaluate((px) => {
+          const term = window.terminal;
+          term.element.style.height = `${term.rows * term.measureCell()!.height + px}px`;
+        }, px);
+      const rows = () => page.evaluate(() => [window.terminal.rows, window.terminal.rowCount]);
+      // No output, scrolling or rendering follows the change.
+      await height(20);
+      await page.evaluate(() => window.terminal.scrollToBottom());
+      await position.waitFor({ state: 'detached' });
+      await settled(page);
+      const before = await rows();
+      await height(1);
+      await shows('^1 / ');
+      await scrollUp(page, 50);
+      await shows('^50 / ');
+      await height(20);
+      await shows('^49 / ');
+      assert.deepEqual(await rows(), before);
+      await page.evaluate(() => (window.terminal.element.style.height = ''));
+      await position.click();
+      await position.waitFor({ state: 'detached' });
+    });
+
     await step(name('leaves phones uncluttered'), async () => {
       const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
       const phone = await context.newPage();
@@ -285,6 +310,104 @@ for (const engine of engines) {
       assert(await phone.evaluate(() => window.terminal.scrollPosition()!.above > 0));
       assert.equal(await phone.locator('[data-scroll-position]').count(), 0);
       await context.close();
+    });
+
+    await step(name('stays in the strip, clear of controls, in split touch panes'), async () => {
+      const split = async (count: number) => {
+        await page.keyboard.press('Control+a');
+        await page.keyboard.press('%');
+        await poll(async () => (await page.locator('[data-pane-id]:visible').count()) === count);
+        await settled(page);
+      };
+      await page.setViewportSize({ width: 1600, height: 1300 });
+      await input.focus();
+      await split(2);
+      const context = await browser.newContext({ viewport: { width: 820, height: 600 }, hasTouch: true });
+      const tablet = await context.newPage();
+      await signIn(tablet, page.url());
+      await useTerminal(tablet, id);
+      assert(await tablet.evaluate(() => matchMedia('(pointer: coarse)').matches));
+      // Typing on the desktop takes the size, so the tablet's pane is clipped.
+      await pane.locator('[data-pane-terminal]').click();
+      await page.keyboard.press('Shift');
+      const desktopSize = await size();
+      await waitForAsync(
+        tablet,
+        ([cols, rows]) => window.terminal.cols === cols && window.terminal.rows === rows,
+        desktopSize,
+      );
+      await settled(tablet);
+      const shown = tablet.locator(`[data-pane-id="${id}"]`);
+      const button = shown.getByRole('button', { name: NAME });
+      const clear = async (what: string, other?: Locator) => {
+        await settled(tablet);
+        const [box, strip] = [(await button.boundingBox())!, (await shown.boundingBox())!];
+        assert(
+          box.y >= strip.y && box.y + box.height <= strip.y + 24 && box.x >= strip.x,
+          `${what}: it leaves the strip: ${JSON.stringify({ box, strip })}`,
+        );
+        assert(!(await overlaps(button, shown.locator('[data-pane-terminal]'))), `${what}: it covers output`);
+        if (other) assert(!(await overlaps(button, other)), `${what}: they overlap`);
+      };
+      const count = async () => (await button.innerText()).split('/').map((n) => Number(n.replace(/\D/g, '')));
+
+      // Every row scrolled counts, from the top on, including the live rows that are cut off.
+      await tablet.evaluate(() => (window.terminal.element.scrollTop = 0));
+      await button.waitFor();
+      await settled(tablet);
+      const [top, total] = await count();
+      assert.equal(top, total);
+      assert(total > (await lines(tablet)), 'the grid is not clipped');
+      await tablet.evaluate(() => (window.terminal.element.scrollTop = 10 * window.terminal.measureCell()!.height));
+      await poll(async () => Math.abs((await count())[0] - (total - 10)) <= 1, { message: 'the count stuck at the top' });
+      await scrollUp(tablet, 5);
+      await poll(async () => (await count())[0] === 5, { message: 'the count is wrong near the bottom' });
+      await scrollUp(tablet, 1240);
+      const fit = shown.getByRole('button', { name: 'Fit to this screen' });
+      await fit.waitFor();
+      await clear('clipped', fit);
+      if (shots) await tablet.screenshot({ path: path.join(shots, `${engine.name()}-clipped.png`) });
+      await fit.tap();
+      await fit.waitFor({ state: 'detached' });
+
+      await tablet.setViewportSize({ width: 820, height: 900 });
+      for (const panes of [2, 3]) {
+        if (panes === 3) {
+          await input.focus();
+          await split(3);
+          // On touch, wterm goes to the bottom as the pane takes the focus. Have that behind us.
+          await shown.locator('[data-pane-terminal]').tap();
+          await waitForAsync(tablet, () => window.terminal.element.contains(document.activeElement));
+        }
+        await settled(tablet);
+        await scrollUp(tablet, 1240);
+        await button.waitFor();
+        await tablet.evaluate(async (id) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.getState().toggleLatex(id);
+        }, id);
+        const close = shown.getByRole('button', { name: 'Close LaTeX overlay' });
+        await close.waitFor();
+        await clear(`LaTeX in ${panes} panes`, close.locator('xpath=../..'));
+        if (shots) await tablet.screenshot({ path: path.join(shots, `${engine.name()}-latex-${panes}.png`) });
+        await close.tap();
+        await tablet.evaluate(async (id) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.getState().setSearchPaneId(id);
+        }, id);
+        const search = shown.locator('[data-pane-search]');
+        await search.waitFor();
+        await clear(`search in ${panes} panes`, search);
+        await search.getByRole('button', { name: 'Close search' }).tap();
+      }
+      await context.close();
+      // One pane again, for the next engine.
+      const ids = await page
+        .locator('[data-pane-id]:visible')
+        .evaluateAll((panes) => panes.map((el) => (el as HTMLElement).dataset.paneId));
+      for (const other of ids.filter((other) => other !== id))
+        await page.request.post(`${url}/api/panes/${other}/input`, { headers, data: { text: 'exit\r' } });
+      await poll(async () => (await page.locator('[data-pane-id]:visible').count()) === 1);
     });
   } finally {
     await browser.close();

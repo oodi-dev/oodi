@@ -1,9 +1,11 @@
 import { chromePalette } from '../lib/chrome-colors';
+import { cn } from '../ui/cn';
 import { withAlpha } from '../ui/color';
 import type { PaneLatexMatch } from '../lib/latexScan';
 import type { Theme } from '../state/types';
 
 interface Props {
+  belowCorner?: boolean;
   theme: Theme | null;
   termFont: number;
   matches: PaneLatexMatch[];
@@ -13,14 +15,14 @@ interface Props {
 }
 
 /** Side panel listing the on-screen formulas of one pane, rendered by KaTeX. */
-export function LatexOverlay({ theme, termFont, matches, onHover, onClose }: Props) {
+export function LatexOverlay({ belowCorner, theme, termFont, matches, onHover, onClose }: Props) {
   const c = chromePalette(theme);
   return (
     <div
       // Keep keyboard focus in the terminal.
       onMouseDown={(e) => e.preventDefault()}
       onMouseLeave={() => onHover(null)}
-      className="absolute inset-y-2 right-2 z-5 flex flex-col overflow-hidden"
+      className={cn('absolute right-2 bottom-2 z-5 flex flex-col overflow-hidden', belowCorner ? 'top-6' : 'top-2')}
       style={{
         width: 'min(460px, 48%)',
         background: withAlpha(c.panelBg, 0.95),
