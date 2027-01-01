@@ -672,29 +672,30 @@ applies to both. Select a row to open its task. The page remembers your
 choice for each browser tab. A task's details show its own row above its
 steps; select a step's bar there to go to that step.
 
-Read the rows of dots from top to bottom. The legend shows the patterns
-used on the current timeline.
+Each bar has three rows of dots. A wait interrupts the bar on the same
+line. Select either part to go to the same step. The legend shows the
+patterns used on the current timeline.
 
-| Dot pattern | Meaning |
-| --- | --- |
-| Two rows with one empty row between them | Waiting on tasks that must merge first, or for a [task slot](#limiting-active-tasks) |
-| One row | Setup before the first step |
-| Three rows together at the top | Planning |
-| All five rows | Implementing or research |
-| Three evenly spaced rows | Reviewing |
-| Two pairs of rows with a gap in the middle | Fixing or revising |
-| Top and bottom rows only | CI checks for the pull request |
-| Two rows together above the work | Waiting on you or for a [usage limit](#usage-limits) to reset |
-| Two rows at the top and one at the bottom | Merge queue, from the merge request until the merge |
+| Lit rows | Color | Meaning |
+| --- | --- | --- |
+| Middle | Neutral | Waiting on tasks or limits |
+| All three | Neutral | Setup before the first step |
+| Top and bottom | Blue | Planning |
+| All three | Blue | Implementing or research |
+| Top and bottom | Purple | Reviewing |
+| All three | Green | Fixing or revising |
+| Top and bottom | Cyan | CI checks for the pull request |
+| Middle | Yellow | Waiting on you |
+| Top and bottom | Neutral | Merge queue, from the merge request until the merge |
 
 A dimmer pattern marks an attempt stopped by restarting the step. An arrow
 at either end of a bar means it continues into the previous or next day.
 
 Hover over or focus a bar to see its step, agent and model, start and end,
 duration, tokens, cost when known, tool calls, and the first line of its
-report. A Waiting on tasks bar names the tasks it waited for, or says that it
-waited for a [task slot](#limiting-active-tasks); while the task still waits,
-its bar grows.
+report. A neutral line names the tasks it waited for or shows a wait
+for a [task slot](#limiting-active-tasks) or a [usage limit](#usage-limits)
+to reset. The line grows while the task waits.
 
 Idle time can hide the work: a task that waited overnight for its merge would
 squash its steps into a sliver. **Active time**, the default for all tasks,

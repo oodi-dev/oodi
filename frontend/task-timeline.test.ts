@@ -1,6 +1,6 @@
 // Run with `just test-frontend` (bun test).
 import { expect, test } from 'bun:test';
-import { timelineLayout } from './src/ui/timelineLayout';
+import { splitTimelineItems, timelineLayout } from './src/ui/timelineLayout';
 import type { StepView as Step, TaskView as Task, Workspace } from './src/generated/protocol';
 import { emptySpec, matchesTaskFilter } from './src/lib/tasks';
 import {
@@ -149,14 +149,14 @@ test('a merged task: setup, attempts, waits, checks, and the merge queue', () =>
     merge_duration: 300,
   });
   const segments = taskSegments(merged, 5000);
-  expect(segments.map((s) => [s.role, s.start, s.end, s.faded, s.overlay])).toEqual([
-    ['setup', 0, 10, false, false],
-    ['implement', 10, 15, true, false],
-    ['implement', 20, 200, false, false],
-    ['review', 200, 400, false, false],
-    ['waiting', 250, 300, false, true],
-    ['ci', 400, 500, false, false],
-    ['merge', 600, 900, false, false],
+  expect(segments.map((s) => [s.role, s.start, s.end, s.faded])).toEqual([
+    ['setup', 0, 10, false],
+    ['implement', 10, 15, true],
+    ['implement', 20, 200, false],
+    ['review', 200, 400, false],
+    ['waiting', 250, 300, false],
+    ['ci', 400, 500, false],
+    ['merge', 600, 900, false],
   ]);
   // The current attempt's usage leaves out the restarted one's.
   expect(segments[2].usage?.input_tokens).toBe(200);
@@ -810,4 +810,53 @@ test('a wait for a slot is drawn as one for other tasks, with setup after it', (
   });
   expect(roles(fixes)[0]).toEqual(['setup', 0, 5, false]);
   expect(roles(fixes).at(-1)).toEqual(['blocked', 30, 50, false]);
+});
+
+test('usage limits interrupt work like questions but share the neutral wait legend', () => {
+  const wait = { since: 100, until: 7100, reason: 'usage_limit' as const };
+  for (const inStep of [true, false]) {
+    const segments = taskSegments(task({
+      steps: [step({ started_at: 0, ended_at: 7200, waits: inStep ? [wait] : [] })],
+      waits: inStep ? [] : [wait],
+    }), 7200);
+    const limit = segments.find(s => s.wait)!;
+    expect(limit.role).toBe('blocked');
+    expect(segmentName(limit)).toBe('Waiting on a usage limit');
+    expect(timeScale(segments, 'active').breaks.map(b => [b.start, b.end])).toEqual([[100, 7100]]);
+    expect(timeScale(segments, 'wall').breaks).toEqual([]);
+  }
+});
+
+const work = { role: 'implement', label: 'Implement step', description: 'whole step', start: 0.1, end: 0.9,
+  before: true, after: true, faded: true, step: 2, onClick: () => {} } as const;
+const pause = (start: number, end: number) => ({ role: 'waiting' as const, start, end, label: 'Wait', description: '' });
+
+test('short waits share the lane and preserve both step targets and only outer arrows', () => {
+  const items = splitTimelineItems([work, pause(0.5, 0.5001)]);
+  const { bars, lanes } = timelineLayout(items, 100);
+  expect(lanes).toBe(1);
+  const [first, wait, last] = bars;
+  expect(first.item).toEqual({ ...work, end: 0.5, after: false });
+  expect(last.item).toEqual({ ...work, start: 0.5001, before: false, label: 'Implement step, part 2' });
+  expect(wait.right - wait.left).toBe(1);
+  expect(first.right).toBeLessThan(wait.left);
+  expect(wait.right).toBeLessThan(last.left);
+  expect(work.end).toBe(0.9);
+});
+
+test('cut steps and checks at either edge, through overlapping waits and across complete coverage', () => {
+  for (const role of ['implement', 'ci'] as const) {
+    const parts = (...waits: ReturnType<typeof pause>[]) =>
+      splitTimelineItems([{ ...work, role }, ...waits]).filter(item => item.role === role)
+        .map(item => [item.start, item.end, item.before, item.after]);
+    expect(parts(pause(0, 0.2))).toEqual([[0.2, 0.9, false, true]]);
+    expect(parts(pause(0.8, 1))).toEqual([[0.1, 0.8, true, false]]);
+    expect(parts(pause(0.4, 1), pause(0, 0.4))).toEqual([[0.1, 0.1, false, false]]);
+    expect(parts(pause(0.9, 1), pause(0, 0.1))).toEqual([[0.1, 0.9, true, true]]);
+    expect(parts(pause(0.7, 0.8), pause(0.3, 0.6), pause(0.2, 0.4))).toEqual([
+      [0.1, 0.2, true, false], [0.6, 0.7, false, false], [0.8, 0.9, false, true],
+    ]);
+  }
+  const limit = { ...pause(0.4, 0.6), role: 'blocked' as const };
+  expect(splitTimelineItems([work, limit]).filter(item => item.role === work.role)).toHaveLength(2);
 });

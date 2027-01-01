@@ -1324,21 +1324,19 @@ try {
       return color;
     });
     /** Every column has all rows once, either lit or unlit, and the same ones lit as the others. */
-    const checkPlots = (plots: Awaited<ReturnType<typeof read>>, wait: number[]) => plots.forEach((plot, i) => {
+    const checkPlots = (plots: Awaited<ReturnType<typeof read>>) => plots.forEach((plot, i) => {
       const { cols, rows, lit, unlit, look } = plot;
-      assert.equal(rows, wait.includes(i) ? 2 : 5, `rows of plot ${i}`);
+      assert.equal(rows, 3, `rows of plot ${i}`);
       const all = Array.from({ length: cols * rows }, (_, i) => `${Math.floor(i / rows)} ${i % rows}`);
       assert.deepEqual([...lit, ...unlit].sort(), all.sort(), `plot ${i}`);
       const first = lit.filter(dot => dot.startsWith('0 ')).length;
       assert(first > 0 && lit.length === first * cols, `lit rows of plot ${i}`);
-      if (wait.includes(i)) assert.equal(unlit.length, 0);
       if (unlit.length) assert.deepEqual(look, [neutral, '0.13'], `unlit dots of plot ${i}`);
     });
     const legends = await read(legend);
-    checkPlots(legends, [10]);
-    const patterns = legends.map(({ lit }) => lit.join());
-    assert.equal(patterns.length, 12);
-    assert.equal(new Set(patterns).size, 9, 'only research, revise and the restart sample repeat a pattern');
+    checkPlots(legends);
+    const patterns = legends.map(({ lit }) => lit.filter(dot => dot.startsWith('0 ')).map(dot => dot.at(-1)).join(''));
+    assert.deepEqual(patterns, ['1', '012', '02', '012', '012', '02', '012', '012', '02', '02', '1', '012']);
     const arrows = main.getByRole('group', { name: 'Delivery' }).locator('[data-timeline-continues]');
     assert.equal(await arrows.count(), 2);
     for (const arrow of await arrows.all()) {
@@ -1352,12 +1350,17 @@ try {
     const short = main.getByRole('group', { name: 'Short steps' }).getByRole('button');
     assert.equal(await short.count(), 6);
     const steps = await read(short.locator('svg[aria-hidden="true"]'));
-    checkPlots(steps, []);
+    checkPlots(steps);
     assert(steps.filter(({ cols }) => cols === 1).length >= 2, 'steps of one column');
-    const delivery = main.getByRole('group', { name: 'Delivery' }).locator('button svg[viewBox$=" 15"], button svg[viewBox$=" 6"]');
-    const bars = await read(delivery);
-    assert.equal(bars.filter(({ rows }) => rows === 2).length, 1, 'the wait');
-    checkPlots(bars, [bars.findIndex(({ rows }) => rows === 2)]);
+    const delivery = main.getByRole('group', { name: 'Delivery' });
+    const bars = await read(delivery.locator('button svg[viewBox$=" 9"]'));
+    assert.equal(bars.length, 10);
+    checkPlots(bars);
+    for (const row of [delivery, main.getByRole('group', { name: 'Report', exact: true })]) {
+      assert.equal((await row.boundingBox())!.height, 24);
+    }
+    await delivery.getByRole('button', { name: 'Implementing, part 2' }).hover();
+    await body.getByRole('tooltip').filter({ hasText: '9:34 – 10:17' }).waitFor();
     const boxes = await short.evaluateAll(buttons => buttons.map(button => {
       const { left, right } = button.getBoundingClientRect();
       return { left, right, dots: button.querySelector('svg[aria-hidden="true"] path[data-level="lit"]')?.getAttribute('d') };
@@ -1366,7 +1369,7 @@ try {
       assert(dots && right > left);
       if (i) assert(left > boxes[i - 1].right);
     });
-    const wait = main.getByRole('button', { name: 'Waiting on you' });
+    const wait = delivery.getByRole('button', { name: 'Waiting on you' });
     await wait.hover();
     await body.getByRole('tooltip').filter({ hasText: '9:51 – 10:03' }).waitFor();
     await page.mouse.move(0, 0);

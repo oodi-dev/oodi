@@ -1,3 +1,37 @@
+import type { TimelineItem } from './Timeline';
+
+/** Cut only the plotted spans. Each button still describes and opens the whole step. */
+export function splitTimelineItems(items: TimelineItem[]): TimelineItem[] {
+  const isWait = (item: TimelineItem) => item.role === 'waiting' || item.role === 'blocked';
+  const waits = items.filter(isWait).sort((a, b) => a.start - b.start);
+  if (!waits.length) return items;
+  return items.flatMap((item) => {
+    if (isWait(item) || item.role === 'setup' || item.role === 'merge' || item.start === item.end) return [item];
+    const parts: TimelineItem[] = [];
+    let start = item.start;
+    const add = (end: number) => {
+      parts.push({
+        ...item,
+        start,
+        end,
+        before: start === item.start && item.before,
+        after: end === item.end && item.after,
+        label: parts.length ? `${item.label}, part ${parts.length + 1}` : item.label,
+      });
+    };
+    for (const wait of waits) {
+      if (wait.start >= item.end) break;
+      if (wait.end <= start) continue;
+      if (wait.start > start) add(wait.start);
+      start = wait.end;
+    }
+    if (start < item.end) add(item.end);
+    // Keep a one-dot target when waits cover the entire visible interval.
+    if (!parts.length) return [{ ...item, end: item.start, before: false, after: false }];
+    return parts;
+  });
+}
+
 interface Span {
   start: number;
   end: number;

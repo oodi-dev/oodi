@@ -1,20 +1,23 @@
 import { memo, useLayoutEffect, useState, type ReactNode, type Ref } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { dotPath, dotStroke, PITCH, UNLIT, type Dot } from './dots';
-import { timelineLayout } from './timelineLayout';
+import { splitTimelineItems, timelineLayout } from './timelineLayout';
 import { Text } from './Text';
 import { Tooltip } from './Tooltip';
 
+const solid = [1, 1, 1];
+const hollow = [1, 0, 1];
+const line = [0, 1, 0];
 const patterns = {
-  plan: ['text-(color:--color-data-categorical-purple)', [0, 1, 2]],
-  implement: ['text-(color:--color-data-categorical-blue)', [0, 1, 2, 3, 4]],
-  review: ['text-(color:--color-data-categorical-orange)', [0, 2, 4]],
-  fix: ['text-(color:--color-data-categorical-green)', [0, 1, 3, 4]],
-  setup: ['text-secondary', [2]],
-  ci: ['text-(color:--color-data-categorical-cyan)', [0, 4]],
-  merge: ['text-secondary', [0, 1, 4]],
-  blocked: ['text-secondary', [1, 3]],
-  waiting: ['text-primary', [0, 1]],
+  plan: ['text-(color:--color-data-categorical-blue)', hollow],
+  implement: ['text-(color:--color-data-categorical-blue)', solid],
+  review: ['text-(color:--color-data-categorical-purple)', hollow],
+  fix: ['text-(color:--color-data-categorical-green)', solid],
+  setup: ['text-secondary', solid],
+  ci: ['text-(color:--color-data-categorical-cyan)', hollow],
+  merge: ['text-secondary', hollow],
+  blocked: ['text-secondary', line],
+  waiting: ['text-warning', line],
 } as const;
 type TimelineRole = keyof typeof patterns | 'research' | 'revise';
 
@@ -34,7 +37,6 @@ export interface TimelineItem {
   description: string;
   details?: ReactNode;
   faded?: boolean;
-  overlay?: boolean;
   before?: boolean;
   after?: boolean;
   step?: number;
@@ -89,13 +91,10 @@ export function TimelineHeader({ children }: { children?: ReactNode }) {
 const Plot = memo(function Plot({ role, cols, faded }: { role: TimelineRole; cols: number; faded?: boolean }) {
   const pattern = role === 'research' ? 'implement' : role === 'revise' ? 'fix' : role;
   const [color, rows] = patterns[pattern];
-  // A wait has only its own two rows, in a band above the steps.
-  const count = pattern === 'waiting' ? 2 : 5;
   const lit: Dot[] = [];
   const unlit: Dot[] = [];
-  for (let x = 0; x < cols; x++)
-    for (let y = 0; y < count; y++) ((rows as readonly number[]).includes(y) ? lit : unlit).push([x, y]);
-  const height = count * PITCH;
+  for (let x = 0; x < cols; x++) for (let y = 0; y < rows.length; y++) (rows[y] ? lit : unlit).push([x, y]);
+  const height = rows.length * PITCH;
   return (
     <svg
       aria-hidden
@@ -167,7 +166,6 @@ function Bar({
         data-timeline-segment={item.role}
         data-timeline-step={item.step}
         data-faded={item.faded || undefined}
-        data-overlay={item.overlay || undefined}
         data-continues-before={item.before || undefined}
         data-continues-after={item.after || undefined}
         style={{ left: `${(left / cols) * 100}%`, width: `${((right - left) / cols) * 100}%`, top, height }}
@@ -215,20 +213,12 @@ export function TimelineTrack({
   breaks?: { at: number; width: number }[];
 }) {
   const cols = Math.max(1, Math.round(width / PITCH));
-  const work = timelineLayout(
-    items.filter((item) => !item.overlay),
-    cols,
-  );
-  const waits = timelineLayout(
-    items.filter((item) => item.overlay),
-    cols,
-  );
+  const { bars, lanes } = timelineLayout(splitTimelineItems(items), cols);
   const height = 8 * PITCH;
-  const offset = waits.lanes * height;
   return (
     <div
       className="relative w-full"
-      style={{ height: offset + work.lanes * height }}
+      style={{ height: lanes * height }}
       role="group"
       aria-label={label}
       data-timeline-track={id ?? ''}
@@ -250,10 +240,7 @@ export function TimelineTrack({
           style={{ left: `min(100% - var(--border-width), ${at * 100}%)` }}
         />
       ))}
-      {work.bars.map((bar, i) => (
-        <Bar key={i} {...bar} cols={cols} top={offset + bar.lane * height} height={height} />
-      ))}
-      {waits.bars.map((bar, i) => (
+      {bars.map((bar, i) => (
         <Bar key={i} {...bar} cols={cols} top={bar.lane * height} height={height} />
       ))}
     </div>
