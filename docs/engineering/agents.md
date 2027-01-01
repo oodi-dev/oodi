@@ -235,8 +235,8 @@ MCP across callers with fake logins.
 Each parser sets the limit's `type` from the scope or duration. Model scopes
 take precedence over time windows. Antigravity groups use the window.
 Grok's weekly period uses `weekly`. Its other periods and Copilot's monthly
-allowance use `other`. The `cli` field identifies the agent. The app shows
-neither. They are for scripts and MCP clients.
+allowance use `other`. The app doesn't show it: it is for scripts and MCP
+clients. The `cli` field identifies the agent and selects its logo on Usage.
 
 `useAgentLimits` shares one poller and the latest reply between its readers.
 It checks once a minute while Usage shows in a visible tab, and nothing else
