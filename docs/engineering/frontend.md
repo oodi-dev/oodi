@@ -1055,7 +1055,9 @@ It mounts read-only `mirror=1` thumbnails across sessions up to
 `window-grid-count`, starting with the most recently viewed windows.
 After the first visit, keep the grid mounted with its mirrors streaming
 but painting paused. Only the visible grid registers keys and takes focus.
-Each visit reads the window order again and selects the last session's active window. The page stays visible
+Each visit reads the window order again and selects the last session's
+active window. Reserve the last slot for it if another tab pushed it past
+the limit in the shared history. The page stays visible
 until the switch succeeds so the previous window and its popups don't flash.
 Esc returns to the last window. `rememberPageRoute` skips this page so it
 never replaces the toggle destination or startup page.

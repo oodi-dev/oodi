@@ -29,7 +29,7 @@ interface Entry {
  * The N most recently viewed windows, most recent first. Windows not yet
  * viewed fill the rest in session/window order, so a fresh tab has some.
  */
-function buildEntries(allSessions: SessionState[], limit: number, order: string[]): Entry[] {
+function buildEntries(allSessions: SessionState[], limit: number, { order, last }: Visit): Entry[] {
   const byWindowId = new Map<string, Entry>();
   for (const sess of allSessions) {
     sess.windows.forEach((win, windowIndex) => {
@@ -52,7 +52,11 @@ function buildEntries(allSessions: SessionState[], limit: number, order: string[
       seen.add(id);
     }
   }
-  return ordered.slice(0, Math.max(1, limit));
+  const entries = ordered.slice(0, Math.max(1, limit));
+  // Other tabs share the history and can push this tab's last window past the limit.
+  const current = last && byWindowId.get(last);
+  if (current && !entries.includes(current)) entries[entries.length - 1] = current;
+  return entries;
 }
 
 /** The selected tile: its window, followed while shown, and its last slot. */
@@ -69,9 +73,14 @@ function resolveSelection(sel: Selection, entries: Entry[]): Selection {
   return idx === sel.idx && windowId === sel.windowId ? sel : { windowId, idx };
 }
 
-function initialSelection(sessions: SessionState[]): Selection {
+interface Visit {
+  order: string[];
+  last: string | null;
+}
+
+function startVisit(sessions: SessionState[]): Visit {
   const session = lastSession(sessions);
-  return { windowId: session?.windows[session.active_window]?.id ?? null, idx: 0 };
+  return { order: getWindowMruOrder(), last: session?.windows[session.active_window]?.id ?? null };
 }
 
 export function RecentWindows({ shown, request }: { shown: boolean; request: ControlRequest }) {
@@ -80,16 +89,17 @@ export function RecentWindows({ shown, request }: { shown: boolean; request: Con
   const navigate = useNavigate();
   const limit = getWindowGridCount(config);
   // Read the visit order again even if the session snapshot hasn't changed.
-  const [order, setOrder] = useState(getWindowMruOrder);
-  const entries = useMemo(() => buildEntries(allSessions, limit, order), [allSessions, limit, order]);
-  const [selection, setSelection] = useState(() => initialSelection(allSessions));
+  const [visit, setVisit] = useState(() => startVisit(allSessions));
+  const entries = useMemo(() => buildEntries(allSessions, limit, visit), [allSessions, limit, visit]);
+  const [selection, setSelection] = useState<Selection>({ windowId: visit.last, idx: 0 });
   const [wasShown, setWasShown] = useState(shown);
   const resolved = resolveSelection(selection, entries);
   if (wasShown !== shown) {
     setWasShown(shown);
     if (shown) {
-      setOrder(getWindowMruOrder());
-      setSelection(initialSelection(allSessions));
+      const next = startVisit(allSessions);
+      setVisit(next);
+      setSelection({ windowId: next.last, idx: 0 });
     }
   } else if (shown && resolved !== selection) setSelection(resolved);
 

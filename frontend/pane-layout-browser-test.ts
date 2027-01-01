@@ -1032,6 +1032,26 @@ try {
   await recentWindows.locator('[data-recent-window]').nth(9).waitFor();
   assert.deepEqual(await recentWindows.locator('kbd').allTextContents(), ['1','2','3','4','5','6','7','8','9']);
 
+  await page.keyboard.press('Escape');
+  await terminalFocused();
+  await setGridCount(1);
+  await waitForAsync(page, async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().config.window_grid_count === 1;
+  });
+  const last = (await shown()).windowId;
+  // Another tab can move a different window ahead of this tab's last window.
+  await page.evaluate(async (last) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const other = useStore.getState().allSessions[0].windows.find((w: { id: string }) => w.id !== last);
+    localStorage.setItem('oodi-window-mru', JSON.stringify([other.id, last]));
+  }, last);
+  await toggle();
+  await recentWindows.waitFor();
+  await settled();
+  assert.deepEqual(await tiles(), { ids: [last], selected: 0 });
+  console.log('PASS the last window stays selected when another tab changes the order');
+
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();
