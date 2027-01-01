@@ -1446,7 +1446,10 @@ try {
     const color = field('Layer color value');
     await main.getByRole('img', { name: 'Valid' }).waitFor();
     const swatch = main.getByLabel('Pick layer color');
+    await page.keyboard.press('Shift');
     await swatch.focus();
+    assert.equal(await swatch.evaluate((el) => getComputedStyle(el).outlineStyle), 'solid');
+    assert.equal(await ring('Layer color value'), 'none', 'the color swatch has its own ring');
     await page.keyboard.press('Tab');
     assert(await hasFocus(color));
     await color.blur();

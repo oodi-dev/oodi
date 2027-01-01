@@ -42,7 +42,7 @@ export function ScrollArea({ label, axis = 'y', className, ref, children, ...pro
       // Not undefined, which would drop the focus when the content gets shorter.
       tabIndex={scrolls ? 0 : -1}
       // `relative`, else hidden text (`sr-only`) in it makes the page scroll.
-      className={cn('relative focus-ring-inset', AXES[axis], className)}
+      className={cn('relative focus-visible:keyboard-cursor', AXES[axis], className)}
     >
       {/* Grows with what is wider than the area, which the observer then sees. */}
       <div className={cn('flex min-h-full flex-col', axis !== 'y' && 'w-fit min-w-full')}>{children}</div>

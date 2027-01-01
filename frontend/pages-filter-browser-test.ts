@@ -67,6 +67,16 @@ try {
   const phone = { width: 390, height: 680 };
   const clear = page.getByRole('button', { name: 'Clear Filter tasks' });
   const emptyTasks = page.getByRole('heading', { name: 'No tasks yet' });
+  await step('on a narrow empty page the heading shows section focus', async () => {
+    await emptyTasks.waitFor();
+    const fill = () => emptyTasks.evaluate((el) => getComputedStyle(el).backgroundColor);
+    await page.locator('[data-pages-view]').focus();
+    const rest = await fill();
+    await page.keyboard.press('Shift');
+    await detail.focus();
+    assert.notEqual(await fill(), rest);
+  });
+
   await step('resize keeps the active task filter clearable on an empty list', async () => {
     await page.setViewportSize(desktop);
     await filter.fill('zzzz');

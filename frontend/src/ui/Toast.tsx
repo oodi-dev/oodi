@@ -103,7 +103,7 @@ export function Toast({
         data-btm-toast
         // Scrolls by keyboard.
         tabIndex={0}
-        className="focus-ring flex max-h-(--toast-body) min-w-0 flex-1 flex-col phone:min-w-36 gap-1 overflow-auto overscroll-contain rounded-sm *:shrink-0"
+        className="focus-visible:keyboard-cursor flex max-h-(--toast-body) min-w-0 flex-1 flex-col phone:min-w-36 gap-1 overflow-auto overscroll-contain rounded-sm *:shrink-0"
       >
         <div className="flex items-start gap-2">
           {/* In the middle of the first line. */}

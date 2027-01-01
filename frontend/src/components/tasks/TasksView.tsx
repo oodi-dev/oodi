@@ -115,6 +115,7 @@ import {
   controlStep,
   focusedRow,
   focusIsLoose,
+  focusListSelection,
   focusSection,
   REFERENCE,
   referenceKeys,
@@ -1676,6 +1677,7 @@ export function TasksView({
             }
           }}
           data-page-section="list"
+          onClick={focusListSelection}
         >
           {list}
           {!missInDetail && noMatch}

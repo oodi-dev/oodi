@@ -132,11 +132,19 @@ export function ListRow({
       onClick={option && !disabled ? onPress : undefined}
       className={cn(
         'rounded-md group-data-divided/list:rounded-none',
-        selected && 'bg-accent-muted on-selected',
+        selected && 'bg-accent-muted on-selected focus-within:bg-selection-focus',
         cursor && 'keyboard-cursor',
         wrap && '@container',
         // A press on the text at the end is on the row's button too (below), but not one on a control.
         extended && 'lift-controls relative isolate',
+        extended &&
+          !disabled &&
+          'hover:not-active:has-[>div>button:hover]:veil-hover has-[>div>button:active]:veil-pressed',
+        extended && !selected && 'has-[>div>button:focus-visible]:inset-focus-outline',
+        selected &&
+          onClick &&
+          !cursor &&
+          'forced-colors:inset-focus-outline forced-colors:not-focus-within:outline-dashed',
         className,
       )}
       {...props}
@@ -160,9 +168,11 @@ export function ListRow({
             aria-disabled={disabled || undefined}
             className={cn(
               body,
-              'focus-ring-inset rounded-md not-aria-disabled:cursor-pointer not-aria-disabled:hover:veil-hover ' +
-                'not-aria-disabled:active:veil-pressed pointer-coarse:min-h-11',
-              extended && 'static after:absolute after:inset-0 after:z-10',
+              'rounded-md not-aria-disabled:cursor-pointer pointer-coarse:min-h-11',
+              extended
+                ? 'static after:absolute after:inset-0 after:z-10'
+                : 'not-aria-disabled:hover:veil-hover not-aria-disabled:active:veil-pressed',
+              extended || selected ? 'outline-none' : 'focus-ring-inset',
             )}
             onClick={disabled ? undefined : onClick}
           >

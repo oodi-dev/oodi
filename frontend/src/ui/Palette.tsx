@@ -214,7 +214,7 @@ export function Palette<T extends { id: string }>({
         )}
       >
         <div
-          className="flex shrink-0 items-center gap-2 border-b border-border px-3 text-secondary"
+          className="flex shrink-0 items-center gap-2 border-b border-border px-3 text-secondary field-focus:inset-focus-outline"
           onMouseDown={(event) => event.target !== field.current && event.preventDefault()}
         >
           <Search aria-hidden className="size-4 shrink-0" />

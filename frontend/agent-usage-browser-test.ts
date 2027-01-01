@@ -1,7 +1,7 @@
 /** Run with `bun browser-test-stack.ts agent-usage-browser-test.ts`. */
 import assert from 'node:assert/strict';
 import type { Page } from 'playwright';
-import { pageHints, expectActionKeys, expectSectionRing, launchBrowser, poll, pressKey, settled, step, waitForAsync } from './browser-test-utils';
+import { pageHints, expectActionKeys, expectNoSectionRing, launchBrowser, poll, pressKey, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -364,16 +364,9 @@ try {
   for (const width of [500, 900, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     await usageSection.focus();
-    await expectSectionRing(page, 'usage');
-    const clear = await usageSection.evaluate((scroller) => {
-      const box = scroller.parentElement!.getBoundingClientRect();
-      const y = box.top + box.height / 2;
-      return (
-        scroller.scrollWidth === scroller.clientWidth &&
-        [box.left - 7, box.right + 7].every((x) => !document.elementsFromPoint(x, y).includes(scroller))
-      );
-    });
-    assert(clear, 'Usage overflows its focus ring at ' + width);
+    await expectNoSectionRing(page, 'usage');
+    assert(await usageSection.evaluate((el) => el.scrollWidth === el.clientWidth && getComputedStyle(el).clipPath === 'none'),
+      'Usage must fit without clipping at ' + width);
   }
   // Home can interrupt PageDown mid-scroll and leave the section partway down.
   const scroll = await usageSection.evaluateHandle((el) => {

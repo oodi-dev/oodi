@@ -10,7 +10,7 @@ import {
   expectActionKeys,
   expectPageHints,
   expectEpicScrollClear,
-  expectSectionRing,
+  expectNoSectionRing,
   hasFocus,
   launchBrowser,
   poll,
@@ -607,12 +607,14 @@ try {
       await epicPage.locator('[data-task-row]').filter({ hasText: 'Planned' }).waitFor();
       // A populated tab normally gives focus to its selected row.
       await epicPage.locator('[data-page-section="tasks"]').focus();
-      await expectSectionRing(page, 'tasks');
+      await expectNoSectionRing(page, 'tasks');
       await epicPage.locator('[data-task-row]').first().waitFor();
       await expectEpicScrollClear(page);
     };
     await checkTasks();
-    // The detail's ring stays above the planner's terminal, which reaches its right edge.
+    // In forced colors the detail's outline must paint above the terminal.
+    await page.emulateMedia({ forcedColors: 'active' });
+    await page.keyboard.press('Shift');
     const detail = page.locator('[data-page-section="detail"]');
     await detail.focus();
     await settled(page);
@@ -621,6 +623,7 @@ try {
       (await page.screenshot({ clip: { x, y: ring.y + ring.height * 0.75, width: 1, height: 1 } })).toString('base64');
     assert.equal(await pixel(ring.x + ring.width - 1), await pixel(ring.x), "the terminal covers the detail's ring");
     assert.notEqual(await pixel(ring.x + ring.width - 8), await pixel(ring.x));
+    await page.emulateMedia({ forcedColors: 'none' });
     // Narrow: one column, between the planner's section and the tabs.
     await page.setViewportSize({ width: 760, height: 900 });
     // Stacked at once, the page still moves as the epic list goes, then the nav rail.

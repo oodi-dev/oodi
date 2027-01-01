@@ -399,6 +399,7 @@ try {
   await input.click();
   await page.keyboard.press('ControlOrMeta+p');
   await goToFile.waitFor();
+  assert.equal(await goToFile.evaluate((el) => getComputedStyle(el).outlineStyle), 'solid');
   // Without a query: the pane's other files, then recent ones (b.ts, shown in the other pane).
   await editorPane.getByRole('option', { name: /^b\.ts/ }).waitFor();
   // The picker fills its panel, so the list isn't clipped, and fits the editor.

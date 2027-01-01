@@ -10,6 +10,7 @@ apply the system on each device.
 | `src/ui/tokens.ts` | The tokens: colors from the terminal palette, and the type, spacing, density, radius, elevation, focus, and motion scales |
 | `src/ui/color.ts` | Color math: blending, contrast, and chart colors |
 | `src/ui/theme.css` | The tokens as Tailwind utilities, text roles, and `on-selected` |
+| `src/ui/focus.css` | Focus across page sections, their selections and native controls |
 | `src/ui/cn.ts` | `cn`, which joins class names |
 | `src/ui/keys.ts` | Reads key names such as `ctrl+p` and `C-p`, for key caps and tooltips |
 | `src/ui/time.ts` | Relative times and dates, for `Timestamp` |
@@ -337,6 +338,18 @@ preserve the spacing. Give clipping containers matching padding and negative
 margins, and measure available space inside the padding as in `ViewerHints`.
 Touch targets keep their own spacing.
 
+**Keyboard focus.** Use the shared 2px accent `focus-ring` for controls.
+Keep its 3px offset clear on all sides or use `focus-ring-inset` inside a
+clipping edge. A field's box shows `focus-ring-field` for its input. A
+separate control inside it, such as a color swatch, gets its own ring.
+Mark keyboard scrolling with the leading edge from `keyboard-cursor`.
+
+Page sections take focus without a ring. In a list beside a detail, use
+`bg-selection-focus` for the selection while the list has the keyboard and
+`bg-accent-muted` otherwise. Pair both with `on-selected`. The selected
+epic tab follows its panel the same way. Use real outlines in forced colors,
+including on focused sections and selected rows.
+
 **Rows.** With `onClick` everything in a `ListRow` but `actions` is one button.
 The row's own controls go in `actions`, beside that button, so the row isn't
 clickable as a whole and no control is inside another. `meta` is for what isn't
@@ -346,7 +359,10 @@ row's own text still shows in full on hover. It
 stays beside the text when `wrap` gives `actions` a line of their own, which it
 does in a row narrower than 42rem or a window narrower than 768px. Content that
 adapts to that takes the `narrow-row:` variant. `selected` sets `aria-current`,
-the fill, and `on-selected`. `actionLabel` names the button when its contents would give it a longer name.
+the fill, and `on-selected`. Focus strengthens the selection. An unselected
+row keeps its inset ring. With `end`, the ring, hover and press fill cover
+the whole row. The row's links and actions keep their own rings.
+`actionLabel` names the button when its contents would give it a longer name.
 Other props, such as `data-*`, go to the `li`.
 In a `divided` list, rows without an opening action are flush with the edges.
 Where the list has room on both sides, use `-mx-2 px-2` on such rows to extend

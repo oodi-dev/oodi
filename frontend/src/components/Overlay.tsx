@@ -272,8 +272,7 @@ function Picker({
     >
       <DialogBody ref={listRef} className="p-2 pt-0">
         {picker.items.length ? (
-          // Focus follows the selection there, which already shows it.
-          <List aria-label={picker.title} className={picker.pickLabel ? '[--focus-outline-style:none]' : undefined}>
+          <List aria-label={picker.title}>
             {picker.items.map((item, row) => (
               <ListRow
                 key={item.id}

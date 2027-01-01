@@ -52,6 +52,7 @@ import {
   controlStep,
   focusedRow,
   focusIsLoose,
+  focusListSelection,
   focusSection,
   referenceKeys,
   sectionStep,
@@ -940,6 +941,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
           className={`relative flex flex-col gap-3 overflow-auto p-4 ${narrow ? 'min-w-0 flex-1' : 'w-80 shrink-0'}`}
           tabIndex={-1}
           data-page-section="list"
+          onClick={focusListSelection}
         >
           {list}
         </div>

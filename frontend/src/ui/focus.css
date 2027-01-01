@@ -1,0 +1,71 @@
+/* Plain controls in measured surfaces. */
+.btm-focus-ring,
+.cm-editor .cm-panels :is(button, input, select) {
+  @apply focus-ring-inset;
+}
+
+/* Sections keep taking keys. Their selection shows where the keyboard is. */
+[data-pages-view],
+[data-page-section],
+[data-tab-panel],
+[role='tabpanel'] {
+  outline: none;
+}
+
+[data-page-section='list'] button[data-page-section-focus],
+[role='tablist']:has(+ [data-page-section]) [aria-selected='true'] {
+  @apply bg-accent-muted on-selected;
+}
+
+[data-page-section='list']:focus-within:not(:has([data-page-section='agents']:focus-within))
+  [data-page-section-focus]:not([data-blocked-agent]),
+[role='tablist']:has(+ [data-page-section]:focus-within) [aria-selected='true'],
+[data-page-section='resources']:focus-within tr[aria-selected='true'] {
+  @apply bg-selection-focus;
+}
+
+/* ArrowDown enters a read-only dialog panel, such as Key bindings. */
+[role='tablist']:has(~ * [role='tabpanel']:focus-visible) [aria-selected='true'] {
+  @apply bg-selection-focus on-selected;
+}
+
+/* Empty pages can show just a detail, with no list or filter. */
+[data-page-section='detail']:focus-visible > div > [data-empty-state] :is(h2, h3, h4) {
+  @apply -mx-2 rounded-md bg-selection-focus px-2 on-selected;
+}
+
+/* With no selection, put the keyboard cursor beside the list's filter. */
+[data-page-section='list']:focus-visible:not(:has([data-page-section-focus]:not([data-blocked-agent])))
+  [data-page-filter] {
+  @apply -ms-2 ps-2 keyboard-cursor;
+}
+
+@media (forced-colors: none) {
+  [data-page-section='list'] button[data-page-section-focus]:focus-visible {
+    outline: none;
+  }
+}
+@media (forced-colors: active) {
+  [data-page-section]:not([data-page-section='detail']),
+  [role='tabpanel'] {
+    @apply focus-ring-inset;
+  }
+  /* The detail's terminal can paint over its edges. */
+  [data-page-section='detail']:focus-visible::after {
+    content: '';
+    @apply absolute inset-0 z-40 pointer-events-none inset-focus-outline;
+  }
+  [data-page-section='list'] button[data-page-section-focus]:not(:focus) {
+    @apply inset-focus-outline outline-dashed;
+  }
+  [data-page-section='resources'] tr[aria-selected='true'],
+  .cm-oodi-problems li[aria-selected='true'],
+  .cm-oodi-picker li[aria-selected='true'] {
+    @apply inset-focus-outline;
+  }
+}
+
+[data-update-feedback]:focus-visible,
+[data-chat-start-failure]:focus-visible {
+  @apply keyboard-cursor;
+}
