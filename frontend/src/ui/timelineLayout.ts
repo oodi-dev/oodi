@@ -51,25 +51,20 @@ export function timelineLayout<T extends Span>(items: T[], cols: number) {
   const inset = cols >= 5 ? 2 : 0;
   const bars = [...items]
     .sort((a, b) => a.start - b.start || a.end - b.end)
-    .map((item, i, sorted) => {
+    .map((item) => {
       // Keep the arrows inside their own button, with at least one column of dots.
       const before = item.before ? inset : 0;
       const after = item.after ? inset : 0;
       const minWidth = before + 1 + after;
       const start = Math.min(cols - 1, Math.round(item.start * cols));
       const end = Math.round(item.end * cols);
-      // At midnight, fit a dot and gap on each side of the wait, plus the arrow.
-      const followsWait = i > 0 && isWait(sorted[i - 1]);
-      const leading = (sorted[0].before ? inset : 0) + 2;
-      const trailing = (sorted[sorted.length - 1].after ? inset : 0) + 2;
-      const latest = followsWait ? leading + 2 : isWait(item) ? leading : 0;
-      const earliest = isWait(item) ? cols - 1 - trailing : cols;
       return {
         item,
         start,
         end,
-        latest: Math.min(cols - minWidth, Math.max(start + 2, latest)),
-        earliest: Math.max(0, Math.min(start - 2, earliest)),
+        latest: Math.min(cols - minWidth, start + 2),
+        earliest: Math.max(0, start - 2),
+        atCut: false,
         minWidth,
         before,
         after,
@@ -78,6 +73,18 @@ export function timelineLayout<T extends Span>(items: T[], cols: number) {
         lane: 0,
       };
     });
+
+  // A cut adds two buttons (four columns with gaps). Near either edge,
+  // make room for both, whether the wait interrupts work or contains a dot.
+  const cutRoom = 4;
+  for (let i = 1; i < bars.length; i++) {
+    const left = bars[i - 1];
+    const right = bars[i];
+    if (left.item.end !== right.item.start || isWait(left.item) === isWait(right.item)) continue;
+    left.atCut = right.atCut = true;
+    left.earliest = Math.max(0, Math.min(left.earliest, cols - 1 - cutRoom));
+    right.latest = Math.min(cols - right.minWidth, Math.max(right.latest, 2 + cutRoom));
+  }
 
   // Spend the available space to the right first. Only pull a cluster left
   // when its tail would run past the track or too far past its tick.
@@ -97,8 +104,10 @@ export function timelineLayout<T extends Span>(items: T[], cols: number) {
     bar.left = Math.max(lastLeft, bar.left);
     bar.lane = tails.length;
     for (const [lane, previous] of tails.entries()) {
-      // Keep at least half the preceding bar when making room for a neighbor.
-      const keep = Math.max(previous.minWidth, Math.ceil((previous.right - previous.left) / 2));
+      // Keep half the preceding bar. Round down at a cut so a three-column
+      // fragment can share its space with a gap and a final one-dot button.
+      const half = (previous.right - previous.left) / 2;
+      const keep = Math.max(previous.minWidth, previous.atCut ? Math.floor(half) : Math.ceil(half));
       const left = Math.max(bar.left, previous.left + keep + 1);
       if (left > bar.latest) continue;
       // At the right edge a shared time rounds to cols, but only starts are clamped.

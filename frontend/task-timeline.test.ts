@@ -902,3 +902,30 @@ test('a short wait next to midnight leaves room for both continuation arrows', (
     expect(bars.map(b => [b.before, b.after])).toEqual([[2, 0], [0, 0], [0, 2]]);
   }
 });
+
+test('a short wait stays inline just after setup or just before the merge queue', () => {
+  const step = { ...work, before: false, after: false };
+  const early = inlineBars([
+    { ...step, role: 'setup', start: 0, end: 0.0001 },
+    { ...step, start: 0.0001, end: 1 },
+    pause(0.001, 0.0011),
+  ]);
+  expect(early.map(b => b.item.role)).toEqual(['setup', 'implement', 'waiting', 'implement']);
+  for (const wait of [pause(0.9989, 0.999), pause(0.98, 0.9805)]) {
+    const late = inlineBars([
+      { ...step, start: 0, end: 0.9999 },
+      wait,
+      { ...step, role: 'merge', start: 0.9999, end: 1 },
+    ]);
+    expect(late.map(b => b.item.role)).toEqual(['implement', 'waiting', 'implement', 'merge']);
+  }
+});
+
+test('a continuing wait stays inline around an instant round near either day boundary', () => {
+  const wait = { ...pause(0, 1), before: true, after: true };
+  for (const start of [0.001, 0.999]) {
+    const bars = inlineBars([wait, { role: 'ci', label: 'CI', description: 'Checks', start, end: start }]);
+    expect(bars.map(b => b.item.role)).toEqual(['waiting', 'ci', 'waiting']);
+    expect(bars.map(b => [b.before, b.after])).toEqual([[2, 0], [0, 0], [0, 2]]);
+  }
+});
