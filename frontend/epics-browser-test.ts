@@ -1170,7 +1170,33 @@ try {
     await at(users[(start - 1 + users.length) % users.length]);
     // Navigating to it works as for any session, and the location bar marks it.
     await go(page, `/s/${encodeURIComponent(system.name)}`);
-    await page.locator('[data-location-bar]').getByText('system', { exact: true }).waitFor();
+    const marker = page.locator('[data-location-bar]').getByText('system', { exact: true });
+    await marker.waitFor();
+    for (const scheme of ['dark', 'light'] as const) {
+      await setColorScheme(page, scheme);
+      // Its dots have the regular text color, without a category's.
+      await poll(() =>
+        marker.evaluate((el) => {
+          const canvas = el.closest('[data-dot-display]')!.querySelector('canvas')!;
+          const context = canvas.getContext('2d')!;
+          const [outer, inner] = [canvas, el.closest('[data-dot-part]')!].map((e) => e.getBoundingClientRect());
+          const scale = canvas.width / outer.width;
+          const { data } = context.getImageData((inner.x - outer.x) * scale, 0, inner.width * scale, canvas.height);
+          const probe = new OffscreenCanvas(1, 1).getContext('2d')!;
+          probe.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--color-text-primary');
+          probe.fillRect(0, 0, 1, 1);
+          const text = probe.getImageData(0, 0, 1, 1).data;
+          let lit = 0;
+          for (let at = 0; at < data.length; at += 4) {
+            // Unlit dots and soft edges are translucent.
+            if (data[at + 3] < 250) continue;
+            if ([0, 1, 2].some((i) => Math.abs(data[at + i] - text[i]) > 3)) return false;
+            lit++;
+          }
+          return lit > 0;
+        }),
+      );
+    }
     // Narrow, the status bar marks it, as an icon.
     await page.setViewportSize({ width: 700, height: 900 });
     await waitForAsync(page, async () => {
