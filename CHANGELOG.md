@@ -20,6 +20,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- On **Live agents**, the selected tile stands out because the others are dimmed, as
+  inactive panes are, instead of by a blue border. The number keys are plain text in
+  its sidebar and in **Recent windows**, and no longer on tiles
+  ([T587](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A587-quiet-number-keys-dim-tiles)).
 - While the prefix is armed, the top bar shows `[prefix]` instead of its key. In a
   window whose bar has no room to spare, it still shows the key
   ([T583](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A583-prefix-label)).

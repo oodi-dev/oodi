@@ -194,6 +194,7 @@ system's reduced motion setting: put movement behind `motion-safe:`. The two
 | `KeyCap`, `Cap` | A key or chord, such as `esc` or `C-p`, and a cap with any text, large in the key overlay |
 | `KeyHint` | Plain monospace chords with a sans serif label. Each alternative takes taps through `onPress` without moving focus. Use `disabled` to dim the whole hint and `expanded` and `controls` for one that shows more |
 | `ArmedKey` | The configured prefix or next key, in semibold accent text. Keep `KeyCap` for key help, the overlay, settings, tooltips and running text |
+| `PlainKey` | The number key of a row or card in a list, in plain monospace secondary text, as in the Live agents sidebar and Recent windows. Show it in one place. Menus keep `KeyCap` |
 | `ViewerHints` | A single row ending in close. Pass `hints` as expandable groups with shortcuts in priority order, or as a flat list for a short mode like filtering |
 | `ViewerPanel`, `ViewerRow` | A terminal-sized viewer and rows with a keyboard cursor |
 | `FoldButton` | Folds a row of a tree |
@@ -611,6 +612,12 @@ above it, so a press on one is only that control's. Three things follow:
 - Text that is cut off shows no tooltip, and areas inside don't scroll. Say what
   matters in the card's `label`.
 - The focus ring is outside, so don't clip the card, only what is in it.
+
+A selected card has an accent border, as in Recent windows, which is a picker. For
+live content, as on Live agents, pass `dimmed` to every card instead: `true` for the
+others while the selected one shows, else `false`. It fades them as inactive panes
+(`[data-pane-tinted]`) and leaves out the border, except in forced colors. The fade is a veil that lets
+presses through, not `opacity`, so the controls stay above the card's button.
 
 **Tables** never scroll by themselves. Put one in a `ScrollArea`, with
 `axis="x"` in a page and `both` in a panel, where `TableHeader` can be `sticky`.

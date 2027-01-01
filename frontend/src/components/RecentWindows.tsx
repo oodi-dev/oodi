@@ -11,8 +11,7 @@ import { getAnimations, getWindowGridCount } from '../state/configDefaults';
 import { usePressHint } from '../hooks/usePressHint';
 import { Card } from '../ui/Card';
 import { cn } from '../ui/cn';
-import { KeyCap } from '../ui/KeyCap';
-import { KeyHint } from '../ui/KeyHint';
+import { KeyHint, PlainKey } from '../ui/KeyHint';
 import { Text } from '../ui/Text';
 import { useMediaQuery } from '../ui/useMediaQuery';
 
@@ -266,7 +265,7 @@ export function RecentWindows({ ref, shown, shownWindowId, send }: Props) {
                 className="flex h-full flex-col gap-2 p-2"
               >
                 <div className="flex min-w-0 items-center gap-3">
-                  {i < 9 && <KeyCap keys={String(i + 1)} />}
+                  {i < 9 && <PlainKey keys={String(i + 1)} />}
                   <div className="flex min-w-0 flex-1">
                     <Text mono color="secondary" lines={1} className="max-w-max flex-[1_0_45%]">
                       {entry.sessionName}

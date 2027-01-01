@@ -2019,6 +2019,14 @@ try {
     await card('notes › main').focus();
     await page.keyboard.press('Enter');
     await says('notes › main is selected, muted 0×');
+    const border = (name: string) => card(name).evaluate((el) => getComputedStyle(el).borderTopWidth);
+    assert.equal(await border('notes › main'), '2px');
+    assert.equal(await border('Agent 1'), '0px');
+    await page.emulateMedia({ forcedColors: 'active' });
+    assert.equal(await border('Agent 1'), '2px');
+    assert.equal(await border('Agent 2'), '0px');
+    await page.emulateMedia({ forcedColors: 'none' });
+    assert.equal(await main.locator('[data-pane-tinted]').count(), 2);
   });
   await step('code: copies as given, scrolls, and says how it went', async () => {
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);

@@ -109,6 +109,14 @@ export default function Cards() {
           </div>
         )}
       </States>
+      <Heading level={3}>Selected by dimming the others</Heading>
+      <div className="flex flex-wrap gap-3">
+        {['Agent 1', 'Agent 2', 'Agent 3'].map((name, i) => (
+          <Card key={name} label={name} selected={i === 0} dimmed={i > 0} onClick={() => {}} className="p-3">
+            {name}
+          </Card>
+        ))}
+      </div>
     </>
   );
 }

@@ -417,6 +417,7 @@
   position: absolute;
   inset: 0;
   z-index: 60;
+  border-radius: inherit;
   pointer-events: none;
   /* At the fade's opacity, it leaves the background shifted as a terminal's. */
   background: color-mix(

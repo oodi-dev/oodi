@@ -22,8 +22,10 @@ type Choice =
       /** Its accessible name. */
       label: string;
       selected?: boolean;
+      /** Whether another card is selected. Given, this fading marks the selection, with a border only in forced colors. */
+      dimmed?: boolean;
     }
-  | { onClick?: never; label?: never; selected?: never };
+  | { onClick?: never; label?: never; selected?: never; dimmed?: never };
 
 export type CardProps = Omit<ComponentProps<'div'>, 'onClick'> &
   VariantProps<typeof card> &
@@ -47,6 +49,7 @@ export function Card({
   onClick,
   label,
   selected = false,
+  dimmed,
   className,
   style: given,
   children,
@@ -64,6 +67,8 @@ export function Card({
     <div
       className={cn(look, 'lift-controls relative isolate hover:veil-hover active:veil-pressed', className)}
       style={style}
+      // A veil, as `opacity` would put the controls below the button.
+      data-pane-tinted={dimmed || undefined}
       {...props}
     >
       {children}
@@ -75,7 +80,11 @@ export function Card({
         onClick={() => onClick()}
         className={cn(
           'focus-ring absolute -inset-px z-10 cursor-pointer rounded-lg',
-          selected && 'border-2 border-accent-bg',
+          selected &&
+            (dimmed === undefined
+              ? 'border-2 border-accent-bg'
+              : // The fade alone is too faint there.
+                'forced-colors:border-2 forced-colors:border-[Highlight]'),
         )}
       />
     </div>
