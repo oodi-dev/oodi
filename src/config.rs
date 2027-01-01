@@ -3245,7 +3245,7 @@ pub fn generate_config_toml() -> String {
 # show-pane-titles = {DEFAULT_SHOW_PANE_TITLES}
 
 # Check GitHub for a newer release: periodically, with a toast and a dot on
-# the sidebar’s More button when one is available, and when About oodi opens.
+# the sidebar's More button when one is available, and when About oodi opens.
 # oodi never updates itself; upgrade with your usual package manager.
 # check-for-updates = {DEFAULT_CHECK_FOR_UPDATES}
 

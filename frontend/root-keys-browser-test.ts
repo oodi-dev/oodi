@@ -281,14 +281,19 @@ try {
     // Key help opens on this view's keys, Windows a tab away.
     await prefixKey('?');
     const help = page.getByRole('dialog', { name: 'Key bindings' });
-    const checkMore = async (view: string) => {
+    const checkMore = async (view: 'Pages' | 'Windows') => {
       const more = page.locator('nav.btm-side-nav').getByRole('button', { name: 'More', exact: true });
-      await more.press('Enter');
-      await page.getByRole('menuitem', { name: 'Key bindings' }).press('Enter');
-      await help.getByRole('tabpanel', { name: view }).waitFor();
-      await page.keyboard.press('Escape');
-      await help.waitFor({ state: 'detached' });
-      assert(await more.evaluate(el => el === document.activeElement), 'focus returns to More');
+      for (const name of ['Key bindings', 'About oodi']) {
+        await more.press('Enter');
+        await page.getByRole('menuitem', { name }).press('Enter');
+        const dialog = name === 'Key bindings' ? help : page.getByRole('dialog', { name: 'oodi', exact: true });
+        await dialog.waitFor();
+        if (name === 'Key bindings') await dialog.getByRole('tabpanel', { name: view }).waitFor();
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'detached' });
+        await settled(page);
+        assert(await more.evaluate(el => el === document.activeElement), `focus returns to More after ${name} on ${view}`);
+      }
     };
     assert.deepEqual(await firstTabs(help), ['Pages', 'Windows']);
     const pageKeys = help.getByRole('tabpanel', { name: 'Pages' });

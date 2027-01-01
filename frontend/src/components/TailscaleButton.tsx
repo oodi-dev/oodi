@@ -130,7 +130,7 @@ export function TailscaleButton({ tooltips = true }: { tooltips?: boolean }) {
       >
         <Details status={status} />
       </Popover>
-      {/* On the corner, as the About button's update dot, so it doesn't widen the row. The button's name says it. */}
+      {/* On the corner, as the More button's update dot, so it doesn't widen the row. The button's name says it. */}
       {status.state === 'error' && (
         <span data-tailscale-dot className="pointer-events-none absolute end-0.5 top-0.5 flex">
           <StateDot shape="attention" />

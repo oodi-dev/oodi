@@ -181,6 +181,7 @@ try {
   const closeAbout = async () => {
     await page.keyboard.press('Escape');
     await about.waitFor({ state: 'hidden' });
+    await settled(page);
     assert(await more.evaluate(el => el === document.activeElement), 'focus returns to More');
   };
   const dot = more.locator('[data-update-dot]');
