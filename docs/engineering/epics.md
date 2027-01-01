@@ -116,6 +116,8 @@ named `E17` or a unique variant), local, made on first need
 close, including planner cleanup, `drop_closed_session` removes it and
 broadcasts the new state unless any window has a running program, chat,
 popup (even one still starting), or output retained with `--keep-open`.
+The session lists a popup's foreground program even when it is the initial
+process. Popup PTYs set `runs_command` so it can't be mistaken for an idle shell.
 Unsaved native editor buffers under the epic's folder also keep the session.
 Opening docs can recreate the session even while closed.
 
