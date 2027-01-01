@@ -1344,7 +1344,8 @@ function MemberPages({ route, send, request }: Props) {
                           {time}
                         </Text>
                       )}
-                      {i < 9 && <PlainKey keys={String(i + 1)} />}
+                      {/* Apart from the time, which also ends in a number. */}
+                      {i < 9 && <PlainKey keys={String(i + 1)} className="ml-2" />}
                     </>
                   }
                   actions={

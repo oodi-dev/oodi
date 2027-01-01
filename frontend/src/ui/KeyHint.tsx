@@ -42,12 +42,12 @@ export function ArmedKey({ keys }: { keys: string }) {
 }
 
 /** A row's or card's own key, such as its number, beside its title. */
-export function PlainKey({ keys }: { keys: string }) {
+export function PlainKey({ keys, className }: { keys: string; className?: string }) {
   return (
     <kbd
       role="img"
       aria-label={keyText(keys)}
-      className="shrink-0 type-supporting font-mono text-secondary select-none"
+      className={cn('shrink-0 type-supporting font-mono text-secondary select-none', className)}
     >
       {chord(keys)}
     </kbd>
