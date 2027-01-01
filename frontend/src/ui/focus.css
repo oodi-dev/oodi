@@ -17,9 +17,16 @@
   @apply bg-accent-muted on-selected;
 }
 
-[data-page-section='list']:focus-within:not(:has([data-page-section='agents']:focus-within))
-  [data-page-section-focus]:not([data-blocked-agent]),
+/* The page itself takes the same row keys as the list. */
+[data-pages-view]:focus [data-page-section='list'],
+[data-page-section='list']:focus-within:not(:has([data-page-section='agents']:focus-within)) {
+  [data-page-section-focus]:not([data-blocked-agent]) {
+    @apply bg-selection-focus;
+  }
+}
+
 [role='tablist']:has(+ [data-page-section]:focus-within) [aria-selected='true'],
+[data-pages-view]:focus [data-page-section='resources'] tr[aria-selected='true'],
 [data-page-section='resources']:focus-within tr[aria-selected='true'] {
   @apply bg-selection-focus;
 }
@@ -29,15 +36,26 @@
   @apply bg-selection-focus on-selected;
 }
 
-/* Empty pages can show just a detail, with no list or filter. */
-[data-page-section='detail']:focus-visible > div > [data-empty-state] :is(h2, h3, h4) {
-  @apply -mx-2 rounded-md bg-selection-focus px-2 on-selected;
+/* With no list beside the detail, its title carries focus. */
+[data-pages-view]:focus [data-page-section='detail']:only-child,
+[data-page-section='detail']:focus {
+  &:only-child [data-detail-title],
+  & > div > [data-empty-state] :is(h2, h3, h4) {
+    @apply -mx-1 rounded-md bg-selection-focus px-1 on-selected;
+    @media (forced-colors: active) {
+      [data-pages-view]:focus & {
+        @apply inset-focus-outline;
+      }
+    }
+  }
 }
 
 /* With no selection, put the keyboard cursor beside the list's filter. */
-[data-page-section='list']:focus-visible:not(:has([data-page-section-focus]:not([data-blocked-agent])))
-  [data-page-filter] {
-  @apply -ms-2 ps-2 keyboard-cursor;
+[data-pages-view]:focus [data-page-section='list'],
+[data-page-section='list']:focus-visible {
+  &:not(:has([data-page-section-focus]:not([data-blocked-agent]))) [data-page-filter] {
+    @apply -ms-2 ps-2 keyboard-cursor;
+  }
 }
 
 @media (forced-colors: none) {

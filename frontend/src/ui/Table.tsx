@@ -61,7 +61,7 @@ export function TableRow({ selected, muted, emphasized, className, ...props }: T
         // Else presses reach the row above or below.
         'pointer-coarse:has-[button,a,input]:h-11',
         props.onClick && 'cursor-pointer hover:veil-hover active:veil-pressed pointer-coarse:h-11',
-        selected === true && 'bg-accent-muted on-selected',
+        selected === true && 'bg-accent-muted text-primary on-selected',
         selected === 'inactive' && 'veil-hover',
         muted && 'text-secondary',
         emphasized && 'font-medium',

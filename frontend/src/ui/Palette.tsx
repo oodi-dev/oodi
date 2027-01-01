@@ -214,7 +214,7 @@ export function Palette<T extends { id: string }>({
         )}
       >
         <div
-          className="flex shrink-0 items-center gap-2 border-b border-border px-3 text-secondary field-focus:inset-focus-outline"
+          className="flex shrink-0 items-center gap-2 border-b border-border px-3 text-secondary forced-colors:field-focus:inset-focus-outline"
           onMouseDown={(event) => event.target !== field.current && event.preventDefault()}
         >
           <Search aria-hidden className="size-4 shrink-0" />
@@ -321,11 +321,7 @@ const Option = memo(function Option<T extends { id: string }>({
           {...row(item)}
           id={id}
           selected={highlighted}
-          className={
-            highlighted
-              ? 'forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-[Highlight]'
-              : undefined
-          }
+          className={highlighted ? 'bg-selection-focus forced-colors:inset-focus-outline' : undefined}
         />
       }
     />

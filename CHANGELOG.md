@@ -10,10 +10,11 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
-- In Tasks, Epics and Workspaces, the selected row gets a stronger tint
-  when the list has keyboard focus. The open epic tab does the same for
-  its panel. Page sections keep their outlines only in forced colors
-  ([T596](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A596-selection-focus)).
+- In Tasks, Epics, Workspaces and Resources, a stronger tint shows which
+  row the keyboard moves. The open epic tab and a detail shown on its own
+  also show focus with a tint. Page sections keep outlines only in forced
+  colors. Menus and selectors use the same accent tint for pointer hover
+  and keyboard navigation ([T596](https://github.com/oodi-dev/oodi/pull/771)).
 
 ## [0.0.272] - 2027-01-01
 

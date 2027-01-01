@@ -15,7 +15,7 @@ import {
 } from 'playwright';
 import { passLine } from './browser-test-output';
 import type { ProviderChange } from './test-sso-provider';
-import { contrastRatio } from './src/ui/color';
+import { contrastRatio, parseHex } from './src/ui/color';
 
 /** The backend under test, for running its CLI or another server. */
 export function testBinary() {
@@ -721,6 +721,14 @@ export async function signInAs(
   await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
   await page.getByLabel('Terminal').first().waitFor({ state: 'attached', timeout: 15_000 });
   return page;
+}
+
+export async function expectSelectionTint(target: Locator) {
+  const [fill, token] = await target.evaluate((el) => {
+    const css = getComputedStyle(el);
+    return [css.backgroundColor, css.getPropertyValue('--color-selection-focus')];
+  });
+  assert.equal(fill, `rgb(${parseHex(token)!.join(', ')})`, `active tint on ${target}`);
 }
 
 export async function expectNoSectionRing(page: Page, name: string) {

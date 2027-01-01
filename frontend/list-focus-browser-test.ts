@@ -5,7 +5,7 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator } from 'playwright';
-import { expectNoSectionRing, launchBrowser, settled, step, waitForAsync } from './browser-test-utils';
+import { expectNoSectionRing, expectSelectionTint, launchBrowser, settled, signIn, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -105,10 +105,18 @@ try {
     const list = page.locator('[data-page-section="list"]');
     const task = page.locator('[data-task-row="2"]');
     const button = task.getByRole('button').first();
+    const view = page.locator('[data-pages-view]');
+
+    await step(`${colorScheme}: the sidebar opens Tasks with an active selection`, async () => {
+      await page.locator('a[data-nav-page="tasks"]').click();
+      await page.locator('[data-pages-view="tasks"]:focus').waitFor();
+      await expectSelectionTint(list.locator('[data-page-section-focus]'));
+    });
 
     await step(`${colorScheme}: Escape returns to a full-width task selection, including after a gap click`, async () => {
       await open('/tasks/2');
       await task.waitFor();
+      await expectSelectionTint(task);
       await detail.focus();
       const pale = await fill(task);
       assert.notEqual(pale, await fill(page.locator('[data-task-row="1"]')));
@@ -157,6 +165,7 @@ try {
       const tab = page.getByRole('tab', { selected: true });
       const panel = page.locator('[data-page-section="tasks"]');
       await panel.waitFor();
+      await expectSelectionTint(epic);
       await detail.focus();
       const pale = await fill(epic);
       assert.equal(await fill(tab), pale);
@@ -228,9 +237,53 @@ try {
       assert.equal(await header.evaluate((el) => getComputedStyle(el).outlineStyle), 'none');
       await detail.focus();
       assert.notEqual(await fill(page.locator('[data-task-group-toggle]').first()), strong);
+      await view.focus();
+      await expectSelectionTint(page.locator('[data-task-group-toggle]').first());
     });
     await context.close();
   }
+  await step('a gap click focuses the offscreen selection without scrolling', async () => {
+    for (let i = 4; i <= 24; i++) {
+      await create('/api/tasks', { title: `Draft ${i}`, body: '', repo, implementer, draft: true });
+    }
+    for (const width of [1440, 500]) {
+      const page = await browser.newPage({ viewport: { width, height: 600 } });
+      await signIn(page, `${url}/tasks/24`);
+      const detail = page.locator('[data-page-section="detail"]');
+      const title = detail.locator('[data-detail-title]');
+      await title.waitFor();
+      if (width === 500) {
+        await expectSelectionTint(title);
+        const titleOutline = () => title.evaluate((el) => getComputedStyle(el).outlineStyle);
+        await page.emulateMedia({ forcedColors: 'active' });
+        assert.equal(await titleOutline(), 'solid');
+        await page.keyboard.press('Shift');
+        await detail.focus();
+        assert.equal(await titleOutline(), 'none', 'the detail has its own outline in forced colors');
+        await page.emulateMedia({ forcedColors: 'none' });
+        await expectNoSectionRing(page, 'detail');
+        await expectSelectionTint(title);
+        await page.keyboard.press('Escape');
+        await page.locator('[data-task-row="24"] button:focus').waitFor();
+      }
+      const list = page.locator('[data-page-section="list"]');
+      const selected = list.locator('[data-page-section-focus] button').first();
+      await selected.waitFor();
+      await settled(page);
+      const box = (await list.boundingBox())!;
+      const bottom = await list.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+        return el.scrollTop;
+      });
+      const row = (await selected.boundingBox())!;
+      assert(row.y + row.height <= box.y, 'the full selection is above the viewport');
+      await page.mouse.click(box.x + 5, box.y + box.height / 2);
+      await settled(page);
+      assert(await selected.evaluate((el) => el === document.activeElement));
+      assert.equal(await list.evaluate((el) => el.scrollTop), bottom);
+      await page.close();
+    }
+  });
 } finally {
   await browser.close();
   rmSync(repo, { recursive: true, force: true });

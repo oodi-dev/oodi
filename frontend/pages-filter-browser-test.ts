@@ -8,6 +8,7 @@ import type { EpicView, TaskView, Workspace } from './src/generated/protocol';
 import {
   pageHints,
   expectPageHints,
+  expectSelectionTint,
   focusMatches,
   launchBrowser,
   pressKey,
@@ -69,12 +70,11 @@ try {
   const emptyTasks = page.getByRole('heading', { name: 'No tasks yet' });
   await step('on a narrow empty page the heading shows section focus', async () => {
     await emptyTasks.waitFor();
-    const fill = () => emptyTasks.evaluate((el) => getComputedStyle(el).backgroundColor);
     await page.locator('[data-pages-view]').focus();
-    const rest = await fill();
+    await expectSelectionTint(emptyTasks);
     await page.keyboard.press('Shift');
     await detail.focus();
-    assert.notEqual(await fill(), rest);
+    await expectSelectionTint(emptyTasks);
   });
 
   await step('resize keeps the active task filter clearable on an empty list', async () => {
@@ -405,8 +405,10 @@ try {
       await press('ArrowDown');
       await expectSelected(beta, 'Beta');
       assert(await focusMatches(page, '[data-pages-view]'));
+      await expectSelectionTint(detail.locator('[data-detail-title]'));
       await press('Enter');
       assert(await focusMatches(page, '[data-page-section="detail"]'));
+      await expectSelectionTint(detail.locator('[data-detail-title]'));
       await expectPageHints(page, ['tab: next control'], [...results, 'enter: open']);
       await expectEscape(`all ${kind}s`);
       // A confirmation gets the first Escape and gives focus back to the detail.

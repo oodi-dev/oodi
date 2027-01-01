@@ -345,10 +345,16 @@ separate control inside it, such as a color swatch, gets its own ring.
 Mark keyboard scrolling with the leading edge from `keyboard-cursor`.
 
 Page sections take focus without a ring. In a list beside a detail, use
-`bg-selection-focus` for the selection while the list has the keyboard and
+`bg-selection-focus` while the list or the page view takes row keys and
 `bg-accent-muted` otherwise. Pair both with `on-selected`. The selected
 epic tab follows its panel the same way. Use real outlines in forced colors,
 including on focused sections and selected rows.
+
+Menus, selectors and the command palette use the strong tint for the
+highlighted option, including when the highlight follows the pointer.
+Disabled options stay dim and get an inset ring when highlighted.
+In search strips, the caret and highlighted option show the keyboard's
+place. Reserve the strip's outline for forced colors.
 
 **Rows.** With `onClick` everything in a `ListRow` but `actions` is one button.
 The row's own controls go in `actions`, beside that button, so the row isn't

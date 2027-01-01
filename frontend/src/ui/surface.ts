@@ -9,7 +9,7 @@ export const surface =
 export const option =
   'flex min-h-control-sm cursor-default items-center gap-2 rounded-md px-2 py-1 type-body text-primary outline-none ' +
   'select-none data-disabled:opacity-50 data-highlighted:not-data-disabled:bg-selection-focus data-highlighted:on-selected ' +
-  'forced-colors:data-highlighted:inset-focus-outline pointer-coarse:min-h-11 ' +
+  'data-disabled:data-highlighted:inset-focus-outline forced-colors:data-highlighted:inset-focus-outline pointer-coarse:min-h-11 ' +
   "[&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
 
 /** The name of a group of choices. */

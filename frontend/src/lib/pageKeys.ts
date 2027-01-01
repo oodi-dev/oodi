@@ -217,7 +217,9 @@ export function referenceKeys<C extends { inReference: boolean }>(row: (ctx: C) 
 /** A click on list whitespace lands on the section instead of its selected row. */
 export function focusListSelection(event: MouseEvent<HTMLElement>) {
   const list = event.currentTarget;
-  if (document.activeElement === list && !(event.target as Element).closest(TABBABLE)) sectionTarget(list)?.focus();
+  if (document.activeElement === list && !(event.target as Element).closest(TABBABLE)) {
+    sectionTarget(list)?.focus({ preventScroll: true });
+  }
 }
 
 /** The section's marked element (the selected row) or the control in it. */

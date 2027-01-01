@@ -1624,11 +1624,14 @@ the browser lost it.
 
 Page sections keep taking focus for shortcuts and scrolling. In Tasks,
 Epics and Workspaces, the selected row has a strong tint while the list
-has focus and a pale tint while reading the detail. Keep text fully legible
-on both sides. Mark the selected row or its folded group header with
-`data-page-section-focus`. `focusListSelection` returns gap clicks to that
-target. With no target, a leading edge beside the filter marks list focus.
-On an empty page with just a detail, tint the empty state's heading.
+or the page view itself has focus and a pale tint while reading the detail.
+The Resources table also takes row keys from the page view. Keep text
+fully legible on both sides. Mark the selected row or its folded group
+header with `data-page-section-focus`. `focusListSelection` returns gap
+clicks to that target without scrolling. Keyboard navigation still brings
+the target into view. With no target, a leading edge beside the filter
+marks list focus. When a detail fills the page, tint its
+`data-detail-title` or empty heading while the view or detail has focus.
 The nested blocked agents section uses its own row focus. The open epic
 tab follows focus in its adjacent panel, including its controls.
 
