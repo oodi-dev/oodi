@@ -43,7 +43,7 @@ pub(crate) fn inspect(mgr: &SessionManager, id: EpicId) -> Result<EpicSessionChe
         .windows
         .iter()
         .flat_map(|w| &w.panes)
-        .filter(|p| p.chat.is_none() && !p.pty.runs_command())
+        .filter(|p| !p.pty.runs_command())
         .filter_map(|p| p.pty.shell_pid())
         .collect();
     let children = crate::process::shell_children(&shells).ok_or("Couldn't check shell jobs")?;
@@ -80,21 +80,21 @@ pub(crate) fn inspect(mgr: &SessionManager, id: EpicId) -> Result<EpicSessionChe
             } else if let Some(chat) = &pane.chat {
                 add(pane.id, format!("{} chat", chat.agent.program()), None);
             }
-            if pane.chat.is_some() {
-                continue;
-            }
             let foreground = pty.foreground_pgrp().map(|pid| pid as u32);
-            // A finished pane handed off on upgrade retains only keep_open.
-            if pty.keep_open() && pty.exited() {
-                add(pane.id, "Retained output".into(), None);
-            } else if let Some(program) = pty.program_label() {
-                add(
-                    pane.id,
-                    program,
-                    Some(pty.safe_program_label().unwrap_or_else(|| "Program".into())),
-                );
-            } else if pty.runs_command() || (pty.child_alive() && foreground.is_none()) {
-                add(pane.id, "Program".into(), None);
+            // A saved chat can outlive its host. Only a live one accounts for the foreground.
+            if pane.chat.is_none() || !mgr.chats.live(pane.id) {
+                // A finished pane handed off on upgrade retains only keep_open.
+                if pty.keep_open() && pty.exited() {
+                    add(pane.id, "Retained output".into(), None);
+                } else if let Some(program) = pty.program_label() {
+                    add(
+                        pane.id,
+                        program,
+                        Some(pty.safe_program_label().unwrap_or_else(|| "Program".into())),
+                    );
+                } else if pty.runs_command() || (pty.child_alive() && foreground.is_none()) {
+                    add(pane.id, "Program".into(), None);
+                }
             }
             for &(parent, pid) in &children {
                 if Some(parent) == pty.shell_pid() && Some(pid) != foreground {

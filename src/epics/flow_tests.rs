@@ -1199,12 +1199,19 @@ async fn a_program_in_an_extra_window_keeps_the_whole_session() {
         super::drop_closed_sessions(&mut mgr).await;
         assert!(mgr.find_pane(docs).is_some());
         assert!(mgr.find_pane(other).is_some());
+        // A saved chat can outlive its host and share the pane with a new job.
+        mgr.find_pane_mut(other).unwrap().chat = Some(crate::chat::store::PaneChat {
+            id: Uuid::new_v4(),
+            agent: crate::tasks::AgentCli::Claude,
+            session_id: None,
+            limit: None,
+        });
         let checked = super::session::inspect(&mgr, id).unwrap();
         assert!(
             checked
                 .programs
                 .iter()
-                .any(|p| p.window == "extra" && p.pane_id == other),
+                .any(|p| p.window == "extra" && p.pane_id == other && p.program == "sleep"),
             "{checked:?}"
         );
         drop(mgr);
@@ -1217,6 +1224,10 @@ async fn a_program_in_an_extra_window_keeps_the_whole_session() {
             )
         };
         assert!(kill(before).await.unwrap_err().contains("changed"));
+        let mut chat_only = checked.clone();
+        chat_only.programs.retain(|p| p.program != "sleep");
+        assert_eq!(chat_only.programs.len(), 1);
+        assert!(kill(chat_only).await.unwrap_err().contains("changed"));
         if background {
             // The job went away while the user was deciding.
             state.write().await.kill_pane_by_id(other).unwrap();

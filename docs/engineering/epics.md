@@ -127,6 +127,8 @@ session** reads it afresh, asks only for a nonempty list and sends the
 snapshot with the `kill_session` epic action. Under the manager write lock,
 the server checks the session ID and matches each remaining job by pane
 and program. Command panes count once, regardless of their children.
+A live chat accounts for its host in the foreground. Check other shell
+jobs too, including programs started after a chat host exits.
 New jobs or dirty paths trigger another confirmation. Jobs that ended,
 saved docs and window renames need no further consent. As with
 Delete, task agents and planners cannot do this. Dirty buffers remain in
