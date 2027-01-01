@@ -1837,11 +1837,11 @@ function MemberPages({ route, send, request }: Props) {
         <Divider />
         {/* Clear the home indicator; none above the keyboard. */}
         <footer className="shrink-0 pb-(--safe-bottom)">
-          {/* Hints wrap in tight rows; with the nav a drawer, one row scrolls, its scrollbar thin for mice. */}
+          {/* Hints wrap in tight rows; with the nav a drawer, one row scrolls. */}
           <div
             className={clsx(
               'flex gap-x-4.5 px-2 py-1.5',
-              isNarrow ? 'overflow-x-auto overscroll-x-contain [scrollbar-width:thin]' : 'flex-wrap gap-y-1',
+              isNarrow ? 'overflow-x-auto overscroll-x-contain' : 'flex-wrap gap-y-1',
               // A task's terminal or chat, or the page's editor, takes every key but the prefix: no page key
               // works there. Hidden, not removed, so the footer keeps its height and the terminal its size.
               inSurface && 'invisible',

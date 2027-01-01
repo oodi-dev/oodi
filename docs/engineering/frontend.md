@@ -736,7 +736,8 @@ labels are 11px at any size.
 
 Without pane titles, `PaneCorner` shows the pane's number, agent status, and
 other badges in a strip above the terminal (`PANE_CORNER_INSET`), so they
-cover no output. The strip is always there: badges coming and going mustn't
+cover no output. `ScrollPosition` is at its left end, clear of the badges, the
+search and the LaTeX panel. The strip is always there: badges coming and going mustn't
 resize the PTY. Keep them within its height, 4px from the pane's top on every
 pane, so they clear the 2px zoom line and stay put as focus moves.
 As panes narrow, status, owner, and pull request truncate first, and below

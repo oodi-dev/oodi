@@ -18,8 +18,14 @@ actions, saved state, and API types can change in any release.
   sandbox. A notification says when it stops answering
   ([T569](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A569-dot-matrix-top-bar)).
 
+- While a terminal is scrolled up, it shows how far, such as `1,240 / 18,000`:
+  lines above the bottom / lines of scrollback. Click it to go to the bottom
+  ([T592](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A592-scroll-bars-scrollback-position)).
+
 ### Changed
 
+- Scroll bars are thin and follow the color scheme
+  ([T592](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A592-scroll-bars-scrollback-position)).
 - On **Live agents**, the selected tile stands out because the others are dimmed, as
   inactive panes are, instead of by a blue border. The number keys are plain text in
   its sidebar and in **Recent windows**, and no longer on tiles

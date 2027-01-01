@@ -131,6 +131,8 @@ renamed.
 ## Scrolling, searching, copying
 
 - Scroll with the wheel or trackpad, or `<prefix> + PageUp` / `PageDown`.
+  While scrolled up, the pane shows how many lines you are above the bottom and
+  how many there are, such as `1,240 / 18,000`. Click it to go back down.
 - `<prefix> + /` searches the scrollback. Enter jumps to the next older match,
   Shift+Enter to a newer one, and Esc closes it. The search ignores case
   unless the query has an uppercase letter.

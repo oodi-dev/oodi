@@ -6,6 +6,7 @@ import { STARTUP_THEME } from '../../state/startupTheme';
 import { Button } from '../../ui/Button';
 import { Text } from '../../ui/Text';
 import type { LayoutRect, PaneState, SessionState } from '../../state/types';
+import { ScrollPosition } from '../ScrollPosition';
 import { TerminalCover, TerminalViewport } from '../TerminalViewport';
 import { usePaneTerminal } from '../../hooks/usePaneTerminal';
 import { workspaceFolder } from '../../lib/vscodeFolder';
@@ -314,7 +315,7 @@ function TaskTerminal({
     // The iOS keyboard resizes the box in steps; the agent redraws once.
     fitDelay: 150,
   });
-  const { term, termRef, claimRef, owns, connection } = terminal;
+  const { term, termRef, claimRef, owns, connection, initialReplayRendered } = terminal;
 
   useEffect(() => {
     term?.setTheme(config?.theme ?? STARTUP_THEME);
@@ -348,6 +349,10 @@ function TaskTerminal({
   return (
     <>
       <TerminalViewport containerRef={containerRef} terminal={terminal} taskPane={paneId} />
+      {term && initialReplayRendered && (
+        // Mostly in the gutter, over the end of the first row.
+        <ScrollPosition term={term} variant="floating" className="absolute top-1 right-1" />
+      )}
       <TerminalCover terminal={terminal} className="z-1" />
     </>
   );

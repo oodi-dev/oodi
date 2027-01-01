@@ -129,6 +129,13 @@ through `env(preferred-text-scale, 1)`. Keep the root element's own font
 size unchanged so rem spacing stays put. The terminal grid and local
 `terminalTypeScale` sizes follow the configured terminal font.
 
+Scroll bars are native. `base` in `theme.css` makes them all thin, with the
+strong border color, 3:1 on every surface, on a clear track. Don't style them
+per component. Set `[scrollbar-width:none]` only where something else shows
+that there is more, as in tab strips and breadcrumbs. Forced colors keep the
+system's. Playwright hides or overlays them: to see them take up width, launch
+Chromium with `ignoreDefaultArgs: ['--hide-scrollbars']`.
+
 Use `ui/useMediaQuery` for a live media query, `Link` for navigation and
 `CopyButton` for clipboard feedback. Give announcements to a mounted
 status region near the action so updates are heard inside modal dialogs.

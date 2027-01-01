@@ -14,6 +14,7 @@ import { useLatexScan, type PaneLatexMatch } from '../lib/latexScan';
 import { LatexOverlay } from './LatexOverlay';
 import { PaneWidget } from './PaneWidget';
 import { PaneSearch } from './PaneSearch';
+import { ScrollPosition } from './ScrollPosition';
 import { Button } from '../ui/Button';
 import { isKeyboardOpen } from '../ui/keyboard';
 import { sessionMenuOpen } from '../lib/location';
@@ -372,6 +373,7 @@ export function TerminalPane({
           latexOpen={latexOpen}
           onToggleLatex={toggleLatex}
           onShowChat={onShowChat}
+          scrollPosition={initialReplayRendered && term && <ScrollPosition term={term} />}
         />
       )}
       {!showTitle && !phone && (
@@ -384,6 +386,10 @@ export function TerminalPane({
           onToggleLatex={toggleLatex}
           onShowChat={onShowChat}
           owner={ownerName}
+          // At the left end, clear of the badges and the LaTeX panel.
+          scrollPosition={
+            initialReplayRendered && term && <ScrollPosition term={term} variant="floating" className="mr-auto" />
+          }
         />
       )}
       {/* The terminal fills the space below the (optional) title bar. inset-style

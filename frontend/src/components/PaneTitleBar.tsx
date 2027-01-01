@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import type { AgentStatus } from '../state/types';
 import { levelShape } from '../lib/notifications';
 import { MessageSquare, User } from 'lucide-react';
@@ -48,6 +48,8 @@ interface Props {
   onShowChat?: () => void;
   /** The team member who owns the pane, by name (team mode). */
   owner?: string;
+  /** `ScrollPosition`, clear of the output. */
+  scrollPosition?: ReactNode;
 }
 
 /**
@@ -70,6 +72,7 @@ export function PaneTitleBar({
   onToggleLatex,
   onShowChat,
   owner,
+  scrollPosition,
 }: Props) {
   const label = (title && title.trim()) || 'shell';
   const dir = shortCwd(cwd);
@@ -91,6 +94,7 @@ export function PaneTitleBar({
           </Text>
         )}
       </div>
+      {scrollPosition}
       {onShowChat && <ShowChatButton onClick={onShowChat} />}
       {(latexCount > 0 || latexOpen) && (
         <LatexButton count={latexCount} pressed={latexOpen} onClick={() => onToggleLatex?.()} />
@@ -191,6 +195,7 @@ export function PaneCorner({
   onToggleLatex,
   onShowChat,
   owner,
+  scrollPosition,
 }: {
   index: number;
   status?: AgentStatus;
@@ -200,10 +205,12 @@ export function PaneCorner({
   onToggleLatex: () => void;
   onShowChat?: () => void;
   owner?: string;
+  scrollPosition?: ReactNode;
 }) {
   // Labels truncate before the controls do; the narrowest panes drop the owner and pull request.
   return (
     <div className="pointer-events-none @container absolute inset-x-3 top-1 z-3 flex h-5 items-center justify-end gap-1 *:flex-none">
+      {scrollPosition}
       {onShowChat && <ShowChatButton onClick={onShowChat} isCompact />}
       {latexCount > 0 && <LatexButton count={latexCount} pressed={false} isCompact onClick={onToggleLatex} />}
       {owner && (

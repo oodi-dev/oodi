@@ -63,7 +63,7 @@ function DraftImages({
       ))}
       <Text
         key={`name-${current}-${images[current].name}`}
-        className="min-w-0 grow shrink-0 basis-6 overflow-x-auto whitespace-nowrap [scrollbar-width:thin]"
+        className="min-w-0 grow shrink-0 basis-6 overflow-x-auto whitespace-nowrap"
       >
         {answering && 'Next message · '}
         {images[current].name}
