@@ -213,7 +213,22 @@ wterm keeps cell measurement private, so `measureCell()` reads its CSS cell
 dimensions; the decoration overlay uses the same geometry. `open()` waits for
 fonts before measuring, including for mirrors. Recheck measurement when bumping
 `@wterm/*`.
-Scrollback scrolls natively (`scrollTop` on the element); `PaneTerminal` throttles
+Scrollback scrolls natively (`scrollTop` on the element), without a scroll bar.
+While it is scrolled up, `ScrollPosition` shows `PaneTerminal.scrollPosition()`:
+lines above the bottom / lines of scrollback. Clicking it goes to the bottom and
+leaves the focus alone. It updates on scrolls, after renders and as its height
+changes by writing its own text, so React renders only when it appears or goes.
+Keep it that way: scrolls and renders run every frame. A follower shorter than
+the grid also counts the live rows it has to scroll through. A shrinking element
+(a split, a smaller window) hides its last rows, so `keepBottom` scrolls back to
+the bottom before wterm resizes, unless the user had scrolled up. It is in the
+pane's corner strip or title bar and a popup's header, where it covers no output
+and can't resize the grid. Only a task's terminal, which has neither, shows it
+over the end of the first row. It is absent on the alternate screen, on phones,
+which have few buttons and where typing already goes to the cursor, and in
+mirrors, which always show the bottom and take no input
+(`scroll-position-browser-test.ts`).
+`PaneTerminal` throttles
 application wheel input, delegates mouse encoding to wterm, and emits arrow keys
 for alternate-screen programs without mouse tracking. Text and raw mouse input
 share a byte callback. wterm links only OSC 8 hyperlinks; `PaneTerminal` finds

@@ -434,6 +434,22 @@ try {
   await fitButton.waitFor({ state: 'detached' });
   other.close();
 
+  // Scrolled up, it says how far, and a press goes back down. Written only to this viewer's emulator.
+  const taskTerminal = agentBox.locator('[data-pane-terminal]');
+  await page.evaluate(async (pane) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const box = document.querySelector(`[data-task-terminal="${pane}"]`)!;
+    const term = [...useStore.getState().terminals.values()].find((term: any) => box.contains(term.element));
+    term.write('\r\n'.repeat(200));
+  }, reviewer);
+  await settled(page);
+  const scrollPosition = agentBox.getByRole('button', { name: /^Scroll to bottom, / });
+  assert.equal(await scrollPosition.count(), 0);
+  await taskTerminal.evaluate((el) => (el.scrollTop = 0));
+  await scrollPosition.click();
+  await scrollPosition.waitFor({ state: 'detached' });
+  assert(await taskTerminal.evaluate((el) => el.contains(document.activeElement)), 'the terminal lost the focus');
+
   // Its terminal has a smaller font than panes.
   const fontSizes = await page.evaluate(async (pane) => {
     const { useStore } = await import('/src/state/store.tsx' as string);

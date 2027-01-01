@@ -70,6 +70,7 @@
   "resources-browser-test.ts": 13,
   "root-keys-browser-test.ts": 33,
   "sandbox-browser-test.ts": 59,
+  "scroll-position-browser-test.ts": 20,
   "sessions-browser-test.ts": 42,
   "settings-browser-test.ts": 14,
   "settings-layout-browser-test.ts": 48,

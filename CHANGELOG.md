@@ -17,9 +17,14 @@ actions, saved state, and API types can change in any release.
 - Use the **Sandbox** command to see, start, stop or delete the Multipass
   sandbox. A notification says when it stops answering
   ([T569](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A569-dot-matrix-top-bar)).
+- While a terminal is scrolled up, it shows how far, such as `1,240 / 18,000`:
+  lines above the bottom / lines of scrollback. Click it to go to the bottom
+  ([T592](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A592-scroll-bars-scrollback-position)).
 
 ### Changed
 
+- Scroll bars are thin and follow the color scheme
+  ([T592](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A592-scroll-bars-scrollback-position)).
 - **Recent windows** is now a page at `/recent-windows`. Open it below
   **Sessions** in the sidebar or press `<prefix> + w` in a window.
   Tab now goes to the next page. Use the arrow keys to choose a window.
@@ -79,6 +84,9 @@ actions, saved state, and API types can change in any release.
 - Key symbols such as Shift and the arrows line up across platforms, and
   hover backgrounds leave space around clickable key hints
   ([#767](https://github.com/oodi-dev/oodi/pull/767)).
+- A terminal stays at the bottom and keeps following its output when you split its
+  pane or make the window shorter
+  ([T592](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A592-scroll-bars-scrollback-position)).
 - Closing an epic removes its idle system session. Running programs and unsaved
   edits to the epic's docs keep the session open
   ([T589](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A589-clean-closed-epic-sessions)).
