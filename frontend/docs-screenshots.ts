@@ -439,8 +439,11 @@ try {
     );
     await shot(
       'recent-windows',
-      () => store('setRecentWindowsOpen(true)'),
-      () => store('setRecentWindowsOpen(false)'),
+      () => store("navigateFn('/recent-windows')"),
+      async () => {
+        await page.goBack();
+        await page.locator('[data-pages-view]').waitFor({ state: 'detached' });
+      },
       2500,
     );
     await shot(

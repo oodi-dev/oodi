@@ -22,7 +22,6 @@ import { ConfigErrorBanner } from './components/ConfigErrorBanner';
 import { AutomationPausedBanner } from './components/AutomationPausedBanner';
 import { StateErrorBanner } from './components/StateErrorBanner';
 import { Overlay } from './components/Overlay';
-import { WindowView } from './components/WindowView';
 import { PagesView } from './components/PagesView';
 import { useKeybindings } from './hooks/useKeybindings';
 import {
@@ -198,12 +197,6 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
   // Mounted on first show and kept, hidden, like the session pool.
   const [pagesMounted, setPagesMounted] = useState(widePage !== null);
   if (widePage && !pagesMounted) setPagesMounted(true);
-  // The recent windows view is a mode of the window view.
-  const pagesShown = shownPage !== null;
-  const recentWindowsOpen = useStore((s) => s.recentWindowsOpen);
-  useEffect(() => {
-    if (pagesShown && recentWindowsOpen) useStore.getState().setRecentWindowsOpen(false);
-  }, [pagesShown, recentWindowsOpen]);
 
   const currentSessionNameMatch = location.pathname.match(/^\/s\/([^/]+)/);
   const currentSessionName = currentSessionNameMatch ? decodeURIComponent(currentSessionNameMatch[1]) : null;
@@ -352,51 +345,48 @@ function AppInner({ send, request }: { send: (msg: ClientMessage) => void; reque
           bar={phoneBar}
           status={phone && <ReconnectingIndicator />}
         >
-          {/* The window view, with its recent windows view (prefix + w). */}
-          <WindowView shown={!shownPage} shownWindowId={activeWindow?.id ?? null} send={send}>
-            <SessionPool send={send} request={request} />
-            {(nvimOpen || nvimMounted) && (
-              <NvimSurface
-                config={effectiveConfig}
-                open={nvimOpen}
-                paneId={nvimPaneId}
-                rect={nvimOpen ? nvimShownRect : null}
-                focused={nvimOpen && nvimShownRect !== null && focusPaneId === nvimPaneId}
-                onActivate={() => {
-                  if (activeSessionId && nvimPaneId)
-                    send({ type: 'select_pane', session_id: activeSessionId, pane_id: nvimPaneId });
-                }}
-                activeSessionId={activeSessionId}
-                cwd={nvimPane?.cwd ?? null}
-              />
-            )}
-            {(vscodeOpen || vscodeMounted) && (
-              <VscodeSurface
-                key={vscodeEpoch}
-                config={effectiveConfig}
-                open={vscodeOpen}
-                paneId={vscodePaneId}
-                rect={vscodeOpen ? vscodeShownRect : null}
-                focused={vscodeOpen && vscodeShownRect !== null && focusPaneId === vscodePaneId}
-                onActivate={() => {
-                  if (activeSessionId && vscodePaneId)
-                    send({ type: 'select_pane', session_id: activeSessionId, pane_id: vscodePaneId });
-                }}
-              />
-            )}
-            {(browserOpen || browserMounted) && (
-              <BrowserSurface
-                config={effectiveConfig}
-                open={browserOpen}
-                rect={browserOpen ? browserShownRect : null}
-                focused={browserOpen && browserShownRect !== null && focusPaneId === browserPaneId}
-                onActivate={() => {
-                  if (activeSessionId && browserPaneId)
-                    send({ type: 'select_pane', session_id: activeSessionId, pane_id: browserPaneId });
-                }}
-              />
-            )}
-          </WindowView>
+          <SessionPool send={send} request={request} />
+          {(nvimOpen || nvimMounted) && (
+            <NvimSurface
+              config={effectiveConfig}
+              open={nvimOpen}
+              paneId={nvimPaneId}
+              rect={nvimOpen ? nvimShownRect : null}
+              focused={nvimOpen && nvimShownRect !== null && focusPaneId === nvimPaneId}
+              onActivate={() => {
+                if (activeSessionId && nvimPaneId)
+                  send({ type: 'select_pane', session_id: activeSessionId, pane_id: nvimPaneId });
+              }}
+              activeSessionId={activeSessionId}
+              cwd={nvimPane?.cwd ?? null}
+            />
+          )}
+          {(vscodeOpen || vscodeMounted) && (
+            <VscodeSurface
+              key={vscodeEpoch}
+              config={effectiveConfig}
+              open={vscodeOpen}
+              paneId={vscodePaneId}
+              rect={vscodeOpen ? vscodeShownRect : null}
+              focused={vscodeOpen && vscodeShownRect !== null && focusPaneId === vscodePaneId}
+              onActivate={() => {
+                if (activeSessionId && vscodePaneId)
+                  send({ type: 'select_pane', session_id: activeSessionId, pane_id: vscodePaneId });
+              }}
+            />
+          )}
+          {(browserOpen || browserMounted) && (
+            <BrowserSurface
+              config={effectiveConfig}
+              open={browserOpen}
+              rect={browserOpen ? browserShownRect : null}
+              focused={browserOpen && browserShownRect !== null && focusPaneId === browserPaneId}
+              onActivate={() => {
+                if (activeSessionId && browserPaneId)
+                  send({ type: 'select_pane', session_id: activeSessionId, pane_id: browserPaneId });
+              }}
+            />
+          )}
         </Screen>
         {phone && phonePath === null && (
           <PhonePlace key={placeKey} route={shownPage} visit={visit} send={send} request={request} />

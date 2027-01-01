@@ -26,7 +26,6 @@ export function useWindowList(session: SessionSnapshot, send: (message: ClientMe
       if (index < 0) return;
       const state = useStore.getState();
       state.setSettingsOpen(false);
-      state.setRecentWindowsOpen(false, id);
       send({ type: 'switch_window', session_id: session.id, index });
       navigate(`/s/${encodeURIComponent(session.name)}/w/${encodeURIComponent(session.windows[index].name)}`);
     },

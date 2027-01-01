@@ -11,7 +11,7 @@ import {
   useStore,
 } from '../state/store';
 import { dispatchKey } from '../lib/paneTerminal';
-import { layerTakesEscape, popupHasFocus } from '../ui/layers';
+import { popupHasFocus } from '../ui/layers';
 import { dismissAllNotifications } from '../lib/notifications';
 import { signOut } from '../lib/signIn';
 import {
@@ -276,7 +276,6 @@ export function useKeybindings(
   const prefixActive = useStore((s) => s.prefixActive);
   const setPrefixActive = useStore((s) => s.setPrefixActive);
   const overlay = useStore((s) => s.overlay);
-  const recentWindowsOpen = useStore((s) => s.recentWindowsOpen);
   const goToOpen = useStore((s) => s.goToOpen);
   const settingsOpen = useStore((s) => s.settingsOpen);
   const searchOpen = useStore((s) => s.searchPaneId !== null);
@@ -313,7 +312,6 @@ export function useKeybindings(
   // without needing to re-register on every state change.
   const prefixActiveRef = useRef(prefixActive);
   const overlayRef = useRef(overlay);
-  const recentWindowsOpenRef = useRef(recentWindowsOpen);
   const goToOpenRef = useRef(goToOpen);
   const settingsOpenRef = useRef(settingsOpen);
   const searchOpenRef = useRef(searchOpen);
@@ -330,7 +328,6 @@ export function useKeybindings(
 
   prefixActiveRef.current = prefixActive;
   overlayRef.current = overlay;
-  recentWindowsOpenRef.current = recentWindowsOpen;
   goToOpenRef.current = goToOpen;
   settingsOpenRef.current = settingsOpen;
   searchOpenRef.current = searchOpen;
@@ -397,7 +394,6 @@ export function useKeybindings(
           overlayRef.current ||
           settingsOpenRef.current ||
           searchOpenRef.current ||
-          recentWindowsOpenRef.current ||
           goToOpenRef.current ||
           paneNumbersVisibleRef.current ||
           useStore.getState().fileBrowserOpen ||
@@ -434,7 +430,6 @@ export function useKeybindings(
           overlayRef.current ||
           settingsOpenRef.current ||
           searchOpenRef.current ||
-          recentWindowsOpenRef.current ||
           goToOpenRef.current ||
           inPageDialog(e) ||
           inPopup;
@@ -480,28 +475,6 @@ export function useKeybindings(
       if (searchOpenRef.current) return;
       // Go to owns the keyboard while open; don't let pane binds fire.
       if (goToOpenRef.current) return;
-      // So does the recent windows view, but the side nav and status bar stay usable: from
-      // them, Esc closes it, and the prefix runs only its binding, as from it.
-      if (recentWindowsOpenRef.current) {
-        const target = e.target instanceof Element ? e.target : null;
-        if (target?.closest('dialog[open]')) return;
-        if (!prefixActiveRef.current) {
-          if (e.key === 'Escape' && !target?.closest('[data-recent-windows]') && !layerTakesEscape(e)) {
-            e.preventDefault();
-            e.stopPropagation();
-            useStore.getState().setRecentWindowsOpen(false);
-            return;
-          }
-          if (!matchesPrefix(e, prefixRef.current)) return;
-        } else if (!MODIFIER_KEYS.has(e.key) && bindFor(e, viewBinds(e.target)) !== 'recent-windows') {
-          e.preventDefault();
-          e.stopPropagation();
-          clearTimeout(timeoutRef.current);
-          setPrefixActive(false);
-          prefixActiveRef.current = false;
-          return;
-        }
-      }
 
       // While display-panes (prefix + q) numbers are showing, the keyboard is
       // captured: a digit selects the pane with that index, any other key just
@@ -642,8 +615,6 @@ function dispatch(
   runAction(action, sessionId, send, onSwitchToSession);
   return action;
 }
-
-const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta']);
 
 /** Dialogs over the pages, such as the new task form, keep their keys. */
 /** Cmd+Enter in an open menu on a page, which may take it as a pick. */
@@ -864,8 +835,8 @@ export function runAction(
       if (!openSessionMenu()) store.showToast('No session menu here', 'info', { id: 'no-session-menu' });
       break;
     case 'recent-windows':
-      // The recent windows view owns the keyboard while open (the hook early-returns below).
-      store.setRecentWindowsOpen(!store.recentWindowsOpen);
+      store.setFileBrowserOpen(false);
+      store.navigateFn?.(pagePath('recent-windows'));
       break;
     case 'toggle-page':
       // Toggles between the pages and this tab's last window route.

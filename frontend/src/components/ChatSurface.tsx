@@ -51,7 +51,7 @@ import { windowAttended } from '../lib/windowAttention';
 import { ZOOMED_Z, surfaceStyle } from '../state/layout';
 import { cliLabel } from '../lib/agents';
 import { resumeTime, taskAgentPane } from '../lib/tasks';
-import { recentWindowsCover, useStore } from '../state/store';
+import { useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
 import { isComposing } from '../ui/keys';
 import type { ClientConfig, LayoutRect } from '../state/types';
@@ -176,9 +176,7 @@ export function ChatSurface({
   const taskAgent = useStore((s) => taskAgentPane(s.tasks, paneId));
   const connection = chatConnection(paneId);
   const theme = config?.theme ?? STARTUP_THEME;
-  const modalOpen = useStore(
-    (s) => !!s.overlay || s.settingsOpen || s.fileBrowserOpen || s.goToOpen || recentWindowsCover(s),
-  );
+  const modalOpen = useStore((s) => !!s.overlay || s.settingsOpen || s.fileBrowserOpen || s.goToOpen);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const phone = useMediaQuery(PHONE_QUERY);
   const math = useStore((s) => s.chatMath.has(paneId));

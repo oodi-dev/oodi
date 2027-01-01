@@ -20,6 +20,11 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- **Recent windows** is now a page at `/recent-windows`. Open it below
+  **Sessions** in the sidebar or press `<prefix> + w` in a window.
+  Tab now goes to the next page. Use the arrow keys to choose a window.
+  Switching windows keeps your last page available with `<prefix> + a`
+  ([#765](https://github.com/oodi-dev/oodi/pull/765)).
 - On **Live agents**, the selected tile stands out because the others are dimmed, as
   inactive panes are, instead of by a blue border. The number keys are plain text in
   its sidebar and in **Recent windows**, and no longer on tiles

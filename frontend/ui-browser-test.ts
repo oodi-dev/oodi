@@ -782,7 +782,7 @@ try {
   console.log('PASS prompt Enter stays out of the pane');
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    useStore.getState().setRecentWindowsOpen(true);
+    useStore.getState().navigateFn('/recent-windows');
   });
   await page.locator('[data-recent-windows]').waitFor();
   await page.keyboard.press('Escape');
@@ -856,6 +856,10 @@ try {
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const state = useStore.getState();
+    const probe = document.createElement('span');
+    probe.className = 'btm-mono';
+    probe.id = 'font-probe';
+    document.body.append(probe);
     (window as any).uiOriginalConfig = state.config;
     state.setConfig({
       ...state.config,
@@ -868,11 +872,12 @@ try {
     () =>
       document.documentElement.dataset.theme === 'light' &&
       document.documentElement.hasAttribute('data-no-animations') === (window as any).uiOriginalConfig.animations &&
-      getComputedStyle(document.querySelector('.btm-mono')!).fontFamily.includes('Fira Code') &&
+      getComputedStyle(document.querySelector('#font-probe')!).fontFamily.includes('Fira Code') &&
       getComputedStyle(document.body).fontFamily.includes('Geist Variable'),
   );
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
+    document.getElementById('font-probe')!.remove();
     useStore.getState().setConfig((window as any).uiOriginalConfig);
   });
   await page.setViewportSize({ width: 390, height: 844 });

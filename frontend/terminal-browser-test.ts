@@ -428,7 +428,7 @@ try {
     );
   for (const [key, open] of [
     ['s', 'dialog[open]'],
-    ['w', '[data-recent-windows]'],
+    ['w', '[data-pages-view]'],
   ]) {
     await page.keyboard.press('Control+a');
     await page.keyboard.press(key);
@@ -473,21 +473,20 @@ try {
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelector('dialog[open]'));
   await page.waitForFunction(() => document.activeElement?.closest('[data-pages-view]'));
-  // The recent windows view is a mode of the panes, which the palette goes back to.
   await page.keyboard.press('Control+a');
   await page.keyboard.press(':');
   await page.waitForFunction(() => document.querySelector('dialog[open]'));
   await page.keyboard.type('Recent windows');
   await page.getByRole('option', { name: /^Recent windows/ }).first().waitFor();
   await page.keyboard.press('Enter');
-  await page.waitForURL((url) => url.pathname === windowUrl);
-  await page.waitForFunction(() => document.activeElement?.closest('[data-recent-windows]'));
+  await page.waitForURL(/\/recent-windows$/);
+  await page.waitForFunction(() => document.activeElement?.closest('[data-pages-view]'));
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelector('[data-recent-windows]'));
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Terminal');
   await page.keyboard.press('Control+a');
   await page.keyboard.press('a');
-  await page.waitForURL((u) => isPagePath(u.pathname));
+  await page.waitForURL(/\/tasks$/);
   // A pane action from the palette goes back to the panes too.
   await page.keyboard.press('Control+a');
   await page.keyboard.press(':');
@@ -498,6 +497,27 @@ try {
   await page.waitForURL((url) => url.pathname === windowUrl);
   await page.waitForFunction(() => document.querySelectorAll('[data-pane-id]').length === 3);
   console.log('PASS prefix + a toggles the pages, and pane actions return to the panes');
+
+  const recentLink = page.locator('a[data-nav-page="recent-windows"]');
+  await recentLink.click();
+  await page.waitForURL(/\/recent-windows$/);
+  const selected = page.locator('[data-recent-windows] button[aria-current="true"]');
+  await selected.waitFor();
+  assert.equal(await recentLink.getAttribute('aria-current'), 'page');
+  assert.equal(await page.locator('a[data-nav-page="sessions"]').getAttribute('aria-current'), null);
+  await page.goBack();
+  await page.waitForURL((url) => url.pathname === windowUrl);
+  await page.goForward();
+  await selected.waitFor();
+  await page.reload();
+  await selected.waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem('oodi-page')), 'tasks');
+  await selected.click();
+  await page.waitForURL((url) => url.pathname === windowUrl);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('a');
+  await page.waitForURL(/\/tasks$/);
+  console.log('PASS Recent windows keeps history and the last page');
 } finally {
   await browser.close();
 }
