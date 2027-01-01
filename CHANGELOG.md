@@ -8,6 +8,8 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+## [0.0.272] - 2027-01-01
+
 ### Added
 
 - An epic’s page links its system session and shows what kept it open after
