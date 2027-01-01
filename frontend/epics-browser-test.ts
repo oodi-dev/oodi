@@ -1324,6 +1324,12 @@ try {
       await page.evaluate(() => !!document.activeElement?.matches('[data-page-section="compaction"]')),
       'j leaves the first conflict’s side',
     );
+    // Focus stays on the panel. The row still needs a marker without its tint.
+    await page.emulateMedia({ forcedColors: 'active' });
+    const outline = (doc: string) => conflict(doc).evaluate((el) => getComputedStyle(el).outlineStyle);
+    assert.equal(await outline(order[0]), 'none');
+    assert.equal(await outline(order[1]), 'solid');
+    await page.emulateMedia({ forcedColors: 'none' });
     await pressOn(page, 'ArrowLeft');
     assert.equal(await side(order[1]), 'current');
     assert.equal(await side(order[0]), 'compacted');

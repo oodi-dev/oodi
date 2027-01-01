@@ -321,7 +321,7 @@ const Option = memo(function Option<T extends { id: string }>({
           {...row(item)}
           id={id}
           selected={highlighted}
-          className={highlighted ? 'bg-selection-focus forced-colors:inset-focus-outline' : undefined}
+          className={highlighted ? 'bg-selection-focus' : undefined}
         />
       }
     />

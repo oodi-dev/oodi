@@ -141,10 +141,8 @@ export function ListRow({
           !disabled &&
           'hover:not-active:has-[>div>button:hover]:veil-hover has-[>div>button:active]:veil-pressed',
         extended && !selected && 'has-[>div>button:focus-visible]:inset-focus-outline',
-        selected &&
-          onClick &&
-          !cursor &&
-          'forced-colors:inset-focus-outline forced-colors:not-focus-within:outline-dashed',
+        selected && !cursor && 'forced-colors:inset-focus-outline',
+        selected && !cursor && onClick && 'forced-colors:not-focus-within:outline-dashed',
         className,
       )}
       {...props}
