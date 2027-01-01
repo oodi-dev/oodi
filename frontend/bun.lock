@@ -22,7 +22,7 @@
         "@fontsource-variable/geist-mono": "^5.3.1",
         "@fontsource/cascadia-code": "^5.3.1",
         "@fontsource/fira-code": "^5.3.1",
-        "@fontsource/jetbrains-mono": "^5.3.1",
+        "@fontsource/jetbrains-mono": "^6.0.1",
         "@fontsource/source-code-pro": "^5.3.2",
         "@lezer/highlight": "^1.2.5",
         "@lezer/lr": "^1.4.14",
@@ -161,7 +161,7 @@
 
     "@fontsource/fira-code": ["@fontsource/fira-code@5.3.1", "", {}, "sha512-8wNl/W7XnXCLCK7NP53+Va3MMfiyrynTX9Zqx08U3GRYmVpZgXM5lCFdFM/9cfsHJ/b8tIpSVzKnch502O7cBQ=="],
 
-    "@fontsource/jetbrains-mono": ["@fontsource/jetbrains-mono@5.3.1", "", {}, "sha512-3OfoLKmS/+uhTMWUhJRlrzkw/1L0fFQ76nMa6KEa4XooF2vI1h8kFIf2G7LOt9GMiYnXWHBfFKwDjrpjqy/5bQ=="],
+    "@fontsource/jetbrains-mono": ["@fontsource/jetbrains-mono@6.0.1", "", {}, "sha512-MDLianKJH5ftjBiobI6ZkzSiAbdjudgtSSw2EcNQcktx0mAYdhfcVa1fQIE91Fd0Ii9BU7kYCO1LlPbAZr6PKQ=="],
 
     "@fontsource/source-code-pro": ["@fontsource/source-code-pro@5.3.2", "", {}, "sha512-pQX3lBJMQ+GXkMUy3zuRX5y4TUdeugcSqK6zsAJ3uEP2n54MArqx/S9f1y5JEzmfrm7kZWUQpQrfVWAoxr6ksA=="],
 
