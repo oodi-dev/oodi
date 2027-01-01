@@ -8,6 +8,11 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Changed
+
+- **Plan limits** on the Usage page shows each agent’s logo next to its name
+  ([T598](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A598-plan-limits-agent-logos)).
+
 ### Fixed
 
 - An epic’s session now lists the program running in a popup even when the
